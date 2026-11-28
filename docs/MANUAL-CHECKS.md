@@ -1328,7 +1328,7 @@ Step 58.1 (Glutter 1.17.12) drops a hover for a motion of the mouse that did not
 2. `go test -run HoversOnlyWhenThePointerMoves -v ./internal/platform/windows ./internal/issues`: it should pass. Then play a video in Theatro (or run any app with an animation under the mouse), leave the mouse still over it, and check that the bars and the pointer hide. When the test fails, send its whole output; when the bars do not hide, send the version of Windows and whether a second monitor or a remote desktop is in use.
 
 Answers:
-- Mac (step 59.1): _(not yet recorded)_
+- Mac (step 59.1, 2026-11-29): passes on both. `macos.TestDisplayHoversOnlyWhenThePointerMoves` sends real `mouseMoved:` events to a window (backing scale 1 here) and the framework got one hover at each new place; with `pointerMachine.takeForFramework`'s filter taken out it got 5, 3 and 3. `iostest.TestIOSHoversOnlyWhenThePointerMoves` runs the issue in the Simulator through the iPad pointer's hover path (`ios.Platform.SendHover`), with one hover each at 90,60 and 91,60; with the converter's hover rule taken out it got 5, 3 and 3. The whole display suite of `internal/platform/macos` passes; its `TestRealMouseEventsMakePointerData` wanted a hover for the first `mouseMoved:` at the place of the add, which step 58.1 drops as Flutter does, and now wants add, down and up.
 - Theatro on GNOME: _(not yet recorded)_
 - Windows PC: _(not yet recorded)_
 

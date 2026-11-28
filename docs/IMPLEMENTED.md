@@ -6663,3 +6663,20 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Release:** **1.17.17** (`v1.17.17` on this step's commit): the app's issue.
 - **Proof:** none (the goldens are the tests'). **Manual checks:** MANUAL-CHECKS 62.1 (the app that reported it).
 - **Deviations and follow-ups:** none from Flutter (`matchesGoldenFile` takes a finder; Glutter's goldens are of a whole view). SPEC §12.10, §17 ("decided in step 62.1"); README (1.17.17). M63 (step 63.1) runs the tests on macOS.
+
+## 59.1 A motion that does not move the pointer makes no hover, on macOS and in the Simulator
+
+- **Date:** 2026-11-29
+- **Branch:** feat/step-59.1-still-hover-mac
+- **Summary:** the reproduction of Theatro's issue of step 58.1 (`internal/issues`, `still-hover`) now runs on the Mac's two platforms, with the pattern `-run HoversOnlyWhenThePointerMoves` of every other runner.
+  - **macOS:** `macos.TestDisplayHoversOnlyWhenThePointerMoves` sends real `mouseMoved:` events to a window through the platform's dev pointer and checks the pointer data that reached the handler: one hover at each new place, none for a motion at the same place.
+  - **iOS:** the Simulator's app `internal/iostest/issueapp` runs the issue with `GLUTTER_ISSUE=still-hover`. The headless Simulator has no iPad pointer to move, so the hovers go through `ios.Platform.SendHover`, the path of what `UIHoverGestureRecognizer` reports (`hoverData` and the platform's pointer converter) to the handler; UIKit's recognizer itself is not run.
+- **Main files:** `internal/platform/ios/input_ios.go` (`Platform.SendHover`), `internal/iostest/issueapp/main.go`, `internal/iostest/issue_test.go`, `internal/platform/macos/stillhover_display_darwin_test.go`, `internal/platform/macos/input_display_darwin_test.go`.
+- **Tests:** two runners; no Flutter test was ported.
+  - macOS: `TestDisplayHoversOnlyWhenThePointerMoves` (`glutter_display`). Ran here (backing scale 1) and passed; with `pointerMachine.takeForFramework`'s filter taken out it failed with 5, 3 and 3 hovers.
+  - iOS: `iostest.TestIOSHoversOnlyWhenThePointerMoves` (`glutter_ios`), one hover each at 90,60 and 91,60. Ran here in the Simulator and passed; with the converter's hover rule taken out it failed with 5, 3 and 3 hovers.
+  - An outdated test fixed: `macos.TestRealMouseEventsMakePointerData` wanted a hover for the first `mouseMoved:` at the place of the add, which step 58.1 drops as Flutter does; it now wants add, down and up. The whole display suite of `internal/platform/macos` passes.
+- **Checks:** the checks "On a Mac" of rule 8: gofmt; `go vet`; `golangci-lint run`; the race tests in both modes; `CGO_ENABLED=0` build and tests; errcheck (0 violations, 21 accepted; the Android pass left out: no `ANDROID_HOME` here), apicheck (0 violations, 61 accepted) and uintptrcheck (0 violations, 1 accepted); the darwin/amd64, Linux, wasm and Windows (amd64, arm64) builds and vets; `scripts/test-wasm.sh` in both modes; `GOOS=windows golangci-lint run` (amd64 and arm64, with and without `glutter_wine`); `scripts/check-ios.sh`. All pass. `scripts/check-android.sh` was not run (no `ANDROID_HOME` on this Mac); the Wine, emulator and Linux display tests are the Linux machine's. Nothing was left running.
+- **Release:** none (Mac milestone; the library's only change is `ios.Platform.SendHover`, an internal function for the tests).
+- **Proof:** none (nothing drawn changes). **Manual checks:** the Mac's answer to MANUAL-CHECKS 58.1 is recorded there.
+- **Deviations and follow-ups:** SPEC §17 names the two runners. The Linux display, Wine, emulator and browser runners of step 58.1 are the Linux machine's and were not run here.

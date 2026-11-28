@@ -34,7 +34,9 @@ func TestRealMouseEventsMakePointerData(t *testing.T) {
 		h.takePointers()
 		s.onUI(func() { w.p.runDevPointer(DevEvent{Kind: "tap", X: 50, Y: 40}) })
 		d := h.takePointers()
-		want := []ui.PointerChange{ui.PointerChangeAdd, ui.PointerChangeHover, ui.PointerChangeDown, ui.PointerChangeUp}
+		// The mouse enters at the place of the click: the add is there, so the hover of the first move, which does not move it, is dropped
+		// as Flutter's engine drops it (step 58.1).
+		want := []ui.PointerChange{ui.PointerChangeAdd, ui.PointerChangeDown, ui.PointerChangeUp}
 		got := changes(d)
 		if len(got) != len(want) {
 			t.Fatalf("changes = %v, want %v", got, want)
@@ -45,16 +47,16 @@ func TestRealMouseEventsMakePointerData(t *testing.T) {
 				break
 			}
 		}
-		if len(d) == 4 {
+		if len(d) == 3 {
 			// The place is in physical pixels from the top left of the view.
-			if math.Abs(d[2].PhysicalX-50*w.scale) > 0.5 || math.Abs(d[2].PhysicalY-40*w.scale) > 0.5 {
-				t.Errorf("the click is at %v, %v; want %v, %v", d[2].PhysicalX, d[2].PhysicalY, 50*w.scale, 40*w.scale)
+			if math.Abs(d[1].PhysicalX-50*w.scale) > 0.5 || math.Abs(d[1].PhysicalY-40*w.scale) > 0.5 {
+				t.Errorf("the click is at %v, %v; want %v, %v", d[1].PhysicalX, d[1].PhysicalY, 50*w.scale, 40*w.scale)
 			}
-			if d[2].Buttons != buttonPrimary || d[3].Buttons != 0 || d[2].Kind != ui.PointerDeviceKindMouse {
-				t.Errorf("down = %+v, up = %+v", d[2], d[3])
+			if d[1].Buttons != buttonPrimary || d[2].Buttons != 0 || d[1].Kind != ui.PointerDeviceKindMouse {
+				t.Errorf("down = %+v, up = %+v", d[1], d[2])
 			}
-			if d[2].ViewID != w.id {
-				t.Errorf("view = %v", d[2].ViewID)
+			if d[1].ViewID != w.id {
+				t.Errorf("view = %v", d[1].ViewID)
 			}
 		}
 		// Closing the window with the mouse in it removes the pointer.

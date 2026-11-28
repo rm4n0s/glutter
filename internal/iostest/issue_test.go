@@ -77,3 +77,21 @@ func TestIOSKeepsTheMipmapsOfAPicture(t *testing.T) {
 		t.Error(problem)
 	}
 }
+
+// TestIOSHoversOnlyWhenThePointerMoves runs the reproduction of Theatro's issue of step 58.1 (internal/issues, still-hover) on the path of
+// the iPad pointer's hover, in an app in the Simulator (step 59.1): the places go through the conversion of what UIHoverGestureRecognizer
+// reports and the platform's pointer converter to the handler (ios.Platform.SendHover), not through UIKit's recognizer, because the
+// headless Simulator has no pointer to move. The check is the one of every other platform.
+func TestIOSHoversOnlyWhenThePointerMoves(t *testing.T) {
+	out := runIssue(t, issues.StillHoverName)
+	rep, err := issues.ParseStillHover(out)
+	if err != nil {
+		t.Fatalf("the report: %+v", err)
+	}
+	for _, line := range rep.Lines() {
+		t.Log(line)
+	}
+	for _, problem := range rep.Problems() {
+		t.Error(problem)
+	}
+}

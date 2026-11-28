@@ -9,6 +9,9 @@
 //     screen is) and reads each frame back.
 //   - soft-mipmaps (step 50.1): shmwindow, the software renderer of the engine, draws the frames of issues.RunSoftMipmaps into the
 //     IOSurfaces of the window, one frame each, with the numbers of its cache of mipmap chains.
+//   - still-hover (step 59.1): issues.RunStillHover moves the iPad pointer through the platform's path of a hover (ios.Platform.SendHover:
+//     the conversion of what UIHoverGestureRecognizer reports and the platform's pointer converter) and reports the hovers that reached
+//     the handler.
 package main
 
 import (
@@ -32,10 +35,14 @@ import (
 // handler is a platform.Handler that runs the issue at the first frame.
 type handler struct {
 	platform.NopHandler
-	w    platform.Window
-	size ui.Size
-	ran  bool
+	p        *ios.Platform
+	w        platform.Window
+	size     ui.Size
+	ran      bool
+	pointers []ui.PointerData // what OnPointer got since the last take
 }
+
+func (h *handler) OnPointer(data []ui.PointerData) { h.pointers = append(h.pointers, data...) }
 
 func (h *handler) OnMetrics(_ ui.ViewID, m platform.ViewMetrics) { h.size = m.PhysicalSize }
 
@@ -62,9 +69,23 @@ func (h *handler) run(issue string) ([]string, error) {
 		return runAtlasFull()
 	case issues.SoftMipmapsName:
 		return h.runSoftMipmaps()
+	case issues.StillHoverName:
+		return issues.RunStillHover(hoverPointer{h}, 1).Lines(), nil
 	}
 	return nil, errors.New(tagIssueAppIssueUnknown, "GLUTTER_ISSUE is not an issue that the app reproduces", "value", issue,
-		"known", issues.AtlasFullName+" "+issues.SoftMipmapsName)
+		"known", issues.AtlasFullName+" "+issues.SoftMipmapsName+" "+issues.StillHoverName)
+}
+
+// hoverPointer is the iPad pointer of the still-hover issue: the platform's path of a hover, which calls the handler's OnPointer on the
+// UI thread before SendHover returns. The places of the issue are physical pixels, as SendHover takes them.
+type hoverPointer struct{ h *handler }
+
+func (m hoverPointer) Enter(x, y float64)  { m.h.p.SendHover(x, y, true) }
+func (m hoverPointer) Motion(x, y float64) { m.h.p.SendHover(x, y, false) }
+func (m hoverPointer) Take() []ui.PointerData {
+	out := m.h.pointers
+	m.h.pointers = nil
+	return out
 }
 
 // runAtlasFull draws the frames of the atlas issue with the explicit renderer on Metal, strict, as newMetalRenderer of the engine
@@ -169,7 +190,7 @@ func main() {
 			p.Post(w.RequestFrame)
 		}
 	}()
-	if err := p.Run(context.Background(), &handler{w: w}); err != nil {
+	if err := p.Run(context.Background(), &handler{p: p, w: w}); err != nil {
 		fmt.Fprintln(os.Stderr, "issueapp:", err)
 		os.Exit(1)
 	}

@@ -159,6 +159,25 @@ func (w *window) hover(rec objc.ID) {
 	w.dispatch(hoverData(w.id, gesturePhase(send[int64](rec, "state")), x, y, w.screenScale(), w.now()))
 }
 
+// SendHover gives the first window a hover of the iPad pointer at (x, y), in the view's physical pixels, as hover does with what
+// UIHoverGestureRecognizer reports: began when the pointer comes into the view, changed when it is reported again. It goes through the
+// same conversion (hoverData) and the platform's pointer converter to the handler, on the UI thread, so that a Simulator test, which has no
+// iPad pointer to move, drives the path of the hover (step 59.1).
+//
+// Flutter: no counterpart
+func (p *Platform) SendHover(x, y float64, began bool) {
+	wins := p.sortedWindows()
+	if len(wins) == 0 || wins[0].closed {
+		return
+	}
+	w := wins[0]
+	phase := gestureChanged
+	if began {
+		phase = gestureBegan
+	}
+	w.dispatch(hoverData(w.id, phase, x, y, 1, w.now())) // the places are physical already: a scale of 1
+}
+
 // scroll is the scroll of the wheel or the two-finger pan of the trackpad.
 //
 // Flutter: FlutterViewController.mm scrollEvent:
