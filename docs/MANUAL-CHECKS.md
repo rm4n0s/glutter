@@ -1360,3 +1360,12 @@ Step 62.1 (Glutter 1.17.17) makes `gluttertest`'s `Screenshot` and `MatchesGolde
 Answers:
 - Mac (step 63.1, 2026-11-29): passes. `go test -race -run 'GoldenOfOneWindow|ScreenshotView|Golden' -v ./gluttertest`, in both modes, on darwin/arm64: `TestTesterTakesTheGoldenOfOneWindow`, `TestTesterMatchesTheGoldenOfOneWindow` (the goldens `one_window_main` and `one_window_report` match as they are), `TestScreenshotViewErrors`, `TestGolden` and `TestMonospaceGolden` pass; nothing was changed.
 - The app: _(not yet recorded)_
+
+## 64.1 An app on a real iPhone
+
+Step 64.1 (Glutter 1.17.18) stops the Metal swap chain from giving its `CAMetalLayer` an autoresizing mask on iOS: the Simulator takes it, a real iPhone or iPad raises `NSInvalidArgumentException`, and an app that drew with Metal ended at its first frame. On iOS the layer now takes the view's bounds at each configure. On the Mac the reproduction (`internal/issues`, `metal-layer`) passed on macOS and in the Simulator; in the Simulator it failed with the old code (the mask) and with the mask left out but the bounds not taken (the layer kept the first orientation's size after the turn). What only a real device shows (from the module root of an app, or of Glutter):
+
+1. On an iPhone or iPad, with Glutter 1.17.18: build and run an app that draws with Metal (the default renderer on iOS), for example the counter: with your team and a development profile that has the device, `go run ./cmd/glutter-ios build -team <ID> -profile <file> -id <your id> -o Counter.app ./examples/counter`, then `xcrun devicectl device install app --device <UDID> Counter.app`, and start it. The app shows its screen and stays open. Turn the device: the app fills the turned screen, with no stretched or cut frame. When it ends at its start, or a turned frame is wrong, send the device's crash report (Settings → Privacy & Security → Analytics Data, the app's name).
+
+Answers:
+- Mac (step 64.1, 2026-11-29): an app on Glutter 1.17.17 (Soft's "Hello") ended at its start on an iPhone 12 (iOS 18.7.3); with the mask call left out it showed its screen, as the owner confirmed. The check of 1.17.18 itself on the device: _(not yet recorded)_

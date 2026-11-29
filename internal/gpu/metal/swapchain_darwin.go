@@ -4,6 +4,7 @@ package metal
 
 import (
 	"image"
+	"math"
 
 	"github.com/ebitengine/purego/objc"
 	"github.com/rm4n0s/errors"
@@ -11,10 +12,6 @@ import (
 	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/platform/darwin/objcx"
 )
-
-// The autoresizing mask of a layer that follows the size of its superlayer (kCALayerWidthSizable and
-// kCALayerHeightSizable).
-const layerSizable uint64 = 2 | 16
 
 // swapchain is a CAMetalLayer that covers the layer of the window's view (SPEC §29.5): BGRA8Unorm, at most 3
 // drawables, display sync on, and framebufferOnly unless a readback was asked for. A drawable is asked for
@@ -50,7 +47,7 @@ func (d *Device) NewSwapchain(h gpu.SurfaceHandle) (explicit.Swapchain, error) {
 		call(sc.layer, "setDisplaySyncEnabled:", true)
 		call(sc.layer, "setAllowsNextDrawableTimeout:", true)
 		call(sc.layer, "setOpaque:", true)
-		call(sc.layer, "setAutoresizingMask:", layerSizable)
+		followSuperlayer(sc.layer)
 		call(sc.layer, "setContentsScale:", send[float64](host, "contentsScale"))
 		call(sc.layer, "setFrame:", send[cgRect](host, "bounds"))
 		call(host, "addSublayer:", sc.layer)
@@ -65,6 +62,7 @@ func (s *swapchain) Configure(width, height int) error {
 	}
 	s.w, s.h = width, height
 	s.followHost()
+	s.takeHostBounds()
 	call(s.layer, "setDrawableSize:", cgSize{Width: float64(width), Height: float64(height)})
 	return nil
 }
@@ -77,11 +75,56 @@ func (s *swapchain) followHost() {
 	}
 }
 
+// takeHostBounds gives the layer the bounds of the view's layer when they differ: on iOS, which has no autoresizing of
+// layers, this is how the layer follows a view that turns (step 64.1); on macOS the autoresizing mask has mostly done it
+// already. The change is made without the implicit animation of a layer's frame.
+func (s *swapchain) takeHostBounds() {
+	bounds := send[cgRect](s.host, "bounds")
+	if send[cgRect](s.layer, "frame") == bounds {
+		return
+	}
+	ca := class("CATransaction")
+	call(ca, "begin")
+	call(ca, "setDisableActions:", true)
+	call(s.layer, "setFrame:", bounds)
+	call(ca, "commit")
+}
+
+// LayerInfo is what a swap chain's layers are after a Configure, for the tests of step 64.1: the size of the drawables,
+// of the view's layer and of the swap chain's layer, in pixels (bounds times contents scale), and the swap chain's
+// layer's autoresizing mask (0 where a layer has none, as on iOS).
+//
+// Flutter: no counterpart
+type LayerInfo struct {
+	Drawable, View, Layer image.Point
+	Mask                  uint64
+}
+
+// SwapchainLayer reads the LayerInfo of a swap chain that NewSwapchain made; ok is false for another swap chain.
+//
+// Flutter: no counterpart
+func SwapchainLayer(sc explicit.Swapchain) (info LayerInfo, ok bool) {
+	s, ok := sc.(*swapchain)
+	if !ok {
+		return LayerInfo{}, false
+	}
+	pixels := func(l objc.ID) image.Point {
+		b, scale := send[cgRect](l, "bounds"), send[float64](l, "contentsScale")
+		return image.Pt(int(math.Round(b.Size.Width*scale)), int(math.Round(b.Size.Height*scale)))
+	}
+	size := send[cgSize](s.layer, "drawableSize")
+	info = LayerInfo{Drawable: image.Pt(int(math.Round(size.Width)), int(math.Round(size.Height))), View: pixels(s.host), Layer: pixels(s.layer)}
+	if sendBool(s.layer, "respondsToSelector:", sel("autoresizingMask")) {
+		info.Mask = send[uint64](s.layer, "autoresizingMask")
+	}
+	return info, true
+}
+
 // PreRotation implements explicit.Swapchain: a Mac's display is never rotated for the app.
 func (s *swapchain) PreRotation() explicit.Rotation { return explicit.Rotation0 }
 
-// Stale implements explicit.Swapchain: the layer always matches its view, which follows it with the
-// autoresizing mask; the size is checked when a drawable is acquired.
+// Stale implements explicit.Swapchain: the layer follows its view, on macOS with the autoresizing mask and on
+// both platforms in Configure, which takes the view's bounds; the size is checked when a drawable is acquired.
 func (s *swapchain) Stale() bool { return false }
 
 // Acquire implements explicit.Swapchain: the texture of the next drawable. It fails with MetalDrawableTimeout

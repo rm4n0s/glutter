@@ -12,6 +12,9 @@
 //   - still-hover (step 59.1): issues.RunStillHover moves the iPad pointer through the platform's path of a hover (ios.Platform.SendHover:
 //     the conversion of what UIHoverGestureRecognizer reports and the platform's pointer converter) and reports the hovers that reached
 //     the handler.
+//   - metal-layer (step 64.1): a Metal swap chain on the window's layer, as the engine makes it, configured at the view's size;
+//     then the app asks for the other orientation (landscape from portrait) and configures it again at the turned size, and reports what the layers
+//     were after each (metal.SwapchainLayer).
 package main
 
 import (
@@ -40,6 +43,14 @@ type handler struct {
 	size     ui.Size
 	ran      bool
 	pointers []ui.PointerData // what OnPointer got since the last take
+	layer    *metalLayer      // the metal-layer issue while the view turns
+}
+
+// metalLayer is the run of the metal-layer issue, which lasts until the view has turned.
+type metalLayer struct {
+	sc    explicit.Swapchain
+	first ui.Size
+	rep   issues.MetalLayerReport
 }
 
 func (h *handler) OnPointer(data []ui.PointerData) { h.pointers = append(h.pointers, data...) }
@@ -47,10 +58,20 @@ func (h *handler) OnPointer(data []ui.PointerData) { h.pointers = append(h.point
 func (h *handler) OnMetrics(_ ui.ViewID, m platform.ViewMetrics) { h.size = m.PhysicalSize }
 
 func (h *handler) OnFrame(_ ui.ViewID, _ time.Duration) {
+	if h.layer != nil {
+		h.turnedMetalLayer()
+		return
+	}
 	if h.ran || h.size.Width == 0 {
 		return
 	}
 	h.ran = true
+	if os.Getenv(issues.Env) == issues.MetalLayerName {
+		if err := h.startMetalLayer(); err != nil {
+			fmt.Printf("%s %+v\n", issues.FailedLine, err)
+		}
+		return
+	}
 	lines, err := h.run(os.Getenv(issues.Env))
 	for _, line := range lines {
 		fmt.Println(line)
@@ -73,7 +94,64 @@ func (h *handler) run(issue string) ([]string, error) {
 		return issues.RunStillHover(hoverPointer{h}, 1).Lines(), nil
 	}
 	return nil, errors.New(tagIssueAppIssueUnknown, "GLUTTER_ISSUE is not an issue that the app reproduces", "value", issue,
-		"known", issues.AtlasFullName+" "+issues.SoftMipmapsName+" "+issues.StillHoverName)
+		"known", issues.AtlasFullName+" "+issues.SoftMipmapsName+" "+issues.StillHoverName+" "+issues.MetalLayerName)
+}
+
+// startMetalLayer makes the swap chain of the metal-layer issue on the window's layer, as newMetalRenderer of the engine does,
+// configures it at the view's size, adds its layers to the report and asks the scene to turn.
+func (h *handler) startMetalLayer() error {
+	d, err := metal.Open(metal.Options{})
+	if err != nil {
+		return err
+	}
+	sc, err := d.NewSwapchain(h.w.NativeSurface())
+	if err != nil {
+		return err
+	}
+	h.layer = &metalLayer{sc: sc, first: h.size, rep: issues.MetalLayerReport{Platform: "ios"}}
+	if err := h.layer.configure(h.size); err != nil {
+		return err
+	}
+	// The scene turns away from the orientation it started in: a launch can find the Simulator still in the landscape of the run
+	// before, and asking for that again would change nothing.
+	if h.size.Width > h.size.Height {
+		h.p.RequestOrientations(ios.OrientationPortrait)
+	} else {
+		h.p.RequestOrientations(ios.OrientationLandscape)
+	}
+	return nil
+}
+
+// turnedMetalLayer configures the swap chain again once the view has another size, prints the report and ends the run.
+func (h *handler) turnedMetalLayer() {
+	if h.size == h.layer.first {
+		return
+	}
+	l := h.layer
+	h.layer = nil
+	err := l.configure(h.size)
+	for _, line := range l.rep.Lines() {
+		fmt.Println(line)
+	}
+	if err != nil {
+		fmt.Printf("%s %+v\n", issues.FailedLine, err)
+		return
+	}
+	fmt.Println(issues.DoneLine)
+}
+
+// configure configures the swap chain at the size and adds what its layers are to the report.
+func (l *metalLayer) configure(size ui.Size) error {
+	if err := l.sc.Configure(int(size.Width), int(size.Height)); err != nil {
+		return err
+	}
+	info, ok := metal.SwapchainLayer(l.sc)
+	if !ok {
+		return errors.New(tagIssueAppNotMetal, "the swap chain is not the Metal swap chain of NewSwapchain")
+	}
+	l.rep.States = append(l.rep.States, issues.MetalLayerState{DrawableW: info.Drawable.X, DrawableH: info.Drawable.Y,
+		ViewW: info.View.X, ViewH: info.View.Y, LayerW: info.Layer.X, LayerH: info.Layer.Y, Mask: info.Mask})
+	return nil
 }
 
 // hoverPointer is the iPad pointer of the still-hover issue: the platform's path of a hover, which calls the handler's OnPointer on the
@@ -200,4 +278,5 @@ func main() {
 const (
 	tagIssueAppIssueUnknown = "IssueAppIssueUnknown"
 	tagIssueAppNoPixels     = "IssueAppNoPixels"
+	tagIssueAppNotMetal     = "IssueAppNotMetal"
 )

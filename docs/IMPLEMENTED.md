@@ -6707,3 +6707,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Release:** none (Mac milestone; the library is unchanged).
 - **Proof:** none (the goldens are the tests'). **Manual checks:** the Mac's answer to MANUAL-CHECKS 62.1 is recorded there.
 - **Deviations and follow-ups:** none. iOS runs no test process of an app, so it is not part of this step.
+
+## 64.1 An app on a real iPhone
+
+- **Date:** 2026-11-29
+- **Branch:** fix/step-64.1-metal-layer-ios
+- **Summary:** an app that draws with Metal starts on a real iPhone or iPad. The Metal swap chain gave its `CAMetalLayer` an autoresizing mask, which the Simulator's `CALayer` takes and a real device's refuses with `NSInvalidArgumentException` (an app on 1.17.17 ended at its first frame on an iPhone 12, iOS 18.7.3). The mask is now set only on macOS (`followSuperlayer`), and on both platforms `Configure` gives the layer the bounds of the view's layer when they differ, without the implicit animation of a frame, so that on iOS the layer follows a view that turns. The reproduction `internal/issues`, `metal-layer`, runs on macOS and in the Simulator with the pattern `-run MetalLayerFollowsItsView`.
+- **Main files:** `internal/gpu/metal/swapchain_darwin.go` (`takeHostBounds`, `LayerInfo`, `SwapchainLayer`), `swapchain_macos.go`, `swapchain_ios.go`, `metallayer_darwin_test.go`; `internal/issues/metallayer.go`; `internal/iostest/issueapp/main.go` (`metal-layer`), `internal/iostest/issue_test.go`.
+- **Tests:** no Flutter test was ported (Flutter's engine has no such layer).
+  - `issues`: `TestMetalLayerProblems` (8 cases), `TestMetalLayerReportIsReadBackFromItsLines`, `TestParseMetalLayerRejectsALineThatDoesNotRead` (route `ParseMetalLayer.IssueReportInvalid`).
+  - macOS: `metal.TestMacOSMetalLayerFollowsItsView` (plain test): `drawable 400x200 view 400x200 layer 400x200 mask 18`, then `300x640` for all three. It passes with the old code too: macOS never had the issue.
+  - iOS: `iostest.TestIOSMetalLayerFollowsItsView` in the Simulator (iPhone): `drawable 1206x2622 view 1206x2622 layer 1206x2622 mask 0`, then `2622x1206` for all three; three runs in a row pass (`-count=1`). With the old code it fails (`mask 18` after each configure); with the mask left out but no frame taken in `Configure` it fails (after the turn the view is 1206x2622 and the layer 2622x1206).
+- **Checks:** the checks "On a Mac" of rule 8: gofmt; `go vet`; `golangci-lint run`; the race tests in both modes; `CGO_ENABLED=0` build and tests; errcheck (0 violations, 21 accepted; the Android pass left out: no `ANDROID_HOME` here), apicheck (0 violations, 61 accepted) and uintptrcheck (0 violations, 1 accepted); the darwin/amd64, Linux, wasm and Windows (amd64, arm64) builds and vets; `scripts/test-wasm.sh` in both modes; `GOOS=windows golangci-lint run` (amd64 and arm64, with and without `glutter_wine`); `scripts/check-ios.sh`. All pass. `scripts/check-android.sh` was not run (no `ANDROID_HOME` on this Mac). Nothing was left running.
+- **Release:** **1.17.18** (`v1.17.18` on this step's commit).
+- **Proof:** none (nothing drawn changes in the Simulator). **Manual checks:** MANUAL-CHECKS 64.1; the iPhone 12 showed the app's screen with the mask call left out, as the owner confirmed.
+- **Deviations and follow-ups:** the issue exists only where a `CAMetalLayer` does: Linux, Windows, Android and the web have no runner (SPEC §17). A launch can find the Simulator still turned by the run before, so `issueapp` turns the scene away from the orientation it started in. A Simulator test's result is cached by `go test` (the app is built at run time, outside what the cache sees): run the Simulator tests with `-count=1` after a change of the library.
