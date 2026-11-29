@@ -6695,3 +6695,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Release:** none (Mac milestone; the library is unchanged).
 - **Proof:** none (nothing drawn changes). **Manual checks:** the Mac's answer to MANUAL-CHECKS 60.1 is recorded there.
 - **Deviations and follow-ups:** SPEC §17 names the two runners. Nothing was found: macOS reports no error after its yes, and iOS answers and behaves as Android does.
+
+## 63.1 A golden of one window while others are open, on macOS
+
+- **Date:** 2026-11-29
+- **Branch:** feat/step-63.1-view-golden-mac
+- **Summary:** the tests of step 62.1 pass in the test process on macOS (darwin/arm64), in both modes: with the Mac's target platform pinned (`pinApplePlatform`), the `WindowManager`'s window is made, `Screenshot` and `ScreenshotView(ImplicitViewID)` show the main window and `ScreenshotView` of the window shows the window, and the two goldens drawn by the software renderer match the ones made on Linux. Nothing was written: the tests exist.
+- **Main files:** `docs/MANUAL-CHECKS.md` (the Mac's answer of 62.1), this entry.
+- **Tests:** `go test -race -run 'GoldenOfOneWindow|ScreenshotView|Golden' -v ./gluttertest`, and again with `-tags debug_mode`: `TestTesterTakesTheGoldenOfOneWindow`, `TestTesterMatchesTheGoldenOfOneWindow`, `TestScreenshotViewErrors`, `TestGolden` and `TestMonospaceGolden` pass. No Flutter test was ported.
+- **Checks:** the checks "On a Mac" of rule 8 ran on step 61.1's commit, and nothing of the library or the tests changed since (this step changes only the docs): all pass; `scripts/check-android.sh` was not run (no `ANDROID_HOME` on this Mac).
+- **Release:** none (Mac milestone; the library is unchanged).
+- **Proof:** none (the goldens are the tests'). **Manual checks:** the Mac's answer to MANUAL-CHECKS 62.1 is recorded there.
+- **Deviations and follow-ups:** none. iOS runs no test process of an app, so it is not part of this step.

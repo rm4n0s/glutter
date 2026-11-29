@@ -1358,5 +1358,5 @@ Step 62.1 (Glutter 1.17.17) makes `gluttertest`'s `Screenshot` and `MatchesGolde
 1. With Glutter 1.17.17, in `internal/gui/gui_test.go`, take out of `mainGolden` the destruction of the report windows and the check through `ViewScenes`, and take the main window's golden with the report windows open; add `ts.MatchesViewGolden(<report controller>.RootView().ViewID(), "<name>")` for a report window, run the app's tests with `-update-goldens` once, then without. The main window's golden must be the same image as before. When it differs, or a report window's golden is not that window, send the test, the `.actual.png` and `.diff.png` files and the output.
 
 Answers:
-- Mac (step 63.1): _(not yet recorded)_
+- Mac (step 63.1, 2026-11-29): passes. `go test -race -run 'GoldenOfOneWindow|ScreenshotView|Golden' -v ./gluttertest`, in both modes, on darwin/arm64: `TestTesterTakesTheGoldenOfOneWindow`, `TestTesterMatchesTheGoldenOfOneWindow` (the goldens `one_window_main` and `one_window_report` match as they are), `TestScreenshotViewErrors`, `TestGolden` and `TestMonospaceGolden` pass; nothing was changed.
 - The app: _(not yet recorded)_
