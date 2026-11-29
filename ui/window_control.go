@@ -179,6 +179,17 @@ func (d *PlatformDispatcher) SetWindowHidden(id ViewID, hidden bool) {
 	}
 }
 
+// WindowHidden is whether the host took the window of the view off the screen
+// because the app asked for it (SetWindowHidden). It is false for a view that
+// does not exist, and on a platform that cannot hide a window (Android, the
+// web), whatever the app asked for: there the platform goes on giving frames.
+//
+// Flutter: no counterpart
+func (d *PlatformDispatcher) WindowHidden(id ViewID) bool {
+	h, ok := d.host.(interface{ WindowHidden(ViewID) bool })
+	return ok && h.WindowHidden(id)
+}
+
 // ViewFocusState is whether a view has the focus.
 //
 // Flutter: ui/platform_dispatcher.dart ViewFocusState

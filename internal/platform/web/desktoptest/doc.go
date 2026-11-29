@@ -8,7 +8,9 @@
 // came back on the UI thread. The code under test is the real one; only the browser's objects are stubs.
 // Beside that it runs the reproduction of the issue "The tray's availability" (step 60.1, internal/issues
 // and internal/issues/trayrun: desktop.TrayAvailable, then a SystemTray) and posts its report's lines as a
-// result of kind "tray-available".
+// result of kind "tray-available", and then the reproduction of the issue "An app in the tray" (step 65.1,
+// internal/issues/hiddenrun: the window is asked to minimize and to hide, and the state changes from a
+// goroutine), whose report is the result of kind "hidden-tray".
 //
 // It only does something on the web; elsewhere it says so and exits. It is built by the tests with the web
 // build tool (webtool.Build), not run by hand.

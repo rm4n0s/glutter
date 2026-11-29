@@ -85,6 +85,48 @@ func TestCreateWindowWithoutAHostThatMakesWindows(t *testing.T) {
 	}
 }
 
+// hidingHost is a host that says which windows it took off the screen; with
+// refuses it hides none, as a platform that cannot hide a window.
+type hidingHost struct {
+	windowHost
+	refuses bool
+}
+
+func (h *hidingHost) WindowHidden(v ViewID) bool { return !h.refuses && h.hidden[v] }
+
+func TestWindowHidden(t *testing.T) {
+	tests := []struct {
+		name string
+		host PlatformHost
+		want bool
+	}{
+		{"no host", nil, false},
+		{"a host that cannot make windows", &fakeHost{}, false},
+		{"a host that does not say what it hid", &windowHost{}, false},
+		{"a host that hides windows", &hidingHost{}, true},
+		{"a host of a platform that cannot hide a window", &hidingHost{refuses: true}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := NewPlatformDispatcher(tt.host)
+			if d.WindowHidden(1) {
+				t.Error("a window that was not hidden counts as hidden")
+			}
+			d.SetWindowHidden(1, true)
+			if got := d.WindowHidden(1); got != tt.want {
+				t.Errorf("WindowHidden = %v after SetWindowHidden(true), want %v", got, tt.want)
+			}
+			if d.WindowHidden(2) {
+				t.Error("another view counts as hidden")
+			}
+			d.SetWindowHidden(1, false)
+			if d.WindowHidden(1) {
+				t.Error("a window that was shown again counts as hidden")
+			}
+		})
+	}
+}
+
 func TestCreateAndDestroyWindow(t *testing.T) {
 	h := &windowHost{}
 	d := NewPlatformDispatcher(h)

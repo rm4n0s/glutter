@@ -155,6 +155,14 @@ type SchedulerBinding struct {
 	//
 	// Flutter: widgets/binding.dart WidgetsBinding.framesEnabled
 	FramesGate func() bool
+	// OnVisualUpdateWhileDisabled, when set, is called when something asks for a
+	// visual update (EnsureVisualUpdate) while frames are disabled: the widgets
+	// binding runs a frame without the platform (HandleHiddenFrame) when the app
+	// hid its windows itself, so that the tree of an app that lives in the system
+	// tray is still built (SPEC §13).
+	//
+	// Flutter: no counterpart
+	OnVisualUpdateWhileDisabled func()
 
 	lifecycle     ui.AppLifecycleState
 	framesEnabled bool
@@ -547,7 +555,33 @@ func (b *SchedulerBinding) EnsureVisualUpdate() {
 	switch b.phase {
 	case SchedulerPhaseIdle, SchedulerPhasePostFrameCallbacks:
 		b.ScheduleFrame()
+		if b.OnVisualUpdateWhileDisabled != nil && !b.FramesEnabled() {
+			b.OnVisualUpdateWhileDisabled()
+		}
 	}
+}
+
+// HandleHiddenFrame runs a frame without the platform, for an app whose windows
+// are all hidden: the persistent callbacks (the build, the layout and the paint
+// of the tree) and the post-frame callbacks run, at the time of the last frame.
+// The transient callbacks do not: tickers and animations wait for the next frame
+// of the platform, as they do while frames are disabled, so an animation never
+// keeps a hidden app busy. It does nothing while a frame is in progress. The
+// widgets binding calls it; an app does not.
+//
+// Deviation: Flutter builds nothing while its lifecycle state is hidden; a Flutter
+// app changes its tray icon through a plugin, from any callback. Here the tray
+// is a widget (desktop.SystemTray), so the tree must be built for it to change
+// (SPEC §12.10).
+//
+// Flutter: no counterpart
+func (b *SchedulerBinding) HandleHiddenFrame() {
+	if b.phase != SchedulerPhaseIdle {
+		return
+	}
+	b.currentFrameTimeStamp = foundation.Some(b.adjustForEpoch(b.lastRawTimeStamp))
+	b.phase = SchedulerPhaseMidFrameMicrotasks
+	b.HandleDrawFrame()
 }
 
 // ScheduleFrame asks the platform for a frame, once: asking again before it

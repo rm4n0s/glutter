@@ -220,6 +220,14 @@ func (h *Host) SetWindowConstraints(view ui.ViewID, min, max ui.Size) {
 	}
 }
 
+// WindowHidden is whether the framework hid the window of the view
+// (ui.PlatformDispatcher.WindowHidden).
+func (h *Host) WindowHidden(view ui.ViewID) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.HiddenViews[view]
+}
+
 // SetWindowHidden keeps whether the window of the view is hidden, for the windows
 // the framework made and for the implicit one.
 func (h *Host) SetWindowHidden(view ui.ViewID, hidden bool) {

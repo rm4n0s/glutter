@@ -170,3 +170,37 @@ func TestBrowserTellsWhetherTheDesktopShowsTrayIcons(t *testing.T) {
 		}
 	})
 }
+
+// TestBrowserAnAppInTheTrayBuildsWhileItsWindowIsHidden is the issue "An app in the tray" (step 65.1) in Chromium
+// and Firefox: desktoptest runs the reproduction of internal/issues (the window is asked to minimize and
+// IsMinimized is read at once, the window is asked to hide, and the state changes from a goroutine) and posts its
+// report. A page is not a window that an app hides: it stays on the screen, the frames of the browser build the
+// changed state, and the controller answers that it was asked to minimize.
+func TestBrowserAnAppInTheTrayBuildsWhileItsWindowIsHidden(t *testing.T) {
+	dir := desktopSite(t)
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+		defer cancel()
+		res, err := webtest.Await(ctx, webtest.ShotOptions{Dir: dir, Browser: b, Width: 480, Height: 640}, issues.HiddenTrayName)
+		if err != nil {
+			t.Fatalf("Await in %s: %v", b, err)
+		}
+		var got struct {
+			Lines []string `json:"lines"`
+		}
+		if err := json.Unmarshal(res.Data, &got); err != nil {
+			t.Fatalf("the result is not the report: %v\n%s", err, res.Data)
+		}
+		rep, err := issues.ParseHiddenTray(got.Lines)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s", got.Lines)
+		if rep.Platform != "web" {
+			t.Errorf("the report is of %q, want web", rep.Platform)
+		}
+		for _, p := range rep.Problems() {
+			t.Error(p)
+		}
+	})
+}

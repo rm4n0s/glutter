@@ -254,6 +254,10 @@ type WidgetsBinding struct {
 	needToReportFirstFrame     bool
 	firstFrameDone             chan struct{}
 	debugBuildingDirtyElements bool
+	// hiddenFrameScheduled is whether a frame without the platform was asked for
+	// (scheduleHiddenFrame) and did not run yet; inHiddenFrame is whether one runs.
+	hiddenFrameScheduled bool
+	inHiddenFrame        bool
 }
 
 // ApplicationSwitcherDescription is how the app is described to the system's
@@ -393,6 +397,7 @@ func NewWidgetsBinding(ctx context.Context, d *ui.PlatformDispatcher, opts ...Wi
 	b.focusManager = NewFocusManager(b)
 	b.focusManager.RegisterGlobalHandlers()
 	b.renderer.WrapDrawFrame(b.drawFrame)
+	b.scheduler.OnVisualUpdateWhileDisabled = b.scheduleHiddenFrame
 
 	// The callbacks that the layers below set are called first (the renderer
 	// binding hears of the metrics, the semantics binding of the accessibility
@@ -694,6 +699,12 @@ func (b *WidgetsBinding) handleAppLifecycleStateChanged(state ui.AppLifecycleSta
 		b.chrome.HandleAppLifecycleStateChanged(s)
 		b.notifyObservers("didChangeAppLifecycleState", func(o WidgetsBindingObserver) { o.DidChangeAppLifecycleState(s) })
 	}
+	if state == ui.AppLifecycleStateHidden {
+		// A frame that was asked for before the last window was hidden never comes, and
+		// what waits for it (the elements that are dirty already) asks for no other:
+		// when the app hid its windows itself, a frame without the platform builds it.
+		b.scheduleHiddenFrame()
+	}
 }
 
 // generateStateTransitions is the list of states to go through from the previous
@@ -906,6 +917,47 @@ func (b *WidgetsBinding) handleBuildScheduled() {
 			"while the widget tree was being built, laid out, and painted, a new frame was scheduled to rebuild the widget tree; this might be because SetState was called from a layout or paint callback; if a change is needed to the widget tree, it should be applied as the tree is being built; scheduling a change for the subsequent frame instead results in an interface that lags behind by one frame; if this was done to make your build dependent on a size measured at layout time, consider using a LayoutBuilder, CustomSingleChildLayout, or CustomMultiChildLayout; if, on the other hand, the one frame delay is the desired effect, for example because this is an animation, consider scheduling the frame in a post-frame callback using SchedulerBinding.AddPostFrameCallback or using an AnimationController to trigger the animation"))
 	}
 	b.scheduler.EnsureVisualUpdate()
+}
+
+// hiddenFrameInterval is the time between two frames of an app whose windows are
+// hidden, when the first one asked for the second (a post-frame callback that
+// sets state): what a display of 60 Hz would give, so that such an app is not
+// busier in the tray than on the screen.
+const hiddenFrameInterval = time.Second / 60
+
+// scheduleHiddenFrame is what the scheduler calls when something asks for a
+// visual update while frames are disabled. When the app hid every window it has
+// (RegularWindowController.SetHidden: an app that lives in the system tray), the
+// platform gives no frame, so one is run without it: the tree is built, laid out
+// and painted, and what it changes outside the window (the tooltip and the menu
+// of a desktop.SystemTray) changes; the scenes are kept for when a window is
+// shown. In every other case (the root widget is not attached yet, the platform
+// itself put the app in the background) nothing happens, as in Flutter.
+//
+// Flutter: no counterpart
+func (b *WidgetsBinding) scheduleHiddenFrame() {
+	if b.hiddenFrameScheduled || b.rootElement == nil || !b.windowing.everyWindowHidden() {
+		return
+	}
+	b.hiddenFrameScheduled = true
+	if b.inHiddenFrame {
+		// The frame itself asks for the next one: it comes a frame later.
+		b.gesture.NewTimer(hiddenFrameInterval, b.runHiddenFrame)
+		return
+	}
+	b.d.Post(b.runHiddenFrame)
+}
+
+// runHiddenFrame runs the frame that scheduleHiddenFrame asked for, unless a
+// window was shown meanwhile: the frame of the platform then draws what changed.
+func (b *WidgetsBinding) runHiddenFrame() {
+	b.hiddenFrameScheduled = false
+	if b.scheduler.FramesEnabled() || b.rootElement == nil || !b.windowing.everyWindowHidden() {
+		return
+	}
+	b.inHiddenFrame = true
+	defer func() { b.inHiddenFrame = false }()
+	b.scheduler.HandleHiddenFrame()
 }
 
 // DebugBuildingDirtyElements is whether the binding is building, laying out and

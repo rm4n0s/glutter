@@ -13,6 +13,7 @@ import (
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/desktop"
 	"github.com/rm4n0s/glutter/internal/issues"
+	"github.com/rm4n0s/glutter/internal/issues/hiddenrun"
 	"github.com/rm4n0s/glutter/internal/issues/trayrun"
 	"github.com/rm4n0s/glutter/internal/platform/web"
 	m "github.com/rm4n0s/glutter/material"
@@ -110,6 +111,7 @@ func main() {
 func run() error {
 	p := newProbe()
 	r := trayrun.New()
+	h := hiddenrun.New()
 	go func() { postResult("desktop", observe(p)) }()
 	// The reproduction of the issue "The tray's availability" (step 60.1): the web has no tray.
 	go func() {
@@ -117,9 +119,14 @@ func run() error {
 		defer cancel()
 		rep := r.Run(ctx, "web", issues.TrayAnswerNo, 3*time.Second)
 		postResult(issues.TrayAvailableName, map[string]any{"lines": rep.Lines()})
+		// The reproduction of the issue "An app in the tray" (step 65.1), after the other one, whose
+		// tray it would disturb: a page is not a window that an app hides, so its own frames build
+		// the state that changes.
+		hidden := h.Run(ctx, "web", issues.HiddenTrayNo, 5*time.Second)
+		postResult(issues.HiddenTrayName, map[string]any{"lines": hidden.Lines()})
 	}()
 	report := m.DefaultErrorReporter(nil)
-	return m.RunApp(&page{p: p, r: r}, m.RunAppOpts{
+	return m.RunApp(&page{p: p, r: r, h: h}, m.RunAppOpts{
 		Window:        m.WindowConfig{Title: "Desktop test"},
 		ErrorReporter: func(err error) { r.Report(err); report(err) },
 	})

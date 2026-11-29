@@ -199,3 +199,43 @@ func TestFocusMovingBetweenWindowsKeepsTheAppResumed(t *testing.T) {
 		t.Errorf("lifecycle %v with no window focused, want Inactive", got)
 	}
 }
+
+func TestAHiddenWindowKeepsTheSceneOfAFrameWithoutThePlatform(t *testing.T) {
+	// The framework builds the tree of an app whose windows are all hidden, and renders
+	// it, without a frame of the platform (SPEC §13). A hidden window has no surface:
+	// nothing is drawn, and the window draws again once it is shown.
+	e := newWindowsEngine(t)
+	e.size(ui.ImplicitViewID, 400, 300)
+	e.renderAll(nil)
+	e.h.OnFrame(ui.ImplicitViewID, time.Millisecond) // makes the renderer, and draws once
+	drawn := len(e.drawn())
+	if drawn == 0 {
+		t.Fatal("the window that is shown drew nothing")
+	}
+	view := e.d.View(ui.ImplicitViewID)
+
+	if e.d.WindowHidden(ui.ImplicitViewID) {
+		t.Error("a window on the screen counts as hidden")
+	}
+	e.d.SetWindowHidden(ui.ImplicitViewID, true)
+	if !e.d.WindowHidden(ui.ImplicitViewID) || e.d.WindowHidden(ui.ImplicitViewID+7) {
+		t.Errorf("WindowHidden: the hidden window %v, a view that does not exist %v", e.d.WindowHidden(ui.ImplicitViewID), e.d.WindowHidden(ui.ImplicitViewID+7))
+	}
+	for range 3 {
+		if err := view.Render(nil); err != nil {
+			t.Fatalf("rendering into a hidden window failed: %v", err)
+		}
+	}
+	if got := len(e.drawn()); got != drawn {
+		t.Errorf("the renderer drew %d times into a hidden window", got-drawn)
+	}
+
+	e.d.SetWindowHidden(ui.ImplicitViewID, false)
+	if e.d.WindowHidden(ui.ImplicitViewID) {
+		t.Error("a window that was shown again counts as hidden")
+	}
+	e.h.OnFrame(ui.ImplicitViewID, 2*time.Millisecond)
+	if got := len(e.drawn()); got != drawn+1 {
+		t.Errorf("the window drew %d times after it was shown, want once", got-drawn)
+	}
+}

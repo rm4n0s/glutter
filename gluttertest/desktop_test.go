@@ -539,3 +539,127 @@ func TestFakeDesktopOpenURI(t *testing.T) {
 		})
 	}
 }
+
+// stateTray is an app whose tray says what its state has: the tooltip and the one
+// item of the menu.
+type stateTray struct{ widgets.StatefulWidget }
+
+func (*stateTray) CreateState() widgets.State { return &stateTrayState{text: "connected"} }
+
+type stateTrayState struct {
+	widgets.StateOf[*stateTray]
+	text string
+}
+
+func (s *stateTrayState) Build(widgets.BuildContext) widgets.Widget {
+	return trayApp(desktop.SystemTrayOpts{
+		Tooltip: s.text,
+		Menu:    []desktop.TrayMenuEntry{desktop.NewTrayMenuItem(s.text, nil)},
+	})
+}
+
+func TestFakeDesktopTrayFollowsTheStateWhileTheWindowIsHidden(t *testing.T) {
+	// An app that lives in the tray: its window is hidden, and what happens meanwhile
+	// must be in the tooltip and the menu of its icon (step 65.1).
+	for _, p := range []foundation.TargetPlatform{foundation.TargetPlatformLinux, foundation.TargetPlatformWindows, foundation.TargetPlatformMacOS} {
+		t.Run(p.String(), func(t *testing.T) {
+			ts := New(t)
+			runAs(t, p)
+			fd := ts.FakeDesktop()
+			ts.PumpWidget(&stateTray{StatefulWidget: widgets.NewStatefulWidgetBase()})
+			fd.WaitFor("the tray", fd.TrayRegistered)
+			state := StateOf[*stateTrayState](ts, ByType[*stateTray]())
+			window, ok := ts.Binding.WindowingOwner().ImplicitWindowController()
+			if !ok {
+				t.Fatal("no controller for the first window")
+			}
+			tip := func() string {
+				// The tooltip is (icon name, icon pixmaps, title, text).
+				return reflect.ValueOf(fd.TrayProperty("ToolTip")).Field(2).String()
+			}
+			if got := tip(); got != "connected" {
+				t.Fatalf("the tooltip is %q before anything", got)
+			}
+
+			window.SetHidden(true)
+			if !ts.WindowHidden(ts.View.ViewID()) {
+				t.Fatal("the window is not hidden")
+			}
+			for _, text := range []string{"connecting again", "connected again"} {
+				// The change comes from a goroutine of the app, as the events of a connection do.
+				done := make(chan struct{})
+				go func() {
+					state.SetState(func() { state.text = text })
+					close(done)
+				}()
+				fd.WaitFor("the change of the state", func() bool {
+					select {
+					case <-done:
+						return true
+					default:
+						return false
+					}
+				})
+				fd.WaitFor("the tooltip "+text, func() bool { return tip() == text })
+				if got, want := fd.TrayMenu(), []string{text}; !reflect.DeepEqual(got, want) {
+					t.Errorf("the menu is %q while the window is hidden, want %q", got, want)
+				}
+			}
+			if ts.Binding.Scheduler().FramesEnabled() {
+				t.Error("frames are enabled while the window is hidden")
+			}
+
+			// A click on the icon shows the window as the tree is now.
+			window.SetHidden(false)
+			ts.Pump()
+			if got := tip(); got != "connected again" {
+				t.Errorf("the tooltip is %q after the window was shown", got)
+			}
+		})
+	}
+}
+
+func TestFakeDesktopDisableNotifications(t *testing.T) {
+	for _, p := range everyTargetPlatform {
+		t.Run(p.String(), func(t *testing.T) {
+			ts := New(t)
+			runAs(t, p)
+			fd := ts.FakeDesktop()
+			ts.PumpWidget(widgets.NewDirectionality(ui.TextDirectionLTR, widgets.NewText("main")))
+			bc := ts.Element(ByText("main"))
+			show := func(summary string) error {
+				done := make(chan error, 1)
+				go func() {
+					_, err := desktop.ShowNotification(context.Background(), bc, summary)
+					done <- err
+				}()
+				var err error
+				fd.WaitFor("the notification call", func() bool {
+					select {
+					case err = <-done:
+						return true
+					default:
+						return false
+					}
+				})
+				return err
+			}
+			if err := show("one"); err != nil {
+				t.Fatalf("a notification on the fake desktop failed: %v", err)
+			}
+			fd.DisableNotifications()
+			err := show("two")
+			appErr, ok := errors.FromError(err)
+			if !ok {
+				t.Fatalf("expected *errors.Error after DisableNotifications, got %T: %v", err, err)
+			}
+			if !appErr.HasRoute("ShowNotification->call.show.NotificationsUnavailable") {
+				t.Errorf("unexpected failure path: %s", appErr.Route())
+			}
+			// What was shown before stays.
+			if notes := fd.Notifications(); len(notes) != 1 || notes[0].Summary != "one" {
+				t.Errorf("the notifications are %+v, want the one that was shown", notes)
+			}
+		})
+	}
+}

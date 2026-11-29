@@ -131,6 +131,11 @@ type windowControllerBase struct {
 	// reportedMinimized is whether the platform has ever said the window is minimized,
 	// so that it is trusted when it says the window is not.
 	reportedMinimized bool
+	// minimizedWithFocus is whether the window had the focus when the controller
+	// asked for it to be minimized and has not lost it since: the focus then says
+	// nothing yet about the window being shown again (the platform takes it away a
+	// moment after the request).
+	minimizedWithFocus bool
 	// hidden is whether the app took the window off the screen (SetHidden).
 	hidden    bool
 	destroyed bool
@@ -172,7 +177,9 @@ func (c *windowControllerBase) IsActivated() bool { return c.view.Window().Activ
 
 // IsMinimized is whether the window is minimized. Where the platform says so (X11)
 // it is what the window manager did; otherwise (Wayland, whose xdg-shell does not
-// say) it is what the controller last asked for, until the window is activated.
+// say) it is what the controller last asked for, until the window is activated
+// again: a window that had the focus when it was asked to minimize counts as
+// minimized until it has lost the focus and got it back.
 //
 // Flutter: widgets/_window.dart RegularWindowController.isMinimized
 func (c *windowControllerBase) IsMinimized() bool { return c.minimized }
@@ -247,7 +254,7 @@ func (c *windowControllerBase) Activate() {
 		c.hidden = false
 		c.owner.b.d.SetWindowHidden(c.view.ViewID(), false)
 	}
-	c.minimized = false
+	c.minimized, c.minimizedWithFocus = false, false
 	c.view.PerformWindowAction(ui.WindowAction{Kind: ui.WindowActionActivate})
 	c.refresh()
 }
@@ -264,6 +271,7 @@ func (c *windowControllerBase) SetMinimized(minimized bool) {
 		return
 	}
 	c.minimized = true
+	c.minimizedWithFocus = c.view.Window().Activated
 	c.view.PerformWindowAction(ui.WindowAction{Kind: ui.WindowActionMinimize})
 	c.refresh()
 }
@@ -288,12 +296,16 @@ func (c *windowControllerBase) refresh() {
 	if info.Title != "" {
 		c.title = info.Title
 	}
+	if !info.Activated {
+		c.minimizedWithFocus = false
+	}
 	switch {
 	case info.Minimized:
 		c.minimized, c.reportedMinimized = true, true
 	case c.reportedMinimized:
 		c.minimized, c.reportedMinimized = false, false // the platform says, and it says no
-	case info.Activated:
+	case info.Activated && !c.minimizedWithFocus:
+		// The window got the focus after it was minimized: it is shown again.
 		c.minimized = false
 	}
 	if s := c.snapshot(); s != c.last {
@@ -619,6 +631,22 @@ func newWindowingOwner(b *WidgetsBinding) *WindowingOwner {
 //
 // Flutter: widgets/binding.dart WidgetsBinding.windowingOwner
 func (b *WidgetsBinding) WindowingOwner() *WindowingOwner { return b.windowing }
+
+// everyWindowHidden is whether the app took every window it has off the screen
+// with SetHidden, and the platform did it: the app has a window, and the host
+// says of each that it is hidden. A first window whose controller was never asked
+// for cannot have been hidden, and a platform that cannot hide a window (Android,
+// the web) hides none, whatever the controllers were asked. The platform gives
+// such an app no frame (SPEC §13).
+func (o *WindowingOwner) everyWindowHidden() bool {
+	views := o.b.d.Views()
+	for _, v := range views {
+		if !o.b.d.WindowHidden(v.ViewID()) {
+			return false
+		}
+	}
+	return len(views) > 0
+}
 
 // debugCheckConstraints panics when the size does not satisfy the constraints.
 func debugCheckConstraints(size ui.Size, constraints foundation.Opt[rendering.BoxConstraints]) {

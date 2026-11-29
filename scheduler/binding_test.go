@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -624,5 +625,108 @@ func TestFramesGate(t *testing.T) {
 	tt.HandleAppLifecycleStateChanged(ui.AppLifecycleStatePaused)
 	if tt.FramesEnabled() {
 		t.Error("frames are enabled while paused")
+	}
+}
+
+func TestEnsureVisualUpdateWhileFramesAreDisabled(t *testing.T) {
+	tests := []struct {
+		name string
+		// state is the lifecycle state of the app.
+		state ui.AppLifecycleState
+		// update asks for the visual update, in a phase of the binding.
+		update func(tt *tester)
+		// wantFrames and wantHook are the frames asked of the platform and the calls of
+		// OnVisualUpdateWhileDisabled.
+		wantFrames, wantHook int
+	}{
+		{"resumed", ui.AppLifecycleStateResumed, func(tt *tester) { tt.EnsureVisualUpdate() }, 1, 0},
+		{"inactive", ui.AppLifecycleStateInactive, func(tt *tester) { tt.EnsureVisualUpdate() }, 1, 0},
+		{"hidden", ui.AppLifecycleStateHidden, func(tt *tester) { tt.EnsureVisualUpdate() }, 0, 1},
+		{"paused", ui.AppLifecycleStatePaused, func(tt *tester) { tt.EnsureVisualUpdate() }, 0, 1},
+		{"hidden, twice", ui.AppLifecycleStateHidden, func(tt *tester) {
+			tt.EnsureVisualUpdate()
+			tt.EnsureVisualUpdate()
+		}, 0, 2},
+		{"hidden, during the persistent callbacks of a hidden frame", ui.AppLifecycleStateHidden, func(tt *tester) {
+			tt.AddPersistentFrameCallback(func(time.Duration) { tt.EnsureVisualUpdate() })
+			tt.HandleHiddenFrame()
+		}, 0, 0},
+		{"hidden, during the post-frame callbacks of a hidden frame", ui.AppLifecycleStateHidden, func(tt *tester) {
+			tt.AddPostFrameCallback(func(time.Duration) { tt.EnsureVisualUpdate() })
+			tt.HandleHiddenFrame()
+		}, 0, 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := newTester()
+			tt.HandleAppLifecycleStateChanged(tc.state)
+			tt.host.scheduled = 0 // a state with frames asks for one when it begins
+			hook := 0
+			tt.OnVisualUpdateWhileDisabled = func() { hook++ }
+			tc.update(tt)
+			if tt.host.scheduled != tc.wantFrames || hook != tc.wantHook {
+				t.Errorf("frames asked = %d, hook called %d times; want %d and %d", tt.host.scheduled, hook, tc.wantFrames, tc.wantHook)
+			}
+		})
+	}
+	t.Run("without a hook", func(t *testing.T) {
+		tt := newTester()
+		tt.HandleAppLifecycleStateChanged(ui.AppLifecycleStateHidden)
+		tt.EnsureVisualUpdate()
+		if tt.host.scheduled != 0 {
+			t.Errorf("frames asked = %d while hidden", tt.host.scheduled)
+		}
+	})
+}
+
+func TestHandleHiddenFrame(t *testing.T) {
+	tt := newTester()
+	// A frame of the platform gives the time that the hidden frames keep.
+	tt.tick(40 * time.Millisecond)
+	tt.tick(90 * time.Millisecond)
+	tt.HandleAppLifecycleStateChanged(ui.AppLifecycleStateHidden)
+
+	var order []string
+	var stamps []time.Duration
+	tt.AddPersistentFrameCallback(func(ts time.Duration) {
+		order = append(order, "persistent:"+tt.SchedulerPhase().Name())
+		stamps = append(stamps, ts, tt.CurrentFrameTimeStamp())
+		// A frame in a frame does nothing.
+		tt.HandleHiddenFrame()
+	})
+	tt.AddPostFrameCallback(func(time.Duration) { order = append(order, "post:"+tt.SchedulerPhase().Name()) })
+	ticks := 0
+	tt.ScheduleFrameCallback(func(time.Duration) { ticks++ })
+
+	tt.HandleHiddenFrame()
+	if got, want := strings.Join(order, " "), "persistent:persistentCallbacks post:postFrameCallbacks"; got != want {
+		t.Errorf("the callbacks ran as %q, want %q", got, want)
+	}
+	if ticks != 0 {
+		t.Error("a transient callback ran in a frame without the platform")
+	}
+	// The time of the frame is the time of the last frame of the platform.
+	if want := 50 * time.Millisecond; len(stamps) != 2 || stamps[0] != want || stamps[1] != want {
+		t.Errorf("the frame's time was %v, want %v", stamps, want)
+	}
+	if tt.SchedulerPhase() != SchedulerPhaseIdle {
+		t.Errorf("the binding is left in the phase %s", tt.SchedulerPhase().Name())
+	}
+	if tt.host.scheduled != 0 || tt.HasScheduledFrame() {
+		t.Errorf("frames asked of the platform = %d, scheduled %v: a hidden frame asks for none", tt.host.scheduled, tt.HasScheduledFrame())
+	}
+
+	// The post-frame callbacks ran once; the persistent ones run in every frame.
+	order = nil
+	tt.HandleHiddenFrame()
+	if got, want := strings.Join(order, " "), "persistent:persistentCallbacks"; got != want {
+		t.Errorf("the second frame ran %q, want %q", got, want)
+	}
+
+	// The animation runs in the next frame of the platform.
+	tt.HandleAppLifecycleStateChanged(ui.AppLifecycleStateInactive)
+	tt.tick(200 * time.Millisecond)
+	if ticks != 1 {
+		t.Errorf("the transient callback ran %d times in the frame of the platform, want once", ticks)
 	}
 }

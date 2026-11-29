@@ -847,3 +847,84 @@ func TestWindowWidgetsDoNotThrow(t *testing.T) {
 const (
 	tagWindowingUnsupported = "WindowingUnsupported"
 )
+
+func TestAWindowMinimizedWhileItHasTheFocusStaysMinimized(t *testing.T) {
+	// The user closes a window that the app then minimizes: the window has the focus
+	// when it is asked to minimize, and the platform takes the focus away a moment
+	// later. On a platform that does not say whether a window is minimized (Wayland),
+	// the focus the window still has must not count as the window being shown again.
+	tests := []struct {
+		name string
+		// then are the states that the platform reports after the request, in order,
+		// and whether the window counts as minimized after each.
+		then []struct {
+			info ui.WindowInfo
+			want bool
+		}
+	}{
+		{"the focus goes, and comes back when the user shows the window", []struct {
+			info ui.WindowInfo
+			want bool
+		}{
+			{ui.WindowInfo{Activated: true}, true}, // nothing changed yet
+			{ui.WindowInfo{}, true},
+			{ui.WindowInfo{Activated: true}, false},
+		}},
+		{"the platform keeps the focus on the window (it ignores the request)", []struct {
+			info ui.WindowInfo
+			want bool
+		}{
+			{ui.WindowInfo{Activated: true, Maximized: true}, true},
+			{ui.WindowInfo{Activated: true}, true},
+		}},
+		{"a platform that says so (X11)", []struct {
+			info ui.WindowInfo
+			want bool
+		}{
+			{ui.WindowInfo{Minimized: true}, true},
+			{ui.WindowInfo{Activated: true}, false},
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts, bc := windowApp(t)
+			c, err := NewRegularWindowController(bc, ui.Size{Width: 400, Height: 300})
+			if err != nil {
+				t.Fatal(err)
+			}
+			view := c.RootView().ViewID()
+			ts.SetWindowInfo(view, ui.WindowInfo{Activated: true})
+			c.SetMinimized(true)
+			if !c.IsMinimized() {
+				t.Fatal("the window is not minimized right after the app asked for it")
+			}
+			for i, step := range tt.then {
+				ts.SetWindowInfo(view, step.info)
+				if got := c.IsMinimized(); got != step.want {
+					t.Errorf("after the state %d (%+v): minimized %v, want %v", i, step.info, got, step.want)
+				}
+			}
+		})
+	}
+	t.Run("the app shows the window itself", func(t *testing.T) {
+		ts, bc := windowApp(t)
+		c, err := NewRegularWindowController(bc, ui.Size{Width: 400, Height: 300})
+		if err != nil {
+			t.Fatal(err)
+		}
+		view := c.RootView().ViewID()
+		ts.SetWindowInfo(view, ui.WindowInfo{Activated: true})
+		c.SetMinimized(true)
+		c.SetMinimized(false)
+		if c.IsMinimized() {
+			t.Error("the window is minimized after the app showed it")
+		}
+		// The focus that the window has from before means nothing for the next request.
+		c.SetMinimized(true)
+		ts.SetWindowInfo(view, ui.WindowInfo{})
+		ts.SetWindowInfo(view, ui.WindowInfo{Activated: true})
+		if c.IsMinimized() {
+			t.Error("the window is minimized after it got the focus back")
+		}
+	})
+}

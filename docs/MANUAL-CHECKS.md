@@ -1369,3 +1369,26 @@ Step 64.1 (Glutter 1.17.18) stops the Metal swap chain from giving its `CAMetalL
 
 Answers:
 - Mac (step 64.1, 2026-11-29): an app on Glutter 1.17.17 (Soft's "Hello") ended at its start on an iPhone 12 (iOS 18.7.3); with the mask call left out it showed its screen, as the owner confirmed. The check of 1.17.18 itself on the device: _(not yet recorded)_
+
+## 65.1 An app in the tray
+
+Step 65.1 (Glutter 1.17.19) builds the tree of an app that hid every window it has (`SetHidden(true)`) when its state changes, without a frame of the platform, so that its `SystemTray` goes on saying what the app does; makes `IsMinimized()` true right after `SetMinimized(true)` also when the window had the focus; and adds `gluttertest`'s `FakeDesktop.DisableNotifications()`. On the Linux machine the reproduction (`internal/issues`, `hidden-tray`) passed in the test process, on a Linux display (Wayland and X11, GPU and software renderer), under Wine, on the Android emulator and in Chromium and Firefox; on Wayland it said `built no` before the fix. macOS and iOS are step 66.1, the Mac's. What only a real desktop with a tray, and the app that reported it, show (from Glutter's module root unless said otherwise):
+
+**On a Linux desktop that shows tray icons** (KDE Plasma, XFCE, Cinnamon, or GNOME with the AppIndicator extension)
+
+1. `go run ./examples/dev/hiddentray`. A small window opens, is minimized and shown again, then leaves the screen for about a second while an icon of the app is in the tray (its tooltip changes from `connected` to `connecting again` while the window is away), and the app exits. It prints `hidden-tray: platform linux hides yes focused yes minimized yes hidden yes built yes` (or `focused no`, when the desktop did not give the window the focus) and `GLUTTER_ISSUE done`. When a line says `problem:`, send the output and the name and version of the desktop and whether it runs Wayland or X11.
+
+**In the app that reported it** (Tube's `gtube`, from its module root, with Glutter 1.17.19)
+
+2. Run an application through a VPN, close the window (it goes to the tray), and make the connection end and come back (take the network away for a moment): the tooltip of the icon and the state line of its menu say `connecting again…` and then `connected` while the window stays hidden.
+3. On GNOME without the AppIndicator extension, close the window while the application runs: it is minimized, and a click on its entry in the dock or the overview brings it back; closing it again minimizes it again.
+
+**On a Windows PC** (the test passed under Wine)
+
+4. `go run ./examples/dev/hiddentray`: it prints `hidden-tray: platform windows hides yes focused yes minimized yes hidden yes built yes` and exits. When it does not, send the output and the version of Windows.
+
+Answers:
+- Linux desktops: _(not yet recorded)_
+- The app: _(not yet recorded)_
+- Windows PC: _(not yet recorded)_
+- Mac (step 66.1): _(not yet recorded)_

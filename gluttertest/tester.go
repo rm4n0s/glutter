@@ -271,6 +271,17 @@ func (t *Tester) unmountTree() {
 	t.PumpWidget(widgets.NewViewCollection(nil, widgets.ViewCollectionOpts{Key: foundation.NewUniqueKey()}), PumpWidgetOpts{NoView: true})
 }
 
+// everyWindowHidden is whether the app hid every window it has.
+func (t *Tester) everyWindowHidden() bool {
+	views := t.d.Views()
+	for _, v := range views {
+		if !t.d.WindowHidden(v.ViewID()) {
+			return false
+		}
+	}
+	return len(views) > 0
+}
+
 // hiddenChanged gives the app the lifecycle state that its windows give, as the
 // engine does on the desktop (SPEC §13): Hidden when every window is hidden, and
 // Resumed again when one of them is shown.
@@ -633,7 +644,9 @@ func (t *Tester) PumpFrame(duration time.Duration) {
 	runtime.Gosched()
 	t.host.RunPosted()
 	sched := t.Binding.Scheduler()
-	if sched.HasScheduledFrame() {
+	// A platform gives no frame to an app whose windows are all hidden; the frame
+	// that was asked for comes when one is shown (SPEC §13).
+	if sched.HasScheduledFrame() && !t.everyWindowHidden() {
 		sched.HandleBeginFrame(foundation.Some(t.Elapsed()))
 		// The microtasks that the tickers of the frame scheduled run before the
 		// draw phase, as flutter_test flushes them between the two.

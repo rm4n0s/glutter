@@ -3,6 +3,7 @@
 package main
 
 import (
+	"github.com/rm4n0s/glutter/internal/issues/hiddenrun"
 	"github.com/rm4n0s/glutter/internal/issues/trayrun"
 	m "github.com/rm4n0s/glutter/material"
 )
@@ -24,15 +25,17 @@ func newProbe() *probe { return &probe{ready: make(chan struct{})} }
 type page struct {
 	m.StatelessWidget
 	p *probe
-	// r runs the reproduction of the issue "The tray's availability" beside the page.
+	// r runs the reproduction of the issue "The tray's availability" beside the page, and h the one
+	// of the issue "An app in the tray".
 	r *trayrun.Runner
+	h *hiddenrun.Runner
 }
 
 func (a *page) Build(bc m.BuildContext) m.Widget {
 	return m.NewMaterialApp(m.MaterialAppOpts{
 		Title:                      "Desktop test",
 		DebugShowCheckedModeBanner: m.Some(false),
-		Home:                       &home{StatefulWidget: m.NewStatefulWidgetBase(), p: a.p, r: a.r},
+		Home:                       &home{StatefulWidget: m.NewStatefulWidgetBase(), p: a.p, r: a.r, h: a.h},
 	})
 }
 
@@ -40,6 +43,7 @@ type home struct {
 	m.StatefulWidget
 	p *probe
 	r *trayrun.Runner
+	h *hiddenrun.Runner
 }
 
 func (w *home) CreateState() m.State { return &homeState{} }
@@ -53,5 +57,5 @@ func (s *homeState) Build(bc m.BuildContext) m.Widget {
 		p.binding = m.WidgetsBindingOf(bc)
 		close(p.ready)
 	}
-	return m.NewScaffold(m.ScaffoldOpts{Body: s.Widget().r.Wrap(m.NewCenter(m.NewText("Desktop services")))})
+	return m.NewScaffold(m.ScaffoldOpts{Body: s.Widget().r.Wrap(s.Widget().h.Wrap(m.NewCenter(m.NewText("Desktop services"))))})
 }

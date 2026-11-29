@@ -97,12 +97,16 @@ func (p *pipePair) serverRead(t *testing.T, size int) []byte {
 func TestHidFileReadWaitsForItsTime(t *testing.T) {
 	p := newPipePair(t, 64, 8, 0)
 	buf := make([]byte, 64)
+	// Under Wine a wait ends up to one tick of the clock (15.6 ms) before its time: a read of 30 ms came back after 14.9 ms in
+	// more than half of the runs. Windows counts its waits in the same ticks. So the time is long against a tick, and the
+	// read may be one tick short of it.
+	const timeout, tick = 100 * time.Millisecond, 16 * time.Millisecond
 	start := time.Now()
-	if n, err := p.file.Read(buf, 30*time.Millisecond); n != 0 || err != nil {
+	if n, err := p.file.Read(buf, timeout); n != 0 || err != nil {
 		t.Fatalf("a read with no report gave %d, %v", n, err)
 	}
-	if time.Since(start) < 25*time.Millisecond {
-		t.Error("the read did not wait for its time")
+	if took := time.Since(start); took < timeout-tick {
+		t.Errorf("the read did not wait for its time: it took %v of %v", took, timeout)
 	}
 	// The read that timed out is still under way: what the device sends now reaches the next call.
 	want := []byte{0x01, 0x80, 0x80, 0x00, 0x07}

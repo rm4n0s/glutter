@@ -2500,7 +2500,12 @@ If you build Flutter apps for iOS, this is how a Glutter app becomes an `.app` f
   (`WindowingOwner().ImplicitWindowController()` for the first window), usually from
   `AppLifecycleListener.OnExitRequested`, which then returns `AppExitResponseCancel`. The window
   leaves the screen and the task bar, the app keeps running, and `SetHidden(false)` or
-  `Activate()` brings it back as it was; `examples/tray` does this.
+  `Activate()` brings it back as it was; `examples/tray` does this. While every window is
+  hidden the tree is still built when its state changes (from 1.17.19), so a `SystemTray` whose
+  tooltip and menu say what the app does goes on saying it: call `SetState` as always. Tickers
+  and animations wait until a window is shown. On a desktop that shows no tray icons
+  (`desktop.TrayAvailable`) minimize the window instead (`SetMinimized(true)`); `IsMinimized()`
+  then says so until the window is shown again.
 - **The window you are in.** `WindowControllerOf(bc)` is the controller of the window that hosts
   `bc` (the first window included) with `Title`, `SetTitle`, `Activate`, `IsActivated` and
   `SetMinimized`; a regular window is also a `MaximizableWindowController` (`SetMaximized`,

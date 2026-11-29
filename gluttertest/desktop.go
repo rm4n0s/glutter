@@ -245,6 +245,18 @@ func (f *FakeDesktop) DisableOpenURI() {
 	f.bus.Unhandle(dbus.PortalDest, dbus.PortalPath, openURIIfc+".OpenURI")
 }
 
+// DisableNotifications takes the notification service away, as on a desktop that shows
+// no notifications: the calls of desktop.ShowNotification fail with
+// NotificationsUnavailable, until the test ends. The notifications that were shown
+// already stay in Notifications.
+//
+// Flutter: no counterpart
+func (f *FakeDesktop) DisableNotifications() {
+	for _, m := range []string{"GetCapabilities", "Notify", "CloseNotification"} {
+		f.bus.Unhandle(notifDest, notifPath, notifDest+"."+m)
+	}
+}
+
 // DisableFileChooser takes the file chooser portal away, as on a desktop that has none:
 // the calls of desktop.OpenFiles, SaveFile and SaveFiles (the dialogs for files, for
 // folders and for saving) fail with FileChooserUnavailable, until the test ends. A dialog

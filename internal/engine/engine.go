@@ -749,6 +749,13 @@ func (h *handler) SetWindowHidden(view ui.ViewID, hidden bool) {
 	h.updateLifecycle()
 }
 
+// WindowHidden is whether the window of the view is off the screen because the
+// framework asked for it, and the platform did it (ui.PlatformDispatcher.WindowHidden).
+func (h *handler) WindowHidden(view ui.ViewID) bool {
+	w, ok := h.windows[view]
+	return ok && w.hidden
+}
+
 // updateLifecycle tells the dispatcher the lifecycle state that the windows give, on
 // a platform that does not report one itself (SPEC §13): Hidden when every window is
 // hidden, Resumed when one of them has the focus, and Inactive otherwise.
@@ -1373,6 +1380,13 @@ func (h *handler) RenderView(view ui.ViewID, scene *ui.Scene) error {
 	}
 	w.rendered = true
 	w.lastScene = scene
+	if w.hidden {
+		// The framework rendered a frame without the platform (an app whose windows
+		// are all hidden still builds its tree, SPEC §13). A hidden window has no
+		// surface to draw on: the scene is kept, and the frame that is asked for
+		// when the window is shown draws what the tree is then.
+		return nil
+	}
 	if !h.hasFrame || view == h.frameView {
 		return h.draw(w, scene)
 	}
