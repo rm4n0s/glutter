@@ -1346,7 +1346,7 @@ Step 60.1 (Glutter 1.17.16) exports `desktop.TagTrayUnavailable` and adds `deskt
 3. `go run ./examples/dev/trayavailable`: it prints `tray-available: platform windows want yes answer yes tray shown` (the icon appears in the notification area for a moment, perhaps in its overflow) and exits. When it does not, send the output and the version of Windows.
 
 Answers:
-- Mac (step 61.1): _(not yet recorded)_
+- Mac (step 61.1, 2026-11-29): passes on both. `examples.TestMacOSTellsWhetherTheDesktopShowsTrayIcons` runs `examples/dev/trayavailable` as a signed macOS bundle (an accessory app): `tray-available: platform macos want yes answer yes tray shown`, no error reported after the yes. `iostest.TestIOSTellsWhetherTheDesktopShowsTrayIcons` runs the same app in the Simulator (an iPhone): `tray-available: platform ios want no answer no tray unavailable`. The plain-Go tests of `desktop`, `internal/issues` and `gluttertest` (`-race -run 'TrayAvailable|TellsWhether'`) pass on the Mac.
 - Linux desktops: _(not yet recorded)_
 - The app: _(not yet recorded)_
 - Windows PC: _(not yet recorded)_

@@ -6680,3 +6680,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Release:** none (Mac milestone; the library's only change is `ios.Platform.SendHover`, an internal function for the tests).
 - **Proof:** none (nothing drawn changes). **Manual checks:** the Mac's answer to MANUAL-CHECKS 58.1 is recorded there.
 - **Deviations and follow-ups:** SPEC §17 names the two runners. The Linux display, Wine, emulator and browser runners of step 58.1 are the Linux machine's and were not run here.
+
+## 61.1 An app asks whether the desktop shows tray icons, on macOS and in the Simulator
+
+- **Date:** 2026-11-29
+- **Branch:** feat/step-61.1-tray-available-mac
+- **Summary:** the reproduction of step 60.1 (`internal/issues`, `tray-available`) now runs on the Mac's two platforms, with the pattern `-run TellsWhetherTheDesktopShowsTrayIcons` of every other runner. Both run `examples/dev/trayavailable`, the app of the Wine and emulator runners, unchanged: on macOS as a signed bundle (an accessory app) it answers yes and its `SystemTray`, an `NSStatusItem` of the menu bar, is shown with no error; in the Simulator it answers no and the tray reports `TrayUnavailable`. Of the two ways the step allowed for iOS, the app was run in the Simulator as `internal/iostest` runs its other apps; `issueapp` is unchanged.
+- **Main files:** `examples/trayavailable_macos_test.go`, `internal/iostest/trayavailable_test.go`.
+- **Tests:** two runners; no Flutter test was ported (Flutter has no tray).
+  - macOS: `examples.TestMacOSTellsWhetherTheDesktopShowsTrayIcons` (`darwin && !ios && glutter_display`, beside the macOS app tests): `tray-available: platform macos want yes answer yes tray shown`. Ran here and passed.
+  - iOS: `iostest.TestIOSTellsWhetherTheDesktopShowsTrayIcons` (`glutter_ios`): `tray-available: platform ios want no answer no tray unavailable`. Ran here in the Simulator and passed.
+  - The plain-Go tests of `./desktop`, `./internal/issues` and `./gluttertest` with `-race -run 'TrayAvailable|TellsWhether'` pass on the Mac.
+- **Checks:** the checks "On a Mac" of rule 8: gofmt; `go vet`; `golangci-lint run`; the race tests in both modes; `CGO_ENABLED=0` build and tests; errcheck (0 violations, 21 accepted; the Android pass left out: no `ANDROID_HOME` here), apicheck (0 violations, 61 accepted) and uintptrcheck (0 violations, 1 accepted); the darwin/amd64, Linux, wasm and Windows (amd64, arm64) builds and vets; `scripts/test-wasm.sh` in both modes; `GOOS=windows golangci-lint run` (amd64 and arm64, with and without `glutter_wine`); `scripts/check-ios.sh`. All pass. `scripts/check-android.sh` was not run (no `ANDROID_HOME` on this Mac); the Wine, emulator, Linux and browser runners of step 60.1 are the Linux machine's. Nothing was left running.
+- **Release:** none (Mac milestone; the library is unchanged).
+- **Proof:** none (nothing drawn changes). **Manual checks:** the Mac's answer to MANUAL-CHECKS 60.1 is recorded there.
+- **Deviations and follow-ups:** SPEC §17 names the two runners. Nothing was found: macOS reports no error after its yes, and iOS answers and behaves as Android does.
