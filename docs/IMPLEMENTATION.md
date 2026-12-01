@@ -5237,3 +5237,753 @@ This milestone is for the agent on the owner's Mac (Apple silicon; rule 8 has th
 **Tests:** **macOS:** `TestMacOSAnAppInTheTrayBuildsWhileItsWindowIsHidden`. **Simulator tests:** `iostest.TestIOSAnAppInTheTrayBuildsWhileItsWindowIsHidden`. The checks "On a Mac" of rule 8.
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when" with the checks "On a Mac", and the tests pass there. No version unless the library changes.
+
+## M67: 3D on WebGL 2 (1.18)
+
+This milestone is for the Linux machine. The owner said on 2026-12-01 to go ahead with it: start at step 67.1 even though step 66.1 (the Mac's) has no entry in `docs/IMPLEMENTED.md` yet. M67 and M66 touch different code.
+
+### What the owner asked for
+
+"I want the examples to work on webgl as well, when webgpu is not found to fallback to webgl."
+
+### Where we are today
+
+- On the web a Glutter page tries three renderers in order: `webgpu`, then `webgl`, then `soft` (SPEC §9.6). This already works for 2D.
+- The 3D packages (`gpu`, `viewport3d`) need a **device**: an object that makes buffers, textures and pipelines. Only the `webgpu` renderer has one on the web. The `webgl` renderer has none.
+- So in a browser without WebGPU (Firefox by default), `gpu.DeviceOf` fails with `GPUUnavailable`, and the three 3D examples show one line of text instead of 3D: `examples/gpu-triangle`, `examples/cad` and `examples/game3d`.
+- This was a decision (D29), not a limit of WebGL 2. D40 changes it. SPEC §27.13 is the design. **Read §27.13 before any step of this milestone.**
+
+### What we build, in one picture
+
+```
+app code ──> package gpu ──> explicit.Device (an interface)
+                                ├── vulkan, d3d12, metal, webgpu   (exist)
+                                └── gles.GPUDevice over WebGL 2     (NEW, steps 67.3 to 67.5)
+
+WGSL shader ──> glutter-gen ──> SPIR-V, HLSL, MSL                   (exist)
+                            └── GLSL ES 3.00                        (NEW, step 67.1)
+
+2D renderer on WebGL (gles.Renderer) ──> draws the 3D texture into the page   (NEW, step 67.6)
+```
+
+### The steps
+
+| Step | What it does | The example that works after it |
+|---|---|---|
+| 67.1 | The shader generator also writes GLSL ES 3.00 | |
+| 67.2 | `gpu.Features` says what a device lacks; `GPUFeatureUnavailable` | |
+| 67.3 | The WebGL device: buffers, textures, samplers, limits | |
+| 67.4 | The WebGL device: pipelines, bind groups, passes, draws | |
+| 67.5 | The WebGL device: copies, read-back, a lost context | |
+| 67.6 | The engine gives the device to `gpu`; `gles` draws texture layers | `gpu-triangle` |
+| 67.7 | `viewport3d`: the CAD paths on WebGL | `cad` |
+| 67.8 | `viewport3d`: the environment without compute | |
+| 67.9 | `viewport3d`: skins and morph targets without storage buffers | `game3d` |
+| 67.10 | Speed, memory, documents | |
+| 67.11 | Release 1.18 | |
+
+### Words used in these steps
+
+- **Explicit device**: the Go interface `explicit.Device` in `internal/gpu/explicit/device.go`. It looks like WebGPU. Package `gpu` is a thin layer over it.
+- **Compatibility device**: a device with fewer features and six extra rules (SPEC §27.13). The WebGL device is the only one.
+- **`glAPI`**: the Go interface in `internal/gpu/gles/glapi.go` with the OpenGL ES 3.0 functions the code calls. It has three implementations, and a new method must be added to all three: `gl_js.go` (WebGL 2, the browser), `gl_purego.go` (the system's GLES library, Linux and Android) and `fakegl_test.go` (a fake that records calls, for unit tests).
+- **UBO** (uniform buffer object): a GL buffer that a shader reads as a `uniform` block.
+- **FBO** (framebuffer object): the GL object that says which textures a pass draws into.
+- **VAO** (vertex array object): the GL object that says which buffers feed which vertex attributes.
+- **Renderbuffer**: a GL image that can be drawn into but not read by a shader. A multisampled target is one.
+- **Sampler object**: a GL object with the filter and wrap settings. It is bound to a texture unit beside the texture.
+- **Fence**: a GL sync object. It tells, later, that the GPU has finished the commands before it.
+- **Reflection**: what the generator knows about a shader (its entry points and its bindings), written into `shaders_gen.go`.
+
+### Rules for every step of this milestone
+
+1. **Do not change what the other devices do.** Vulkan, Direct3D 12, Metal and WebGPU must be told exactly what they were told before. Their golden images, their recorded calls in tests and their generated SPIR-V, HLSL and MSL must not change. If a test of another backend changes its expected output, you made a mistake: undo it.
+2. **Generated files are never edited by hand.** Run the generator (`go generate ./viewport3d`, `go generate ./examples/gpu-triangle`, `go generate ./internal/gpu/explicit/devicetest`).
+3. **All GL calls stay in package `internal/gpu/gles`**, and `syscall/js` stays in its files with the `js` build tag (CLAUDE.md, SPEC §6.3 rule 4).
+4. **On the owner's Linux machine** every command that runs tests, an app or a GPU tool goes through the wrapper: `.claude/no-nvidia.sh -- <command>`. A hook refuses the command otherwise. The commands below are written without the wrapper.
+5. **How to run the tests of this milestone:**
+   - unit tests of one package: `go test ./internal/gpu/gles -run <Name> -v`, and again with `-tags debug_mode`;
+   - browser tests: `go test -tags 'glutter_browser debug_mode' -run <Name> -v <package>`;
+   - display tests: `scripts/headless-x11.sh -- go test -p 1 -race -tags 'glutter_display debug_mode' -run <Name> -v <package>`.
+6. **When a browser test fails, read the browser's own message first.** The harness (`internal/webtest`) reports the page's console output and the result the page posted. A GLSL compile error or a GL error is written there.
+7. **Stop and ask the owner** (rule 7 of this file) when a step says "stop and ask", and when one of these planning choices turns out wrong. They were made when this was planned and the owner has not confirmed them one by one (D40):
+   - the web only: `gles` on Linux and Android keeps `GPUUnavailable`;
+   - the missing features are reported, not emulated;
+   - a WebGL context without `EXT_color_buffer_float` has no device;
+   - the devices with compute and storage keep their paths and goldens, so `viewport3d` has two paths;
+   - the targets of SPEC §27.13 ("Performance and memory");
+   - the version, 1.18.
+8. Every step ends with the default "Done when" of this file (rules 8 to 12), plus what the step lists.
+
+---
+
+### 67.1 The shaders: GLSL ES 3.00 from the generator
+
+**Goal:** every generated shader carries, for each vertex and fragment entry point, the GLSL ES 3.00 text that WebGL 2 compiles, and the names a GL program needs. An entry point that GLSL ES 3.00 cannot express carries the reason instead.
+
+**Why first:** everything else stands on this. If naga cannot write GLSL that the browsers accept, the milestone needs another design. Better to know now.
+
+**What exists now**
+- The generator is `cmd/glutter-gen/internal/shaders/`. Two commands use it:
+  - `glutter-gen gpushaders <dir>` for an app's shaders (used by `viewport3d/gen.go` and `examples/gpu-triangle/main.go`);
+  - `glutter-gen shaders -dir . -gpu` (used by `internal/gpu/explicit/devicetest/doc.go`).
+  - `glutter-gen shaders -dir .` without `-gpu` makes the 2D shaders of `internal/gpu/explicit`. **These get no GLSL.**
+- Both go through `compile` in `shaders.go`. It runs naga three times: `Naga.Compile` (SPIR-V), `Naga.CompileHLSL`, `Naga.CompileMSL`. Then `rewriteHLSL`/`checkHLSL` (`hlsl.go`) and `rewriteMSL`/`checkMSL` (`msl.go`) fix and check naga's text. **`msl.go` is your model**: it reads names from naga's output and checks them against the WGSL.
+- `parse.go` reads the WGSL itself: `Module` (all bindings, all entries), `Entry` (name, stage, the bindings it reaches), `Binding` (name, group, binding, kind).
+- The generated types are `gpu.Shader`, `gpu.EntryPoint`, `gpu.ShaderBinding` (`gpu/shader.go`) and the same three in `internal/gpu/explicit/shader.go`. Two functions copy between them: `toExplicit` in `gpu/module.go` and `ShaderOf` in `internal/gpuhost/shader.go`.
+
+**Read:** SPEC §27.13 (all), §27.3, §9.8 ("Shaders"), §29.5 (the MSL), D20, D31, D40. Code: every file of `cmd/glutter-gen/internal/shaders/`.
+
+**Port from:** none.
+
+**Tasks**
+
+1. **Check naga.** Run `naga --version`. It must say 30.0.1. If naga is missing, stop and give the owner this command: `cargo install naga-cli --version 30.0.1 --locked`.
+
+2. **Look before you code.** By hand, in a temporary directory outside the repository, make naga write GLSL for one shader:
+   - Take the expanded WGSL of `cube` (the `WGSL` string in `examples/gpu-triangle/shaders/shaders_gen.go`) and save it as `cube.wgsl`.
+   - Run `naga --help` and find the options for the GLSL profile and the entry point. When this was planned, the expected form was `naga cube.wgsl cube.vert --profile es300 --entry-point vs_main` and the same with `cube.frag` and `fs_main`. Use what `--help` says.
+   - Do the same for `mesh`, `line`, `pick` and `section` of `viewport3d/shaders` (take the expanded text from `viewport3d/shaders/shaders_gen.go`).
+   - Write into SPEC §27.13, under a new paragraph "Decided in step 67.1", what you saw:
+     - the exact command line;
+     - how a uniform block is declared (expected: `uniform <Type>_block_<n><Stage> { <Type> _group_<g>_binding_<b>_<vs|fs>; };`);
+     - how a texture is declared (expected: one `uniform ... sampler2D _group_<g>_binding_<b>_<vs|fs>;` for a texture and its sampler together);
+     - how vertex inputs are declared (expected: `layout(location = N) in ...`);
+     - the last lines of a vertex `main` (expected: a line that negates `gl_Position.y` and remaps `gl_Position.z` to `2z - w`);
+     - what happens for `@builtin(instance_index)` (expected: a uniform named like `naga_vs_first_instance`).
+   - **If naga refuses one of these five shaders, or the output looks different from "expected" in a way you cannot handle, stop and ask.**
+
+3. **New fields.** Add them to both `gpu/shader.go` and `internal/gpu/explicit/shader.go`, with doc comments (the ones in `gpu` end with `// Flutter: no counterpart`):
+   ```go
+   // in EntryPoint
+   GLSL            string // the GLSL ES 3.00 text of this entry point; "" when there is none
+   GLSLUnsupported string // why there is no GLSL; "" when GLSL is set or the stage is compute
+
+   // in ShaderBinding
+   GLName    string      // uniform buffer: the name of the uniform block. Texture: the name of the sampler uniform. Else "".
+   GLSampler *BindingRef // texture only: the sampler the shader reads it with; nil when it is read only with textureLoad
+   ```
+   `BindingRef` is a new small struct `{ Group, Binding int }` in each package. Copy the new fields in `toExplicit` (`gpu/module.go`) and in `ShaderOf` (`internal/gpuhost/shader.go`).
+
+4. **`Naga.CompileGLSL(wgsl, out, entry string) error`** in `shaders.go`, next to `CompileMSL`, and in the `Compiler` interface. `out` ends in `.vert` or `.frag`. The test fakes that implement `Compiler` need the method too.
+
+5. **New file `glsl.go`**, modeled on `msl.go`:
+   - `glslOf(mod Module, e Entry, naga Compiler, expanded, tmp string) (text string, names map[bindingKey]string, unsupported string, err error)` (shape it as you need).
+   - **Decide "unsupported" before calling naga**, from the parsed module. The reasons, as fixed strings:
+     - the entry is a compute entry (then `GLSL` and `GLSLUnsupported` both stay empty: compute is handled by `Features.Compute`);
+     - the entry reaches a storage buffer: `"storage buffer"`;
+     - the entry reaches a storage texture: `"storage texture"`;
+     - the entry reaches a multisampled texture: `"multisampled texture"`;
+     - a texture is read with two different samplers: `"texture with two samplers"`;
+     - a texture or a sampler is passed to a function as an argument: `"texture passed to a function"` (the generator finds the sampler of a texture from calls like `textureSample(tex, samp, ...)` where both names are globals; no shader of the module passes them on today);
+     - the entry uses `sample_index`, `sample_mask` or `@interpolate(..., sample)`: `"per-sample shading"`.
+   - Otherwise run naga, read the text, and find the names with regular expressions on the declarations you recorded in task 2. Map each name to its binding by the `_group_<g>_binding_<b>_` part.
+   - For each texture binding, find its sampler from the WGSL: the calls `textureSample`, `textureSampleLevel`, `textureSampleBias`, `textureSampleGrad`, `textureSampleCompare`, `textureSampleCompareLevel`, `textureGather`, `textureGatherCompare` in the function bodies the entry reaches (`functionBodies` and `reachable` in `parse.go` give them). First argument: the texture. Second: the sampler.
+   - **Check** (`checkGLSL`): every uniform buffer binding and every texture binding of the entry has a name in the text, and the text has no name the entry does not have. A mismatch is the error `ShadersGLSLMismatch`. A text with a shape the code does not know (a carriage return, a declaration it cannot read) is `ShadersGLSLUnexpected`. Tags are constants at the end of the file, as in `msl.go`.
+   - When `glslangValidator` is on the `PATH`, run it on each text (`glslangValidator -S vert|frag file`), the way `validateWithSpirvVal` in `gpushaders.go` runs `spirv-val`. A failure is `ShadersGLSLInvalid` with the tool's output.
+
+6. **Call it from `compile`** in `shaders.go`, only when `gpu` is true. Add the results to `compiled`, and write the new fields in `render` and `renderApp`.
+
+7. **`-check`** (`CheckApp`) must see a changed GLSL text as a difference.
+
+8. **Generate again**: `go generate ./viewport3d ./examples/gpu-triangle ./internal/gpu/explicit/devicetest`, and any other directory that `git grep -l "glutter-gen gpushaders"` finds. Then run `git diff --stat`. **Only `shaders_gen.go` files may change, and inside them only the new fields.** No `.spv` file may change. If an HLSL or MSL string changed, your naga is not 30.0.1 or you changed `compile`: fix that.
+
+9. **A browser test that compiles every GLSL text.** This is the only GL code of the step:
+   - In `internal/gpu/gles/glwebtest/run_js.go` add the mode `glsl`. It makes a canvas, gets a `webgl2` context with `syscall/js` directly, and for each pair (vertex entry, fragment entry) of each shader with GLSL: `createShader`, `shaderSource`, `compileShader`, `getShaderInfoLog`, then `createProgram`, `attachShader` twice, `linkProgram`, `getProgramInfoLog`. It posts a result with one record per pair: shader, entries, ok, log.
+   - The shaders to test: all of `viewport3d/shaders` and `examples/gpu-triangle/shaders`. The pairs: every vertex entry with every fragment entry of the same module.
+   - In `internal/gpu/gles/browser_test.go` add `TestBrowserGPUShadersCompileAsGLSL`. It runs the mode in Chromium and Firefox (`webtest.EachBrowser`) and fails for each pair that did not link, printing the log. Look at an existing test of that file for how a mode is run.
+
+**Pitfalls**
+- naga renames things. `msl.go` has `lookupMSLName` for that. Expect the same in GLSL.
+- A uniform that both the vertex and the fragment entry read has **two** block names, one per stage. Store each in the bindings of its own entry (`EntryPoint.Bindings` is per entry, so this fits).
+- Do not try to make the 2D shaders (no `-gpu`) produce GLSL.
+
+**Tests**
+- Table-driven tests in `glsl_test.go` over small WGSL files in `cmd/glutter-gen/testdata/gpushaders/`: a uniform, a texture with a sampler, a texture read only with `textureLoad` (`GLSampler` nil), a uniform read by both stages, and one case for each "unsupported" reason.
+- Route tests for `ShadersGLSLMismatch`, `ShadersGLSLUnexpected`, `ShadersGLSLInvalid`.
+- A test that a fresh generation of a testdata directory equals the checked-in one, and that `-check` fails after one GLSL byte is changed.
+- These tests skip, naming the install command, when naga is not installed (see `hlsl_test.go` for the pattern).
+
+**Browser tests:** `TestBrowserGPUShadersCompileAsGLSL` (task 9).
+
+**Stop and ask when:** naga is missing; naga cannot write GLSL for a shader of the CAD paths (`mesh`, `line`, `point`, `grid`, `section`, `pick`, `select`, `tonemap`); a browser refuses a text and the cause is in naga's output, not in your code.
+
+**Proof:** none. **Manual checks:** none.
+
+**Done when:** the default "Done when"; the generated diff has only the new fields; the browser test passes in both browsers; `pbr` and `shadow` have `GLSLUnsupported: "storage buffer"` on their vertex entries and `env` has no GLSL (expected, steps 67.8 and 67.9 deal with them).
+
+---
+
+### 67.2 What a device lacks: `Features` and `GPUFeatureUnavailable`
+
+**Goal:** a device can say that it has no compute, no storage buffers, no indirect draws and no independent blend, and that it is a compatibility device. A call that needs a missing feature fails in a defined way. The fake device can pretend to be such a device. **No real backend changes its behavior in this step.**
+
+**What exists now**
+- `explicit.Features` (`internal/gpu/explicit/device.go`, three fields) and its public copy `gpu.Features` (`gpu/limits.go`, `featuresOf`).
+- Each backend has a `Features()` method: `internal/gpu/vulkan`, `d3d12`, `webgpu`, `metal`, and `internal/gpu/explicit/fakedevice`.
+- The descriptor checks are the `Check…` functions in `internal/gpu/explicit/checks.go` and `limits.go`. Package `gpu` validates in its constructors (for example `validateBuffer` in `gpu/buffer.go`) and reports encoding mistakes with `misuse(...)` in `gpu/queue.go` (a panic with `GPUEncodingInvalid` in debug builds only).
+- The test device of `gluttertest` is `GPURecorder` (`gluttertest/gpu.go`), turned on by `gluttertest.Opts{GPU: true}`. It wraps `fakedevice.New()`.
+
+**Read:** SPEC §27.13 ("What WebGL 2 does not have", "The rules of a compatibility device"), §27.1, §27.2, §27.11, §14.4. Code: the files named above.
+
+**Port from:** none.
+
+**Tasks**
+
+1. Add five `bool` fields to `explicit.Features` and to `gpu.Features`, each with a doc comment that says what `false` means for an app: `Compute`, `StorageBuffers`, `IndirectDraw`, `IndependentBlend`, `Compatibility`. Copy them in `featuresOf`.
+2. In the four real backends and in `fakedevice`, return `Compute`, `StorageBuffers`, `IndirectDraw` and `IndependentBlend` as `true` and `Compatibility` as `false`. This is one line in each `Features()` method. `metal` builds only for darwin: check it with `GOOS=darwin GOARCH=arm64 go build ./...`, and say in `docs/IMPLEMENTED.md` that its tests were not run here.
+3. New tag in `gpu/errors.go`: `TagGPUFeatureUnavailable = "GPUFeatureUnavailable"`, with a doc comment. The error has the metadata `feature` (one of `"compute"`, `"storage-buffers"`, `"indirect-draw"`, `"independent-blend"`, `"glsl"`), `label`, and for `"glsl"` also `reason` (the entry's `GLSLUnsupported`). Create each error in the function that fails, never in a helper (CLAUDE.md "Error handling").
+4. Return `GPUFeatureUnavailable` from these constructors of package `gpu`, before the device is called:
+   - `NewComputePipeline` when `!Features.Compute`;
+   - `NewBuffer` with `BufferUsageStorage` when `!StorageBuffers`, and with `BufferUsageIndirect` when `!IndirectDraw`;
+   - `NewTexture` with `TextureUsageStorageBinding` when `!Compute`;
+   - `NewRenderPipeline` when two color targets differ in blend or in write mask and `!IndependentBlend`;
+   - `NewRenderPipeline` when `Compatibility` is true and the vertex or the fragment entry has no `GLSL` (feature `"glsl"`).
+5. Encoding mistakes, with `misuse` (debug builds panic, release builds return without doing anything): `BeginComputePass` without `Compute`; `DrawIndirect`, `DrawIndexedIndirect` and `DispatchWorkgroupsIndirect` (use the real method names of `gpu/pass.go`) without `IndirectDraw`.
+6. The six rules of SPEC §27.13, checked only when `Compatibility` is true. Put each check where the same kind of check already is (a `Check…` function of `explicit`, or the validation of `gpu`), and return `GPUInvalidDescriptor` with the metadata `field` and `rule` (the rule's number):
+   - rule 1: a bind group entry whose texture view is one layer of an array or one face of a cube;
+   - rule 2: two views of one texture with different mip ranges in the bind groups of one draw (this one is found at the draw: `misuse`);
+   - rule 3: a bind group entry whose texture has more than one sample;
+   - rule 4 and rule 6 are already covered: such a shader has no GLSL (task 4, last line);
+   - rule 5: `CopyTextureToBuffer` into a buffer whose usage has anything besides `CopySrc` and `CopyDst` (`misuse`).
+7. `fakedevice`: add `NewCompatibility() *Device`. It reports the five features as the WebGL device will (`Compute`, `StorageBuffers`, `IndirectDraw`, `IndependentBlend` false; `Compatibility` true), and these limits: `MaxUniformBindingSize` 16384, `MaxTextureSize` 2048, `MaxTextureArrayLayers` 256, the storage and compute limits 0, the rest as `explicit.DefaultLimits()`.
+8. `gluttertest`: add `Opts.GPUCompatibility bool`. With `GPU` and `GPUCompatibility` both true, the recorder wraps `fakedevice.NewCompatibility()`.
+9. `devicetest` (`internal/gpu/explicit/devicetest`): each scene that needs a feature starts with a skip, for example `if !env.Dev.Features().Compute { t.Skipf("needs Features.Compute") }`. The scenes of `scenes_compute.go` need `Compute`; find the ones that use storage buffers and indirect draws by reading them.
+10. Documents: SPEC §27.2 (the API sketch gets the new fields), §27.11 (the new tag), `docs/GUIDE.md` (a short paragraph in the `gpu` section: how to read `Features` before using compute).
+
+**Pitfalls**
+- Do not check the new rules when `Compatibility` is false. The four real backends must accept everything they accepted before.
+- `errcheck` (`go run ./cmd/glutter-gen errcheck -allow cmd/glutter-gen/errcheck.allow`) will complain if you build an error in a helper function.
+
+**Tests**
+- Table-driven, on `fakedevice.NewCompatibility()` through package `gpu` (see `gpu/*_test.go` for how a `gpu.Device` is made over a fake): each constructor of task 4 returns the tag, the route and the metadata; the same calls on `fakedevice.New()` succeed.
+- In a file with `//go:build debug_mode`: each call of task 5 and the `misuse` rules of task 6 panic with `GPUEncodingInvalid`.
+- The rules 1, 3 of task 6: error on the compatibility device, no error on the full one.
+- `gluttertest`: `Opts{GPU: true, GPUCompatibility: true}` gives a device whose `Features().Compatibility` is true.
+- Every existing test passes unchanged.
+
+**Display, Wine, browser and device tests:** add one assertion to an existing device test of each backend you can run here (`vulkan`, `d3d12` under Wine, `webgpu` in Chromium): the four features are true and `Compatibility` is false.
+
+**Proof:** none. **Manual checks:** none.
+
+---
+
+### 67.3 The WebGL device: buffers, textures, samplers and limits
+
+**Goal:** a new type `gles.GPUDevice` exists, implements `explicit.Device`, and can make and fill buffers, textures and samplers on a real WebGL 2 context and on Mesa. Pipelines and passes come in 67.4: their methods return an error for now.
+
+**What exists now**
+- `internal/gpu/gles/glapi.go`: the interface `glAPI`. It has what the 2D renderer needs. It lacks uniform buffers, sampler objects, 3D and array textures, multisampled renderbuffers, depth state and more.
+- `gl_js.go`: `glJS` implements `glAPI` over WebGL 2. Each GL function is a bound `js.Value` in the struct `glFns`. GL objects are JavaScript values kept in a table (`objs`); their index is the `uint32` name. Read the comment at the top of the file before adding to it.
+- `gl_purego.go`: the same over the system library. `fakegl_test.go`: `fakeGL` records calls and hands out names.
+- `context.go`: `Context` (one GL context) with `Device()` returning `*gles.Device`. **`gles.Device` is the 2D renderer's own helper** (programs, pooled textures, a cache of GL state). It is not an `explicit.Device`. Do not confuse the two; the new type is `GPUDevice`.
+- `explicit.Device` and the resource interfaces (`Buffer`, `Texture`, `Sampler`, ...) are in `internal/gpu/explicit/device.go`. `internal/gpu/webgpu` is another implementation for the browser: read it to see what each method must do.
+- `internal/gpu/explicit/fakedevice` shows the checks every backend calls (`explicit.Check…`).
+
+**Read:** SPEC §27.13 ("The device", "Clip space is still WebGPU's"), §27.1, §9.1, §9.3, §6.3 rules 4 and 9, D40. Code: `internal/gpu/gles/glapi.go`, `gl_js.go`, `gl_purego.go`, `fakegl_test.go`, `context.go`; `internal/gpu/explicit/device.go`; `internal/gpu/webgpu/` (the device file and its texture and buffer files).
+
+**Port from:** none. Read the WebGL 2 specification and the OpenGL ES 3.0 specification for the calls.
+
+**Files:** `internal/gpu/gles/glapi.go`, `gl_js.go`, `gl_purego.go`, `glconst.go`, `fakegl_test.go`; new files `internal/gpu/gles/gpudevice.go`, `gpubuffer.go`, `gputexture.go`, `gpuformat.go` and their `_test.go` files; `internal/gpu/gles/glwebtest/run_js.go`; `internal/gpu/gles/browser_test.go`; CLAUDE.md (the `internal/gpu/` line of "Layout": add that `gles` also has `GPUDevice`, the `explicit.Device` of the web's `webgl` renderer).
+
+**Tasks**
+
+1. **Extend `glAPI`**, in all three implementations, with what this step needs. Add the constants to `glconst.go`.
+   - buffers: `bindBufferBase`, `bindBufferRange`, `copyBufferSubData`;
+   - sampler objects: `genSampler`, `deleteSampler`, `bindSampler`, `samplerParameteri`, `samplerParameterf`;
+   - textures: `texStorage2D`, `texStorage3D`, `texSubImage3D`, `texParameterf`;
+   - renderbuffers: `renderbufferStorageMultisample`, `getInternalformatSamples(target, format uint32) []int32` (WebGL: `getInternalformatParameter(target, format, SAMPLES)`; GLES: `glGetInternalformativ`);
+   - extensions: `hasExtension(name string) bool` that also turns the extension on (WebGL: `getExtension(name)` is truthy; GLES: the name is in the extension list).
+   - In `fakeGL`: record each call as the existing methods do (`g.rec(...)`), keep the live objects in `g.live` under a new kind (`"sampler"`), and add a field for the extensions that a test wants (`extensionList` exists).
+2. **`gpuformat.go`**: one table from `explicit.TextureFormat` to the GL internal format, the upload format and the upload type:
+
+   | Format | internal format | format | type |
+   |---|---|---|---|
+   | `RGBA8Unorm` | `RGBA8` | `RGBA` | `UNSIGNED_BYTE` |
+   | `BGRA8Unorm` | `RGBA8` | `RGBA` | `UNSIGNED_BYTE` (swap bytes 0 and 2 of each pixel on upload and on read-back) |
+   | `R8Unorm` | `R8` | `RED` | `UNSIGNED_BYTE` |
+   | `RGBA16Float` | `RGBA16F` | `RGBA` | `HALF_FLOAT` |
+   | `RGBA32Float` | `RGBA32F` | `RGBA` | `FLOAT` |
+   | `R32Float` | `R32F` | `RED` | `FLOAT` |
+   | `R32Uint` | `R32UI` | `RED_INTEGER` | `UNSIGNED_INT` |
+   | `RG32Uint` | `RG32UI` | `RG_INTEGER` | `UNSIGNED_INT` |
+   | `Depth32Float` | `DEPTH_COMPONENT32F` | `DEPTH_COMPONENT` | `FLOAT` |
+   | `Depth24PlusStencil8` | `DEPTH24_STENCIL8` | `DEPTH_STENCIL` | `UNSIGNED_INT_24_8` |
+
+3. **`gpudevice.go`**: the type and its constructor.
+   ```go
+   // GPUDeviceOpts are the options of NewGPUDevice.
+   type GPUDeviceOpts struct {
+       Log         *slog.Logger
+       CheckErrors bool                // call getError after each submission and log what it says; tests turn it on
+       Soon        func(fn func())     // runs fn on the UI thread a little later; used from step 67.5 on; may be nil
+   }
+   func NewGPUDevice(c *Context, opts GPUDeviceOpts) (*GPUDevice, error)
+   ```
+   - It keeps `c.dev.gl` (the `glAPI`) and `c.dev` (the 2D helper, for `ResetState` in step 67.4).
+   - It fails with a new error `GLDeviceExtensionMissing` (metadata `extension`) when `hasExtension("EXT_color_buffer_float")` is false.
+   - `Features()`: `Float32Filterable` = `hasExtension("OES_texture_float_linear")`; `IndependentBlend` = `hasExtension("OES_draw_buffers_indexed")`; `Compute`, `StorageBuffers`, `IndirectDraw`, `TimestampQuery` false; `Compatibility` true.
+   - `Limits()`: start from `explicit.DefaultLimits()` and lower each value to what the context reports with `getInteger`: `MAX_TEXTURE_SIZE`, `MAX_3D_TEXTURE_SIZE`, `MAX_ARRAY_TEXTURE_LAYERS`, `MAX_COLOR_ATTACHMENTS` and `MAX_DRAW_BUFFERS` (the smaller of the two), `MAX_VERTEX_ATTRIBS`, `MAX_UNIFORM_BLOCK_SIZE`, `MAX_UNIFORM_BUFFER_BINDINGS`, `MAX_TEXTURE_IMAGE_UNITS`, `UNIFORM_BUFFER_OFFSET_ALIGNMENT` (the offset alignment is the larger of the two). The storage and compute limits are 0. Never report more than the default.
+   - `NewSwapchain` fails with `GLDeviceNoSwapchain`. `NewComputePipeline`, `NewComputeBindGroup` and `NewQuerySet` fail with the errors that `fakedevice.NewCompatibility()` gives for them (read how `webgpu` reports `GPUQueryUnsupported`).
+   - `NewPipeline`, `NewBindGroup`, `Begin`: return an error `GLDeviceNotImplemented` with a `// TODO(step 67.4)` comment. Step 67.4 removes the tag.
+   - `Close`: delete every GL object the device still has.
+4. **Buffers** (`gpubuffer.go`): `NewBuffer(size, usage)` and `WriteBuffer`.
+   - Call the same `explicit.Check…` function that `webgpu` calls.
+   - The GL target used to create and fill: `ELEMENT_ARRAY_BUFFER` when the usage has `BufferIndex`, else `ARRAY_BUFFER`.
+   - **WebGL rule:** a buffer that was ever bound to `ELEMENT_ARRAY_BUFFER` can never be bound to another target, and the other way around. So when the usage has `BufferIndex` **and** another data usage (`BufferVertex`, `BufferUniform`), make **two** GL buffers, one for each kind, and write every `WriteBuffer` into both.
+   - A buffer whose usage has only `BufferCopySource` and `BufferCopyDestination` also keeps its bytes in a Go slice of its size (step 67.5 reads it back from there). `WriteBuffer` writes the slice too.
+   - `Destroy` deletes the GL buffers. Twice is fine.
+5. **Textures** (`gputexture.go`): `NewTexture`, `WriteTexture`, `WriteTextureRegion`, `Level`, `Layer`, `Destroy`.
+   - One sample: a GL texture with **immutable storage**: `texStorage2D` for 2D (`TEXTURE_2D`) and cubes (`TEXTURE_CUBE_MAP`), `texStorage3D` for arrays (`TEXTURE_2D_ARRAY`) and 3D (`TEXTURE_3D`).
+   - Four samples: a **renderbuffer** made with `renderbufferStorageMultisample`. First ask `getInternalformatSamples`; when 4 is not in the list, fail with `GPUInvalidDescriptor` (metadata `field` `SampleCount`).
+   - Upload: `pixelStorei(UNPACK_ALIGNMENT, 1)` and `pixelStorei(UNPACK_ROW_LENGTH, stride / bytesPerPixel)` before, and **set `UNPACK_ROW_LENGTH` back to 0 after**. The data's first row is the top row; upload it as it is (no flipping). A cube face is uploaded with `texSubImage2D` on `TEXTURE_CUBE_MAP_POSITIVE_X + face`; arrays and 3D with `texSubImage3D`.
+   - `Level(i)` and `Layer(level, layer)` return small view values that remember the parent texture, the level and the layer. They own nothing.
+   - After a texture upload, bind texture 0 again on the unit you used, so the 2D renderer's cache is not wrong (step 67.4 adds the full clean-up).
+6. **Samplers**: `NewSampler(desc)` makes a sampler object. Map the filters, the address modes and the compare function with `samplerParameteri`. Also make, once for the device, a **default sampler**: nearest filters, clamp to edge. Step 67.4 binds it for a texture that a shader reads only with `textureLoad`.
+7. **A way to run it for real.**
+   - `glwebtest`: a mode `resources` that makes a `gles.Renderer`, attaches a canvas, gets its `Context`, calls `NewGPUDevice`, and then makes one texture of every format and kind, one buffer of every usage and one sampler, writes into each, calls `getError` after each, and posts the features, the limits and the GL errors. If `Renderer` has no accessor for its `Context`, add `func (r *Renderer) Context() *Context` (nil before the first attach).
+   - `browser_test.go`: `TestBrowserGPUDeviceResources`, in both browsers: no GL error, `Compatibility` true, `MaxTextureSize` at least 2048.
+   - A display test `TestDisplayGPUDeviceResources` beside `device_display_test.go` (use its helper `onDisplay`), doing the same on Mesa.
+
+**Pitfalls**
+- **Integer and depth textures cannot be filtered.** Nothing to do here, but remember it for 67.4: such a texture must be bound with a nearest sampler or it reads as black.
+- `texStorage` fixes the number of levels. Use `desc.MipLevels` (1 when it is 0).
+- A WebGL context reports GL errors lazily and `getError` is slow. Only call it when `CheckErrors` is on.
+- The UI goroutine must never wait for a JavaScript promise (SPEC §23.3). Nothing in this step needs one.
+
+**Tests (unit, over `fakeGL`, table-driven)**
+- For every format, kind and usage: the GL calls that `NewTexture` and `NewBuffer` make (compare with `fakeGL`'s log).
+- An index buffer with the vertex usage makes two GL buffers, and a write goes to both.
+- `Limits()` on a fake with small answers is lowered; on a fake with huge answers it stays at the defaults.
+- Route tests: `GLDeviceExtensionMissing`, `GLDeviceNoSwapchain`, `GPUInvalidDescriptor` for 4 samples on a format without them.
+- A memory test with `internal/leaktest` (see `leak_test.go` of the package): 1,000 textures, buffers and samplers made and destroyed leave no live GL object in the fake and a flat heap.
+
+**Browser tests:** `TestBrowserGPUDeviceResources`. **Display tests:** `TestDisplayGPUDeviceResources`.
+
+**Proof:** none. **Manual checks:** none.
+
+---
+
+### 67.4 The WebGL device: pipelines, bind groups, passes and draws
+
+**Goal:** the device draws. The render scenes of `explicit/devicetest` pass on it in Chromium, in Firefox and on Mesa, and a submission leaves the GL context in the state the 2D renderer expects.
+
+**What exists now**
+- After 67.3: `gles.GPUDevice` with buffers, textures and samplers. After 67.1: every shader has `GLSL`, `GLName` and `GLSampler`.
+- The interfaces to implement are in `internal/gpu/explicit/device.go`: `Pipeline`, `BindGroup`, `Encoder`, `Pass`, and the descriptors `PipelineDesc`, `PassDesc`, `ColorAttachment`, `DepthAttachment`, `Binding`.
+- `internal/gpu/explicit/devicetest`: `Run(t, env)` runs every scene on `env.Dev`. `NewCollector()` makes a `T` that collects results where there is no `*testing.T` (a browser page). `internal/gpu/webgpu/gpuwebtest/run_js.go` (function `scenes`) and `TestBrowserScenes` in `internal/gpu/webgpu/browser_test.go` show how the WebGPU device runs it in a page: **copy that pattern.**
+- The scenes read their results back through the encoder (`ReadTexture`, `ReadTextureBytes`, `ReadBuffer`). Those are step 67.5. **For this step, implement `ReadTexture` and `ReadTextureBytes` in the simplest way: a blocking `readPixels` at `Submit`, with `done` called from the next call of `GPUDevice.Poll()`.** Step 67.5 replaces it with the non-blocking form.
+
+**Read:** SPEC §27.13 ("The device", "Clip space is still WebGPU's"), §27.1 (clip space; first instance and first vertex), §9.3. Code: `internal/gpu/webgpu` (its pipeline, bind group and pass files), `internal/gpu/explicit/devicetest/scenes.go` and `env.go`, `internal/gpu/gles/device.go` (`ResetState`, `resetState`).
+
+**Port from:** none.
+
+**Files:** `internal/gpu/gles/glapi.go` and its three implementations; new `internal/gpu/gles/gpupipeline.go`, `gpupass.go`, `gpustate.go` and tests; `gpudevice.go`; `glwebtest/run_js.go`; `browser_test.go`; a display test file.
+
+**Tasks**
+
+1. **Extend `glAPI`** (all three implementations):
+   - programs: `getUniformBlockIndex`, `uniformBlockBinding`;
+   - framebuffers: `framebufferTextureLayer`, `drawBuffers`, `readBuffer`, `clearBufferfv`, `clearBufferiv`, `clearBufferuiv`, `clearBufferfi`, `invalidateFramebuffer`;
+   - state: `depthFunc`, `depthMask`, `clearDepthf`, `polygonOffset`, `cullFace`, `frontFace`, `stencilFuncSeparate`, `stencilOpSeparate`, `stencilMaskSeparate`, `blendEquationSeparate`, `blendColor`;
+   - with `OES_draw_buffers_indexed` only: `blendFuncSeparatei`, `blendEquationSeparatei`, `colorMaski` (on WebGL these are methods of the extension object).
+2. **Pipelines** (`NewPipeline(desc)`):
+   - Find the vertex and the fragment entry in `desc.Shader` (`Shader.Entry(name)`). When either has no `GLSL`, fail with a new error `GLDeviceShaderUnsupported` (metadata `entry` and `reason`, the entry's `GLSLUnsupported`). An app never sees it: package `gpu` already refused such a pipeline with `GPUFeatureUnavailable` (step 67.2 task 4). It is for code that uses the device directly, such as `devicetest`.
+   - **Link lazily**: make the GL program at the first draw that uses the pipeline, then keep it. Keep programs in a map keyed by (shader pointer, vertex entry, fragment entry), so two pipelines with the same shader share one program.
+   - Compile failure or link failure: return an error with the browser's log in the metadata `log`. Package `gpu` turns it into `GPUShaderCompileFailed` (read how it does that for the other backends in `gpu/pipeline.go` and do what they do).
+   - **After the link, once:**
+     - Uniform blocks. Collect the uniform buffer bindings of both entries. Give each distinct (group, binding) a **binding point**: 0, 1, 2, ... in the order of group then binding. For each entry's `GLName`: `i := getUniformBlockIndex(program, name)`, then `uniformBlockBinding(program, i, point)`.
+     - Textures. Collect the texture bindings of both entries. Give each distinct (group, binding) a **texture unit** 0, 1, 2, ... the same way. `useProgram(program)`, then for each entry's `GLName`: `uniform1i(getUniformLocation(program, name), unit)`.
+     - Remember, for each texture unit: the texture's (group, binding), its `GLSampler` (or none), and its GL target from the binding's `Dimension`.
+   - Keep the fixed state of the descriptor: topology, cull mode, front face, depth and stencil state, blend and mask per target.
+3. **Bind groups** (`NewBindGroup(p, group, entries)`): a plain Go value that keeps the entries. No GL call.
+4. **The encoder.** `Begin()` returns an encoder. **GL is immediate: each encoder method makes its GL calls at once.** `Submit()` does the clean-up of task 9.
+5. **Render passes** (`BeginRenderPass(desc)`; `BeginPass(target, load, clear)` calls it):
+   - **FBO.** Keep a map from the list of attachments (texture identity, level, layer, for each color and for depth) to an FBO. Make it when missing: `framebufferTexture2D` for a 2D texture or a cube face (`TEXTURE_CUBE_MAP_POSITIVE_X + layer`), `framebufferTextureLayer` for an array layer or a 3D slice, `framebufferRenderbuffer` for a multisampled target. Attach depth to `DEPTH_ATTACHMENT`, or to `DEPTH_STENCIL_ATTACHMENT` for `Depth24PlusStencil8`. Call `drawBuffers` with one entry per color attachment. Check `checkFramebufferStatus` and return an error with the status when it is not complete. When a texture is destroyed, delete the FBOs that use it.
+   - **Viewport:** `viewport(0, 0, width, height)` of the target level.
+   - **Clears.** Before clearing: `disable(SCISSOR_TEST)`, `colorMask(true, true, true, true)`, `depthMask(true)`, `stencilMask(0xFFFFFFFF)` — a clear obeys the scissor and the masks. Then for each color attachment with `Load` = clear: `clearBufferfv(COLOR, i, rgba)` for a float or normalized format, `clearBufferuiv` for `R32Uint` and `RG32Uint`. Depth: `clearBufferfv(DEPTH, 0, [d])`; depth with stencil: `clearBufferfi(DEPTH_STENCIL, 0, d, s)`.
+   - **End.** For each color attachment with a `Resolve` target: bind the pass's FBO as `READ_FRAMEBUFFER` and an FBO of the resolve texture as `DRAW_FRAMEBUFFER`, select the attachment with `readBuffer(COLOR_ATTACHMENT0 + i)`, and `blitFramebuffer` the whole size with `NEAREST`. For an attachment whose `Store` is discard, `invalidateFramebuffer`.
+6. **Pipeline state at `SetPipeline`**: `useProgram`; topology kept for the draw; `enable/disable(CULL_FACE)` and `cullFace`; depth test, `depthFunc`, `depthMask`, `polygonOffset` with `POLYGON_OFFSET_FILL`; stencil test with the separate calls for front and back; blend and color mask (per target with the `…i` calls only when the pipeline needs them).
+   - **Front face is swapped:** `explicit` `Ccw` → `frontFace(CW)`, `Cw` → `frontFace(CCW)`. Reason: naga's GLSL turns y around at the end of the vertex shader, which mirrors every triangle. Because of the same turn, the cull mode is **not** swapped, and the stencil's front and back states are **not** swapped (they follow the front face you set).
+   - Blending is off for integer targets (`R32Uint`, `RG32Uint`).
+7. **Resources at each draw.** Before `drawArrays…` or `drawElements…`, bind what the pipeline reads from the groups that were set with `SetBindGroup`:
+   - each uniform binding: `bindBufferRange(UNIFORM_BUFFER, point, glBuffer, entry.Offset + dynamicOffset, size)`, where `size` is `entry.Size`, or the buffer's size minus the offset when `entry.Size` is 0;
+   - each texture unit: `activeTexture(TEXTURE0 + unit)`, `bindTexture(target, glTexture)`, and `bindSampler(unit, s)` where `s` is the sampler object of the entry that `GLSampler` names (it may be in **another group**), or the device's default nearest sampler when `GLSampler` is nil;
+   - a view of one mip level (`Level(i)`): set `TEXTURE_BASE_LEVEL` and `TEXTURE_MAX_LEVEL` of the texture to `i`, and set them back to the whole range after the draw.
+   - Skip the calls when nothing changed since the last draw (keep the last bound values in `gpustate.go`). Every GL call crosses into JavaScript, so this cache matters.
+8. **Vertex input and draws.**
+   - One VAO per pipeline. Before a draw, when the vertex buffers, their offsets, the index buffer, the base vertex or the first instance differ from what this VAO was last set up with, set it up again: for each attribute of each `VertexBufferLayout`, `bindBuffer(ARRAY_BUFFER, buf)`, `enableVertexAttribArray(location)`, `vertexAttribPointer` (or `vertexAttribIPointer` for integer formats) with the attribute's location, and `vertexAttribDivisor(location, 1)` for a per-instance layout (0 otherwise). The location is the WGSL `@location`.
+   - **WebGL 2 has no base vertex and no first instance.** Add them to the pointer's offset instead: `offset + baseVertex*stride` for a per-vertex buffer, `offset + firstInstance*stride` for a per-instance buffer.
+   - `Draw(vertices, instances, firstVertex, firstInstance)` → `drawArraysInstanced(mode, firstVertex, vertices, instances)`.
+   - `DrawIndexed(indices, instances, firstIndex, baseVertex, firstInstance)` → `drawElementsInstanced(mode, indices, type, indexOffset + firstIndex*indexSize, instances)`, with `UNSIGNED_SHORT` after `SetIndexBuffer` and `UNSIGNED_INT` after `SetIndexBuffer32`. Bind the index buffer's **element-array** GL buffer (see step 67.3 task 4) while the VAO is bound.
+   - `SetScissor(r)`: `enable(SCISSOR_TEST)` and `scissor(r.Min.X, r.Min.Y, r.Dx(), r.Dy())`. **No y flip**: thanks to the turn in the vertex shader, row 0 of a target is its top row, exactly as the rectangle says.
+   - `SetStencilReference(ref)`: set it with the stencil functions.
+   - `DrawIndirect` and `DrawIndexedIndirect`: do nothing (package `gpu` already refused them).
+9. **The end of a submission** (`Submit()`), so that the 2D renderer finds the context as it expects:
+   - `bindVertexArray(0)`, `bindFramebuffer(FRAMEBUFFER, 0)`, `useProgram(0)`;
+   - for every texture unit the submission used: `bindSampler(unit, 0)` and `bindTexture(target, 0)`; then `activeTexture(TEXTURE0)`;
+   - `bindBuffer` 0 for `ARRAY_BUFFER`, `UNIFORM_BUFFER`, `PIXEL_PACK_BUFFER`, `PIXEL_UNPACK_BUFFER`;
+   - back to GL's defaults: `disable(DEPTH_TEST)`, `depthMask(true)`, `depthFunc(LESS)`, `disable(CULL_FACE)`, `frontFace(CCW)`, `disable(POLYGON_OFFSET_FILL)`, `drawBuffers([BACK])` is **not** needed (it is state of each FBO), `pixelStorei(UNPACK_ROW_LENGTH, 0)`;
+   - then call the 2D helper's `ResetState()` (`gles.Device.ResetState` in `device.go`): it sets the rest and makes the 2D renderer forget what it cached;
+   - forget the device's own cached state;
+   - when `CheckErrors` is on: `getError()` until it returns 0, and log each error with `opts.Log` at Error level.
+10. **`GPUDevice.Poll()`** (exported): runs the `done` functions that are ready. In this step: those of the blocking reads.
+11. **Run the scenes.**
+    - `glwebtest`: a mode `scenes`, copied from `gpuwebtest`'s `scenes`: `env := &devicetest.Env{Dev: dev, Pixels: true, Settle: func() { time.Sleep(time.Millisecond); dev.Poll() }}`, then `devicetest.Run(c, env)` with a collector, and post the results. Open the device with `CheckErrors: true`.
+    - `browser_test.go`: `TestBrowserGPUDeviceScenes`, in both browsers: every scene passes or is skipped with a reason that names a feature. Print the skipped names.
+    - A display test `TestDisplayGPUDeviceScenes` that does the same on Mesa with `devicetest/gotest` (see how `internal/gpu/vulkan/scenes_display_test.go` uses it).
+
+**Pitfalls (each of these has cost people days)**
+- **A texture with integer or depth format, or any texture read with `textureLoad`, must have a nearest sampler bound.** With the default filter it is "incomplete" and reads as zero, with no GL error.
+- **A uniform block must be backed by at least as many bytes as the block's size**, or the draw fails with `INVALID_OPERATION`.
+- **A clear obeys the scissor and the write masks.** Reset them before clearing.
+- **The element-array binding belongs to the VAO.** Bind the index buffer after `bindVertexArray`.
+- **Do not draw into a texture that the same draw reads.** WebGPU forbids it too; if a scene does it, the scene is wrong.
+- **Forgetting `bindSampler(unit, 0)` at the end** makes the 2D renderer's images look wrong (wrong filter) in a later frame. The test of task "Tests" below catches it.
+- When a scene fails only in one browser, read the GL error the page logged before changing code.
+
+**Tests (unit, over `fakeGL`, table-driven)**
+- The GL calls of each pipeline state (every topology, cull mode, compare function, stencil operation, blend factor).
+- The calls after a link: block bindings and sampler units, for a shader whose uniform is read by both stages.
+- A draw with a base vertex and a first instance: the pointer offsets.
+- A second draw with the same state makes only the draw call.
+- The calls of `Submit()` (task 9), in order.
+- Route tests: an incomplete framebuffer, a link failure.
+- A memory test: 1,000 pipelines and bind groups made and destroyed, and 1,000 passes on 10 different targets, leave no live GL object.
+
+**Browser tests:** `TestBrowserGPUDeviceScenes`. **Display tests:** `TestDisplayGPUDeviceScenes`.
+
+**Stop and ask when:** a render scene of `devicetest` fails in both browsers and on Mesa after a real attempt, and the cause is the GLSL that naga wrote.
+
+**Proof:** none. **Manual checks:** none.
+
+---
+
+### 67.5 The WebGL device: copies, read-back and a lost context
+
+**Goal:** the device copies between buffers and textures, reads data back **without ever blocking the UI goroutine**, tells when submitted work is done, and survives a lost and restored WebGL context. Every scene of `devicetest` that the features allow passes.
+
+**What exists now**
+- The `Encoder` methods still missing: `CopyTexture`, `CopyBuffer`, `CopyBufferToTexture`, `CopyTextureToBuffer`, `ReadBuffer`, `OnComplete`; and the blocking `ReadTexture`/`ReadTextureBytes` of step 67.4.
+- A lost context today: `internal/gpu/gles/webgl.go` (`lossState`, the interface `lossy`), `context_js.go` (`webEGL`, the events `webglcontextlost` and `webglcontextrestored`), `context.go` (`Context.Lost`, `Context.rebuild`), `renderer.go` (`Renderer.recover`). The 2D renderer makes all its objects again after a restore.
+- `internal/gpu/explicit/half.go` converts between 32-bit and 16-bit floats.
+
+**Read:** SPEC §27.13 ("Read-back and work done", "Loss", rule 5), §27.2 (device loss, `Buffer.Read`), §23.3. Code: the files above; how `internal/gpu/webgpu` implements `ReadBuffer` and device loss.
+
+**Port from:** none.
+
+**Tasks**
+
+1. **Extend `glAPI`**: `fenceSync() uint32`, `clientWaitSync(sync uint32) (signaled bool, failed bool)` (always with a timeout of 0), `deleteSync`, and `getBufferSubData(target uint32, offset int, dst []byte)` (WebGL: `getBufferSubData`; GLES has no such call: use `glMapBufferRange` with `GL_MAP_READ_BIT`, copy, `glUnmapBuffer`).
+2. **Copies that are simple:**
+   - `CopyBuffer`: `bindBuffer(COPY_READ_BUFFER, src)`, `bindBuffer(COPY_WRITE_BUFFER, dst)`, `copyBufferSubData`. When the destination has two GL buffers (step 67.3 task 4), return the error of SPEC §27.13 ("a GPU copy into such a buffer is `GPUFeatureUnavailable`" — here an `explicit` error that names the buffer; check it in package `gpu` beside the other feature checks of step 67.2 and add the test there).
+   - `CopyBufferToTexture`: bind the source to `PIXEL_UNPACK_BUFFER` and call `texSubImage2D`/`texSubImage3D` with an offset instead of data (add the `glAPI` variants that take an offset). Unbind afterwards.
+   - `CopyTexture` (texture to texture): bind an FBO of the source level and layer as the read framebuffer, bind the destination texture, `copyTexSubImage2D` (add `copyTexSubImage3D` for an array or 3D destination). For arrays and cubes, one layer or face at a time. `viewport3d` uses this to copy a 2D array of six layers into the six faces of a cube: test exactly that.
+3. **Read-back, non-blocking.** One mechanism for `CopyTextureToBuffer`, `ReadTexture`, `ReadTextureBytes` and `ReadBuffer`:
+   - For a texture: bind an FBO of the source as read framebuffer; make a temporary GL buffer on `PIXEL_PACK_BUFFER` sized for the **widened** data; `readPixels` into it (offset 0). `readPixels` in WebGL 2 only promises these forms, so always use them:
+
+     | Texture format | read as | bytes per pixel read | what to do on the CPU |
+     |---|---|---|---|
+     | `RGBA8Unorm` | `RGBA`, `UNSIGNED_BYTE` | 4 | nothing |
+     | `BGRA8Unorm` | `RGBA`, `UNSIGNED_BYTE` | 4 | swap bytes 0 and 2 |
+     | `R8Unorm` | `RGBA`, `UNSIGNED_BYTE` | 4 | keep byte 0 |
+     | `RGBA32Float` | `RGBA`, `FLOAT` | 16 | nothing |
+     | `RGBA16Float` | `RGBA`, `FLOAT` | 16 | convert each float to a half float (`explicit/half.go`) |
+     | `R32Float` | `RGBA`, `FLOAT` | 16 | keep the first float |
+     | `R32Uint` | `RGBA_INTEGER`, `UNSIGNED_INT` | 16 | keep the first uint32 |
+     | `RG32Uint` | `RGBA_INTEGER`, `UNSIGNED_INT` | 16 | keep the first two |
+
+     A depth texture cannot be read (SPEC §27.2 already says it is not copied).
+   - Make a fence right after: `fenceSync()`, then `flush()`.
+   - Put a record in a list of pending reads: the fence, the temporary buffer, the format, the size, the row layout the caller asked for, and what to do with the bytes.
+   - **`Poll()`** walks the list in order. For each record whose fence is signaled: `getBufferSubData`, do the CPU step of the table, lay the rows out as the caller asked (the first row is the top row; no flip), delete the fence and the temporary buffer, and then:
+     - `ReadTexture`/`ReadTextureBytes`: call `done`.
+     - `CopyTextureToBuffer`: write the bytes into the destination buffer's Go slice (the buffer has only copy usages, rule 5, so it has one: step 67.3 task 4) and into its GL buffer with `bufferSubData`.
+   - `ReadBuffer(src, offset, size, done)`: add a record with a fence and no temporary buffer. When its fence is signaled, and every earlier record that writes into `src` is done, call `done` with the bytes of the Go slice. For a buffer without a Go slice (it has a data usage), read the GL buffer with `getBufferSubData`.
+   - A record that stops at an unsignaled fence stops the walk: order is kept.
+   - `done` is never called inside the encoder call or inside `Submit`. Only from `Poll`.
+4. **Who calls `Poll`:**
+   - `Submit()` calls it at its start (for older records);
+   - the 2D renderer will call it at each frame (step 67.6);
+   - while the list is not empty, the device asks `opts.Soon(d.Poll)` once per `Poll` that left something pending. `Soon` is given by whoever made the device. In `glwebtest` and in the display tests it can be nil: their loops call `Poll` themselves.
+5. **`OnComplete(fn)`**: a record with a fence and nothing else; `fn` runs from `Poll`.
+6. **A lost context.**
+   - `GPUDevice.Lose(err error)`: marks the device lost. Afterwards every method does nothing, or returns the one `GPUDeviceLost` error of `explicit` (read `internal/gpu/explicit/errors.go` and how `webgpu` makes it); every pending read gets that error through `done` at the next `Poll`. GL objects are **not** deleted (they are already gone with the context).
+   - Nothing else in this step: step 67.6 calls `Lose` from the renderer and opens a new device after the restore.
+7. Remove the blocking read of step 67.4.
+8. `glwebtest` mode `gpuloss` and `TestBrowserGPUDeviceLost`: open a device, start a read, lose the context with `WEBGL_lose_context` (see the existing mode `loss`), call `Lose`, check that the read's `done` gets `GPUDeviceLost`; restore, open a **new** device on the restored context, draw one `devicetest` scene on it.
+
+**Pitfalls**
+- **A WebGL fence never becomes signaled inside the task that made it.** A loop that calls `clientWaitSync` again and again without returning to the browser's event loop waits forever. In Go on the web, `time.Sleep` lets the event loop run. Never write a waiting loop in the device; tests wait with `Settle`.
+- Call `flush()` after `fenceSync()`, or some browsers never signal it.
+- `readPixels` into a pixel pack buffer takes a **byte offset**, not a slice. That needs its own `glAPI` method.
+- Rows: the caller's `bytesPerRow` can be larger than width × bytes per pixel. Copy row by row.
+
+**Tests (unit, over `fakeGL`; give the fake a way to say when a fence is signaled)**
+- Each copy: its GL calls.
+- A read whose fence is signaled at the first `Poll`, at the fourth `Poll`, and never: `done` runs once, at the right time, and `Soon` was asked again each time something stayed pending.
+- The CPU step of each row of the table, against hand-written bytes.
+- Two reads in order: the second's `done` never runs before the first's.
+- `CopyTextureToBuffer` then `ReadBuffer` of the same buffer gives the copied bytes (this is what `viewport3d`'s pick does: `viewport3d/pick.go`).
+- A read pending at `Lose` gets `GPUDeviceLost`; its route is tested.
+- A leak test: 10,000 reads leave no live fence and no live buffer in the fake, and a flat heap.
+
+**Browser tests:** `TestBrowserGPUDeviceScenes` again, now with every scene that the features allow (copies, read-back of every format, work done); `TestBrowserGPUDeviceLost`. **Display tests:** `TestDisplayGPUDeviceScenes` again.
+
+**Proof:** none. **Manual checks:** none.
+
+---
+
+### 67.6 The page shows it: the engine, texture layers in `gles`, and `examples/gpu-triangle`
+
+**Goal:** with the `webgl` renderer, `gpu.DeviceOf` returns the device and `gpu.View` draws. `examples/gpu-triangle` shows its lit cube in Firefox, and in Chromium with `?GLUTTER_RENDERER=webgl`.
+
+**What exists now**
+- `internal/engine/gpuhost.go`: `gpuHub` keeps the device for package `gpu`. `hasDevice()` decides from a list of names, `explicitRenderers`, and `"webgl"` is not in it. The renderers tell the hub about their device through `cfg.gpuEvent` (a `func(explicit.DeviceEvent)`), and read the registered textures from `cfg.gpuTextures` (an `*explicit.TextureRegistry`). See `internal/engine/webgpu_renderer.go`: `OnDevice: cfg.gpuEvent, Textures: cfg.gpuTextures`.
+- `internal/engine/gles_renderer.go`: `glesRenderer` wraps `gles.Renderer` for both `"gles"` (Linux, Android) and `"webgl"`. `internal/engine/backends_js.go`: `newWebGLRenderer` makes the `"webgl"` one.
+- `internal/gpu/gles/renderer.go`: `RendererOpts` and `Renderer`. `internal/gpu/gles/shapes.go`, around `case gpu.CommandTexture:`: the 2D renderer **skips** a texture layer today.
+- `internal/gpu/explicit/texture_layer.go`: how the explicit 2D renderer draws a texture layer. **This is the behavior to copy.** `internal/gpu/explicit/renderer.go` sets `tracker.TextureVersion` so that a layer is redrawn when its texture changed.
+- `gpu/view.go`: `gpu.View` draws into its texture and submits **while the scene is built**, before the renderer's `Draw` of that frame.
+
+**Read:** SPEC §27.13 ("The texture layer in `gles`", "The engine"), §27.4 (all), §27.5, §9.1, §9.6. Code: the files above, and `internal/gpu/gles/images.go` (how the 2D renderer draws an image).
+
+**Port from:** none.
+
+**Tasks**
+
+1. **`gles.RendererOpts`** gets four fields, with doc comments:
+   ```go
+   GPUDevice bool                             // open a GPUDevice at the first frame (the web's webgl renderer sets it)
+   OnDevice  func(explicit.DeviceEvent)       // told about the device, as explicit.RendererOpts.OnDevice
+   Textures  *explicit.TextureRegistry        // the textures that texture layers show
+   Soon      func(fn func())                  // given to the device (GPUDeviceOpts.Soon)
+   ```
+2. **`gles.Renderer` opens the device.** At the first frame, after the context exists and when `opts.GPUDevice` is true: `NewGPUDevice`. On success, call `OnDevice` with `DeviceOpened`. On `GLDeviceExtensionMissing`, remember that there will be no device and log once at Info: `"no GPU device: the WebGL 2 context has no EXT_color_buffer_float"`. Add `func (r *Renderer) GPUDeviceState() explicit.HostState`: `HostPending` before the first frame, `HostReady` with a device, `HostUnavailable` when the option is off or the extension is missing.
+3. **Each frame**, at the start of `render`: call the device's `Poll()`.
+4. **Loss.** Where the renderer finds its context lost (`Renderer.recover`, `Context.Lost`): call the device's `Lose(err)` and `OnDevice` with `DeviceLost` (**before** anything else is rebuilt), and forget the device. After the context is restored and the 2D objects are rebuilt: open a new device and send `DeviceOpened`. In `Renderer.Close`: `DeviceClosed`, then close the device.
+5. **The engine.**
+   - `glesRenderer` (engine) passes the four new options only when its name is `"webgl"`: `GPUDevice: true`, `OnDevice: cfg.gpuEvent`, `Textures: cfg.gpuTextures`, and `Soon`: a function that runs `fn` on the UI thread a few milliseconds later. Find how the engine posts work to the UI thread (search `internal/engine` for the platform's `Post`); a timer goroutine must **post** `fn`, never call it itself, because only the UI thread may touch GL.
+   - `glesRenderer` gets `DeviceState() explicit.HostState` (it returns `HostPending` before its `gles.Renderer` exists).
+   - `gpuHub.hasDevice()`: when the chosen renderer has a `DeviceState()` method, a device exists unless the state is `HostUnavailable`. Renderers without the method keep the list of names.
+   - The Info line that the engine logs for a texture layer without GPU textures names WebGL 2 too.
+6. **The texture layer in `gles`** (`shapes.go`, `case gpu.CommandTexture:`):
+   - With no device (Linux, Android, or the extension missing): keep today's skip.
+   - With a device: look the id up in `opts.Textures` (`Lookup(dev, id)`), for this device. Not found, another device's, destroyed, or a format other than `RGBA8Unorm`, `BGRA8Unorm`, `RGBA16Float`: draw nothing and log once for that id.
+   - Otherwise draw it **the way the 2D renderer draws an image into a rectangle** (read `images.go` and reuse its path): the layer's transform, clip and opacity, and the filter quality. The texture is premultiplied RGBA. Row 0 is the top row.
+   - `RGBA16Float` holds linear colors: the fragment shader must encode them to sRGB before output (premultiply **after** encoding). Add a flag to the image shader of `internal/gpu/gles/shaders/` and port the encoding function from the explicit renderer's WGSL (search `internal/gpu/explicit/shaders` for the linear-to-sRGB function used by the texture layer).
+   - Never put a texture layer in the raster cache.
+   - Damage: set the damage tracker's `TextureVersion` the way `internal/gpu/explicit/renderer.go` does, so a layer is redrawn when `MarkTextureFrameAvailable` was called.
+7. **Two users of one context.** `gpu.View` submits before `Draw`. Step 67.4 made `Submit` clean up. Prove it with a test (below).
+8. **`examples/gpu-triangle`**: change only texts. The comment at the top of `main.go` and the `Fallback` text say which renderers work: Vulkan, Direct3D 12, Metal, WebGPU and WebGL 2. Add a dev hook for tests: in a debug build, the value `GLUTTER_DEV_TRIANGLE=still` stops the rotation (look at how `examples/cad/main.go` reads `GLUTTER_DEV_CAD`).
+9. **Tests in the browser for package `gpu` on WebGL.** `gpuwebtest` has a mode `gpuapi` (`internal/gpu/webgpu/gpuwebtest/gpuapi_js.go`) and the test `TestBrowserGPUPackage`. Give `glwebtest` the same mode over the WebGL device (through `internal/gpuhost`, as `gpuapi_js.go` does), skipping what needs a missing feature, and add `TestBrowserGPUPackageOnWebGL`.
+
+**Pitfalls**
+- The device is opened in the **first frame**, so `gpu.DeviceOf` fails with `GPUDeviceNotReady` before it. `gpu.View` already handles that (it waits for `OnDevice`).
+- `"gles"` on Linux and Android must behave exactly as before. Check `GPUDeviceState()` is `HostUnavailable` there.
+- A texture layer's GL texture belongs to the device, not to the 2D helper's pools. Do not put it into a pool and do not delete it.
+
+**Tests**
+- `gles`, over `fakeGL`: the GL calls of a texture layer for each of the three formats and each filter quality; an unknown id draws nothing and logs once.
+- `gles`, over `fakeGL`: a frame with 2D content, then a device submission, then 2D content: the 2D calls after the submission are the same as without the submission (the state was reset).
+- `engine`: the host's state for the names `gles`, `webgl`, `webgl` without the extension, `vulkan`, `soft`.
+- `gpu`: the widget tests of `gpu.View` (`gpu/view_test.go`) run a second time with `gluttertest.Opts{GPU: true, GPUCompatibility: true}`. Make it a table over the two, not a copy of the file.
+
+**Browser tests**
+- `TestBrowserTextureLayerOnWebGL` (package `gles`): an 8-bit and a half-float texture, each with a red top half and a blue bottom half, under a rotated, clipped, half-transparent layer; the frame matches the software renderer's image of the same pixels within 2 levels. Model: `internal/gpu/vulkan/texture_display_test.go`.
+- `TestBrowserGPUPackageOnWebGL` (task 9).
+- `TestBrowserThe3DExamplesDrawOnWebGL` in `examples/web_browser_test.go`: build `gpu-triangle` with `GLUTTER_DEV_TRIANGLE=still` (a query parameter), take a shot in Chromium with WebGPU, in Chromium with `?GLUTTER_RENDERER=webgl`, and in Firefox. The two WebGL frames must not be the fallback (they have more than a handful of colors in the view's rectangle) and must match the WebGPU frame within a tolerance that you measure and write in the test.
+- A lost and restored context in the engine (`glwebtest` mode `restore` is the model): the cube draws again, and the view's `OnInit` ran twice.
+
+**Display tests:** `gpu.DeviceOf` still fails with `GPUUnavailable` on Linux `gles`, and a texture layer is still skipped there.
+
+**Proof:** `67.6-gpu-triangle-webgl.png` (method D, Firefox, WebGL 2): the lit cube with smooth edges, and the slider. Compare it by eye with `30.6-gpu-triangle-web.png`.
+
+**Manual checks** (`docs/MANUAL-CHECKS.md`, a section 67.6): the cube turns smoothly in Firefox on the owner's machine; resizing the browser window never shows a stretched or empty view.
+
+---
+
+### 67.7 The 3D view on WebGL: the CAD paths and `examples/cad`
+
+**Goal:** every scene of `viewport3d` that uses no PBR material draws on the WebGL device like on the others; picking works; `examples/cad` runs on WebGL.
+
+**What exists now**
+- `viewport3d` draws through package `gpu`. Its shaders `mesh`, `line`, `point`, `grid`, `section`, `pick`, `select` and `tonemap` use no storage and no compute, and step 67.1 gave them GLSL.
+- `internal/scenetest`: `Cases()` lists test scenes; `Render(dev, wait, case)` draws one and returns the image. The goldens are in `viewport3d/testdata/goldens` (35 files; the 11 named `pbr-…` are for steps 67.8 and 67.9).
+- `gpuwebtest` has a mode `viewport3d` and the test `TestBrowserViewport3DScenes` (`internal/gpu/webgpu/browser_test.go`): the model for this step.
+- The pick (`viewport3d/pick.go`) draws ids into an `R32Uint` target, copies it into a buffer with the usage `CopySrc | CopyDst`, and reads the buffer. That obeys rule 5.
+
+**Read:** SPEC §27.8 (the "Decided" paragraphs about triangles, lines and points, edges, caps and picking), §27.13 ("`viewport3d` on a compatibility device", the six rules). Code: `viewport3d/draw.go`, `gpustate.go`, `pick.go`, `select.go`, `section.go`; `internal/scenetest`; `examples/cad/`.
+
+**Port from:** none.
+
+**Tasks**
+
+1. **Find the rule breaks without a browser.** Run the tests of `viewport3d` on the compatibility recording device: in the test helper that makes the tester for these tests, add a second run with `GPUCompatibility: true` (a table over the two devices; do not copy test files). Skip, by name, the tests that need a PBR material; steps 67.8 and 67.9 remove those skips. Each failure is a rule of SPEC §27.13 that `viewport3d` breaks. Fix it **in `viewport3d`**, in a way that does not change the calls the full device records (rule 1 of this milestone). Likely places:
+   - a texture view of one array layer or cube face in a bind group (rule 1);
+   - a uniform buffer binding above 16,384 bytes;
+   - a buffer with the index usage and another usage.
+2. **Draw the scenes in the browsers.** Give `glwebtest` the mode `viewport3d` (copy `gpuwebtest`'s) and add `TestBrowserViewport3DScenesOnWebGL`: each non-PBR case of `scenetest.Cases()` is drawn on the WebGL device and compared with its golden within `gputest.Tolerance`.
+3. **When a scene differs**, the cause is in the device (steps 67.3 to 67.5) or in a shader's GLSL — not in the golden. Find which draw is wrong by drawing the scene with fewer items. **Never update a golden in this step.**
+4. **Picking**: a pick at a point, with a radius, and with a rectangle returns the same items on WebGL as the existing pick tests expect.
+5. **Depth precision.** WebGL's depth is less precise far from the camera (SPEC §27.13). Add one scene to `internal/scenetest` (and its golden, made on Vulkan with lavapipe as the others, and looked at): two flat plates 1 mm apart, 10 m from the camera, with the camera's near plane where `examples/cad` puts it. On WebGL the nearer plate must hide the farther one with no speckles (z-fighting). **If it speckles, stop and ask** the owner about `EXT_clip_control`.
+6. **`examples/cad`**: change the texts (the comment at the top of `main.go` and the `Fallback` text name WebGL 2 too). Its tests run on both recording devices.
+
+**Tests:** the `viewport3d` and `examples/cad` tests on both recording devices (task 1).
+
+**Browser tests:** `TestBrowserViewport3DScenesOnWebGL` (the non-PBR goldens, the pick, the depth scene), in Chromium and Firefox. `TestBrowserThe3DExamplesDrawOnWebGL` gains `cad` (with the dev value of `GLUTTER_DEV_CAD` that gives a still picture; read `examples/cad/main.go` for its values).
+
+**Proof:** `67.7-cad-webgl.png` (method D, Firefox, WebGL 2): the sample model shaded with edges, a section plane with its cap, the grid and the view cube.
+
+**Manual checks** (section 67.7): orbit, pan and zoom in Firefox on the owner's machine; a click selects the part under the pointer.
+
+---
+
+### 67.8 The 3D view on WebGL: the environment without compute
+
+**Goal:** the environment that lights PBR materials is made with render passes on a device without compute. The devices with compute keep their compute passes, and their goldens do not change.
+
+**What exists now**
+- `viewport3d/ibl.go`, `buildEnvironment`: it makes cube textures (`spec`, `irr`, and `sky` for the default environment). For each mip level it runs a **compute** pass from `viewport3d/shaders/env.wgsl` (`cs_sky`, `cs_specular`, `cs_irradiance`) that writes a temporary **2D array texture of six layers** through a storage binding, and then copies the six layers into the level of the cube with `CopyTextureToTexture`.
+- `env.wgsl`: a `Params` uniform, the source cube `src` with a sampler, and helper functions (`face_direction`, `sky`, `source`, `hammersley`). Each compute entry computes one color for the texel `(x, y)` of the face `z`.
+
+**The idea:** keep everything, and only replace "a compute pass writes the six layers" by "six small render passes, one for each layer, each drawing one full-screen triangle whose fragment shader computes the same color". The temporary array textures, the copies into the cubes and the sampling of the source stay as they are.
+
+**Read:** SPEC §28.5 ("Decided in step 31.9": the environment), §27.13. Code: `viewport3d/ibl.go` (all), `viewport3d/shaders/env.wgsl` (all), `viewport3d/pbrdraw.go` (`ensureEnvironment` and where it is called).
+
+**Port from:** none.
+
+**Tasks**
+
+1. **Share the math.** Move everything of `env.wgsl` except the three `@compute` functions and the `dst` binding into a new include `viewport3d/shaders/env_common.wgsl.inc`. In `env.wgsl`, write `//#include "env_common.wgsl.inc"` in its place. Then split each compute function: the color computation becomes a plain function in the include (`sky_color(d)` exists as `sky`; add `specular_color(n: vec3<f32>) -> vec3<f32>` and `irradiance_color(n: vec3<f32>) -> vec3<f32>`), and the compute function only finds the direction, calls it and stores the result. Generate, and check that **the Vulkan goldens of the PBR scenes still pass** (`viewport3d` display tests). This refactoring must not change a pixel.
+2. **`Params` gets the face.** `options.z` is free today: it becomes the face (0 to 5) for the render version. The compute version ignores it.
+3. **New shader `viewport3d/shaders/env_render.wgsl`:**
+   - it includes `env_common.wgsl.inc`;
+   - `vs_main`: a full-screen triangle from **vertex data** (a buffer of three 2D positions: `(-1,-1)`, `(3,-1)`, `(-1,3)`); do not use `vertex_index` (SPEC §27.1);
+   - `fs_sky`, `fs_specular`, `fs_irradiance`: take `@builtin(position) p`, compute `x = i32(p.x)`, `y = i32(p.y)`, the face from `params.options.z`, the direction with `face_direction(face, x, y, params.size.x)`, and return `vec4(color, 1.0)`.
+   - Row 0 of the target is the top row on every device (SPEC §27.13), so `p.y` is the same `y` that the compute version's `id.y` was. The test of task 6 proves it.
+4. **New file `viewport3d/ibl_render.go`** with `buildEnvironmentRender`, a copy of `buildEnvironment` with these differences:
+   - the temporary array textures have the usage `RenderAttachment | CopySrc` instead of `StorageBinding | CopySrc`;
+   - the uniform buffer has one `Params` record for each (level, face), six times as many as before, with the face in `options.z`;
+   - instead of one compute pass per level: six render passes, each with the color attachment `temps[i]`'s view of **layer `face`** (a render attachment may be one layer: rule 1 is about views that shaders **read**), one pipeline per entry (`fs_sky`, `fs_specular`, `fs_irradiance`) with the target format `RGBA16Float`, the bind group with the record's dynamic offset, and `Draw(3, 1, 0, 0)`;
+   - the copies into the cubes are unchanged.
+5. **Choose the path** in `ensureEnvironment`: `if r.dev.Features().Compute { buildEnvironment } else { buildEnvironmentRender }`. Read `Features()` once when the renderer gets its device and keep it.
+6. **Compare the two paths on one device.** Add an unexported test hook that forces the render path on a device that has compute. A display test on Vulkan with lavapipe draws `pbr-environment` and `pbr-spheres` both ways and compares the two images. They must be equal within a small tolerance; measure it, write it in the test, and write it in SPEC §27.13. A visible difference (a flipped or rotated face shows as a seam in the reflections) is a bug in task 3.
+7. **CLAUDE.md** says: "A compute shader ... never reads a cube with the linear filter (SwiftShader on Android gets it wrong)". The render path reads the source cube with the **same sampler** as the compute path (`csamp` in `buildEnvironment`: nearest inside a level, linear between levels). Keep it.
+
+**Pitfalls**
+- The fragment shader loops over up to 128 samples per texel. That is fine: the passes run once, not every frame.
+- Drawing into level `n` of a texture while reading the same texture is forbidden. The code never does it: it draws into the temporary arrays and reads the source cube.
+- Do not change `buildEnvironment` beyond what task 1 needs.
+
+**Tests**
+- Unit, on the compatibility recording device: the passes that `buildEnvironmentRender` encodes (how many, their sizes, the face of each record), and that no compute call is made.
+- Unit, on the full recording device: the recorded calls of the existing environment tests are unchanged.
+- The tests of `viewport3d` that step 67.7 skipped for the environment are no longer skipped.
+
+**Display tests:** task 6. **Browser tests:** `TestBrowserViewport3DScenesOnWebGL` gains `pbr-environment`, `pbr-spheres`, `pbr-samples`, `pbr-alpha`, `pbr-normal-maps` and `pbr-shadow` (the PBR goldens that need no skin and no morph target), compared with the goldens within the tolerance of task 6 or a wider one that you measure, write down and look at.
+
+**Proof:** none (67.9 has the picture). **Manual checks:** none.
+
+---
+
+### 67.9 The 3D view on WebGL: skins and morph targets, and `examples/game3d`
+
+**Goal:** skinned and morphed meshes draw on a device without storage buffers, from float textures. `examples/game3d` runs on WebGL.
+
+**What exists now**
+- `viewport3d/shaders/pbr.wgsl` and `shadow.wgsl` declare three storage buffers:
+  ```wgsl
+  var<storage, read> joint_matrices: array<mat4x4<f32>>;   // all the joints of the frame
+  var<storage, read> morph_weights: array<f32>;            // all the morph weights of the frame
+  var<storage, read> morph_deltas: array<vec4<f32>>;       // per mesh: for each vertex and target, two vec4
+  ```
+  and read them by index in the vertex function (search the two files for the three names).
+- `viewport3d/pbrdraw.go`: `ensureStorage` makes and fills the buffers of the joints and the weights each frame; the mesh upload makes `g.deltas`; `pbrGroup` and `morphGroup` put them into bind groups; the pipelines are made from the modules `shaders.Pbr` and `shaders.Shadow`.
+- Because of the storage buffers, step 67.1 gave the vertex entries of `pbr` and `shadow` no GLSL.
+
+**The idea:** on a device without storage buffers, the same numbers live in `RGBA32Float` 2D textures, and the shader reads them with `textureLoad`. An array index `i` becomes the texel `(i % W, i / W)` with `W = 1024`.
+- `joint_matrices[j]`: four texels, the four columns of the matrix: indices `4j`, `4j+1`, `4j+2`, `4j+3`.
+- `morph_weights[k]`: one texel, the weight in `.x`.
+- `morph_deltas[i]`: one texel.
+
+**Read:** SPEC §28.5 ("Decided in step 31.9": skinning and morph targets, the shadow), §27.13. Code: `viewport3d/pbrdraw.go`, `shadow.go`, `skin.go`, `shaders/pbr.wgsl`, `shaders/shadow.wgsl`; `examples/game3d/`.
+
+**Port from:** none.
+
+**Tasks**
+
+1. **Put the reads behind functions.** In `pbr.wgsl` and `shadow.wgsl`, replace every direct read by a function call: `joint_matrix(i: u32) -> mat4x4<f32>`, `morph_weight(i: u32) -> f32`, `morph_delta(i: u32) -> vec4<f32>`. Put the three storage declarations and the three functions into an include, `viewport3d/shaders/skin_storage.wgsl.inc`. The declarations need their group and binding numbers, which differ between `pbr` and `shadow`: keep the **declarations** in each shader file and only the **functions** in the include, if that is simpler. Generate, and check that the Vulkan goldens and the recorded calls still pass unchanged.
+2. **The texture version.** `viewport3d/shaders/skin_texture.wgsl.inc` has the same three functions over three `texture_2d<f32>` globals, read with `textureLoad(tex, vec2<i32>(i32(i % 1024u), i32(i / 1024u)), 0)`.
+3. **Two new modules:** `pbr_tex.wgsl` and `shadow_tex.wgsl`. Each is the body of the original with the texture declarations (same group and binding numbers as the storage buffers they replace) and the texture include. To avoid two copies of the body, move the body of `pbr.wgsl` into `pbr_body.wgsl.inc` and of `shadow.wgsl` into `shadow_body.wgsl.inc`, and let the four top files be only: declarations, one skin include, the body include. Generate. `shaders.PbrTex` and `shaders.ShadowTex` must have GLSL on every entry (`GLSLUnsupported` empty); `shaders.Pbr` and `shaders.Shadow` must generate **byte-identical** SPIR-V, HLSL and MSL to before task 3 (compare with `git diff`; if the includes changed the text, restructure until they do not, or accept a changed text only when every backend's golden and parity test still passes and say so in `docs/IMPLEMENTED.md`).
+4. **The data on the Go side** (`pbrdraw.go`), when `!Features.StorageBuffers`:
+   - joints and weights: instead of two storage buffers, two `RGBA32Float` textures of width 1024 and a height that grows by doubling, as the buffers grow today (`ensureStorage`'s `need`). Fill them each frame with `Queue.WriteTexture`, only the rows that hold data. Reuse the Go slices that exist (`p.jf`, `p.wf`); the weights need one texel (4 floats) for each weight, so keep a second slice for them, allocated once and reused: **a steady frame must not allocate** (the allocation tests check it).
+   - morph deltas of a mesh: one `RGBA32Float` texture of width 1024, written once at upload. The zero deltas (`p.zero`) become a 1 by 1 texture.
+   - `pbrGroup` and `morphGroup`: `TextureView` entries instead of `Buffer` entries.
+   - the pipelines: `shaders.PbrTex` and `shaders.ShadowTex` instead of `shaders.Pbr` and `shaders.Shadow`.
+   - Keep the two paths apart with small functions, not with `if` in every line. The path for devices with storage buffers must make exactly the calls it made before.
+5. **The HDR target** (`viewport3d/tonemap.go`, `ensureHDR`): it asks for an `RGBA16Float` texture with the view's sample count. When that fails with `GPUInvalidDescriptor` for the sample count (step 67.3: the format has no 4 samples), make it with one sample and log once at Info.
+6. **`examples/game3d`**: the texts (the comment at the top of `main.go` and the `Fallback` text name WebGL 2 too). Its tests run on both recording devices.
+7. Remove the remaining skips that step 67.7 added.
+
+**Pitfalls**
+- A `texture_2d<f32>` read with `textureLoad` needs no sampler, and `RGBA32Float` needs no filtering extension for it. The device binds its default nearest sampler (step 67.4 task 7).
+- The vertex shader reads textures: WebGL 2 promises 16 texture units for vertex shaders; `pbr_tex` uses 3 there.
+- 1024 texels wide and `RGBA32Float`: a row is 16,384 bytes. Write whole rows.
+
+**Tests**
+- Unit: the texel of an index (0, 1023, 1024, 4095); the bytes written into the joint texture equal the bytes written into the joint buffer for the same skin (the chain of two bones of the existing test).
+- The PBR tests of `viewport3d` and the tests of `examples/game3d` on both recording devices; the recorded calls on the full device are unchanged.
+- Allocation tests (`viewport3d/alloc_test.go`): a steady PBR frame with a skin, morph weights and a shadow allocates nothing on the compatibility device.
+- A memory test: 1,000 frames of the game's level on the compatibility device: a flat heap and no live resources (see the existing test of the level for the full device).
+
+**Display tests:** on Vulkan with lavapipe, with a test hook that forces the texture path: `pbr-skin-a`, `pbr-skin-b`, `pbr-morph`, `pbr-sample-skin-a`, `pbr-sample-skin-b` drawn both ways are equal within a tolerance you measure and write down.
+
+**Browser tests:** `TestBrowserViewport3DScenesOnWebGL` gains those five goldens. `TestBrowserThe3DExamplesDrawOnWebGL` gains `game3d` (with the dev value of `GLUTTER_DEV_GAME` that gives a still picture; read `examples/game3d/main.go`).
+
+**Proof:** `67.9-game3d-webgl.png` (method D, Firefox, WebGL 2): the level with the character, its shadow and the coins, lit by the environment.
+
+**Manual checks** (section 67.9): one round of the game in Firefox on the owner's machine, with a pad and with the keys.
+
+---
+
+### 67.10 Speed, memory and the documents
+
+**Goal:** the targets of SPEC §27.13 are measured, and met or reported to the owner. The documents say that 3D runs on WebGL 2 and what is missing there.
+
+**Read:** SPEC §27.10, §28.6, §27.13 ("Performance and memory"), §15. Code: how `docs/IMPLEMENTED.md` says steps 30.13 and 31.11 measured the web (search it for "web" and "Chromium" in those entries); `cmd/glutter-web`.
+
+**Port from:** none.
+
+**Tasks**
+
+1. **Measure**, one measurement at a time, on the owner's machine, in Chromium with `?GLUTTER_RENDERER=webgl` and again with WebGPU:
+   - `examples/cad` with its sample model;
+   - the level of `examples/game3d`;
+   - the 1,000,000 triangle scene of SPEC §27.10.
+
+   Record frames per second and CPU milliseconds per frame in SPEC §27.10, WebGL beside WebGPU. If steps 30.13 and 31.11 had no measurement for the web, write one: a test page that draws 300 frames and reports the times.
+2. **If a target is missed** (60 frames per second for the first two), look at the GL calls of one frame first, with the device's own counters (add counters of GL calls per frame to the device's state cache, readable by tests): state set again though it did not change, VAOs set up again, textures and samplers bound again. Fix what you find. If the target is still missed, report the numbers and the cause to the owner and ask.
+3. **Memory.** The leak tests of the earlier steps cover the fake. Add a soak in a real browser, behind an environment variable as the other soaks are (see `GLUTTER_AUDIO_SOAK` for the pattern): 10 minutes of `game3d` in Chromium on WebGL, with the page's memory read at the start and at the end. Run it once and record the numbers.
+4. **Documents:**
+   - `docs/GUIDE.md`: in the sections on `gpu`, `gpu.View`, shaders and `viewport3d`: what a compatibility device is; how to read `Features`; the six rules; how to write a shader that works on both (no storage, one sampler per texture); how to test both with `gluttertest.Opts.GPUCompatibility`. Fix the sentences that say WebGL shows the fallback.
+   - `README.md`: the paragraph on the web's renderers and the browsers tried.
+   - `docs/MANUAL-CHECKS.md`: a section 67.10 with the three examples in Firefox and Safari on real machines and in a phone's browser without WebGPU.
+   - CLAUDE.md: the lines of "Layout" for `gpu/` and `viewport3d/` (WebGL 2, the two paths).
+
+**Tests:** the benchmarks and the soak. **Proof:** none.
+
+**Done when:** the default "Done when", and the targets are met or the owner approved the exceptions.
+
+---
+
+### 67.11 Release 1.18
+
+**Goal:** 1.18 is released with steps 67.1 to 67.10.
+
+**Tasks**
+1. SPEC: the version paragraph of §1 gets a 1.18 sentence; the "Scope of 1.18" paragraph says "built" instead of "planned on 2026-12-01, not built yet"; §27.13's first paragraph no longer says that nothing of it exists.
+2. `README.md`: "What is new in 1.18".
+3. Run the standard checks of rule 8, `apicheck` and `uintptrcheck`, and the suites of every environment: display (Wayland and X11), browser, emulator, and Wine with the `d3d12` suite alone. A failure is fixed, or reported with its cause if it is the machine's.
+4. Merge, tag `step-67.11` and `v1.18.0`, and publish: `git push --follow-tags origin main`. Check with `git ls-remote --tags origin`.
+
+**Tests:** none of its own. **Proof:** none. **Manual checks:** none.
