@@ -216,12 +216,19 @@ func (e *CommandEncoder) CopyBufferToTexture(src BufferCopy, dst TextureCopy, si
 // CopyTextureToBuffer copies a box of a texture into rows in a buffer (WebGPU's
 // GPUCommandEncoder.copyTextureToBuffer), with the layout rules of CopyBufferToTexture. The texture has
 // TextureUsageCopySrc (or RenderAttachment), is not multisampled, and has a format that can be copied (not
-// Depth24PlusStencil8).
+// Depth24PlusStencil8). On a compatibility device (Features.Compatibility) the buffer is a read-back buffer, whose
+// usage is BufferUsageCopySrc|BufferUsageCopyDst and nothing else, and it is read with Buffer.Read (SPEC §27.13
+// rule 5).
 //
 // Flutter: no counterpart
 func (e *CommandEncoder) CopyTextureToBuffer(src TextureCopy, dst BufferCopy, size Extent3D) {
 	const call = "CommandEncoder.CopyTextureToBuffer"
 	e.open(call)
+	if e.d.feat.Compatibility && dst.Buffer != nil && dst.Buffer.usage&^(BufferUsageCopySrc|BufferUsageCopyDst) != 0 {
+		misuse(false, call, "on a compatibility device a texture is copied only into a read-back buffer (BufferUsageCopySrc|BufferUsageCopyDst)",
+			"rule", 5, "usage", int(dst.Buffer.usage))
+		return
+	}
 	region, layout, ok := e.copyBox(call, dst, src, size, false)
 	if !ok {
 		return

@@ -13,6 +13,7 @@ import (
 // Flutter: no counterpart
 func Scenes() []Scene {
 	return []Scene{
+		{"the features say what the device has", features},
 		{"formats are written and read back", formatsRoundTrip},
 		{"formats are cleared and drawn into", formatsRendered},
 		{"depth test with three triangles", depthTest},
@@ -34,6 +35,25 @@ func Scenes() []Scene {
 		{"instances", instances},
 		{"timestamps", timestamps},
 		{"a thousand frames of readback", manyReads},
+	}
+}
+
+// features checks the features of the device (SPEC §27.13): a full device (Vulkan, Direct3D 12, WebGPU, Metal) has
+// compute, storage buffers, indirect draws and independent blend and is no compatibility device; a compatibility
+// device (WebGL 2) has no compute, no storage buffers and no indirect draws, and none of their limits.
+func features(t T, env *Env) {
+	f, l := env.Dev.Features(), env.Dev.Limits()
+	if !f.Compatibility {
+		if !f.Compute || !f.StorageBuffers || !f.IndirectDraw || !f.IndependentBlend {
+			t.Errorf("a full device lacks a feature: %+v", f)
+		}
+		return
+	}
+	if f.Compute || f.StorageBuffers || f.IndirectDraw {
+		t.Errorf("a compatibility device has compute, storage buffers or indirect draws: %+v", f)
+	}
+	if l.MaxStorageBuffersPerStage != 0 || l.MaxStorageTexturesPerStage != 0 || l.MaxComputeInvocationsPerWorkgroup != 0 {
+		t.Errorf("a compatibility device has storage or compute limits: %+v", l)
 	}
 }
 
@@ -586,6 +606,7 @@ func unfilterableTextures(t T, env *Env) {
 
 // fourAttachments draws into four color attachments of different formats, one with blending.
 func fourAttachments(t T, env *Env) {
+	env.needs(t, env.Dev.Features().IndependentBlend, "IndependentBlend")
 	const size = 8
 	rgba := explicit.TextureFormatRGBA8Unorm
 	a := env.colorTarget(t, size, size, rgba)

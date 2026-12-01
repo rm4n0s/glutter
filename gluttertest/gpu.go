@@ -17,13 +17,26 @@ type GPURecorder struct {
 	*gpuhost.Host
 	fake     *fakedevice.Device
 	features explicit.Features
+	compat   bool
 }
 
-func newGPURecorder() *GPURecorder {
-	r := &GPURecorder{fake: fakedevice.New()}
+// newGPURecorder makes the recorder of Opts.GPU; compat (Opts.GPUCompatibility) makes its device report the
+// features, the limits and the rules of the WebGL 2 device.
+func newGPURecorder(compat bool) *GPURecorder {
+	r := &GPURecorder{compat: compat}
+	r.fake = r.newFake()
+	r.features = r.fake.Supported
 	r.fake.Name = "gluttertest"
 	r.Host = gpuhost.New(r.fake)
 	return r
+}
+
+// newFake returns a new recording device of the recorder's kind.
+func (r *GPURecorder) newFake() *fakedevice.Device {
+	if r.compat {
+		return fakedevice.NewCompatibility()
+	}
+	return fakedevice.New()
 }
 
 // Device returns the recording device of the moment. After Lose it is the new one.
@@ -36,7 +49,7 @@ func (r *GPURecorder) Device() *fakedevice.Device { return r.fake }
 //
 // Flutter: no counterpart
 func (r *GPURecorder) SupportTimestamps(periodNanoseconds float64) {
-	r.features = explicit.Features{TimestampQuery: true, TimestampPeriod: periodNanoseconds}
+	r.features.TimestampQuery, r.features.TimestampPeriod = true, periodNanoseconds
 	r.fake.Supported = r.features
 }
 
@@ -73,7 +86,7 @@ func (r *GPURecorder) CompleteReads() { r.fake.CompleteReads() }
 //
 // Flutter: no counterpart
 func (r *GPURecorder) Lose() {
-	fresh := fakedevice.New()
+	fresh := r.newFake()
 	fresh.Name = r.fake.Name
 	fresh.Supported = r.features
 	r.fake = fresh

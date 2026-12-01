@@ -1112,6 +1112,15 @@ func main() {}
   next one after a loss.
 - **Limits and features.** `d.Limits()` has the design limits that every backend honours (a texture of 8192, four
   bind groups, 256 bytes between dynamic offsets and so on); `d.Features()` says whether timestamp queries exist.
+- **A device with fewer features.** From 1.18 a browser without WebGPU gives a WebGL 2 device, which has no compute,
+  no storage buffers and no indirect draws (`Features.Compute`, `StorageBuffers` and `IndirectDraw` are false), may
+  have no blend of its own for each color target (`IndependentBlend`), and keeps the rules of a compatibility device
+  (`Compatibility`: a shader reads whole textures, a texture is copied only into a read-back buffer, every entry point
+  has GLSL). Read the features before you take a path: `if d.Features().Compute { /* a compute pass */ } else { /* a
+  render pass that draws the same result */ }`. A constructor that needs a missing feature returns
+  `GPUFeatureUnavailable` with the metadata `feature`; a compute pass or an indirect draw on such a device panics in
+  debug builds. Test both paths with `gluttertest.Opts{GPU: true, GPUCompatibility: true}`, whose recording device has
+  the features and the rules of the WebGL device.
 - **Errors you return, mistakes you panic on.** A description that cannot be made is a returned error with the field
   in its metadata (`GPUInvalidDescriptor`, `GPULimitExceeded`). A mistake while recording (a draw with no pipeline, a
   bind group of another layout, a draw past the end of a buffer, a pass not ended) panics with `GPUEncodingInvalid` in

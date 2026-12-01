@@ -13,6 +13,38 @@ type boundGroup struct {
 	offsets []uint32
 }
 
+// checkMipRanges panics when the bind groups of a draw sample one texture with two ranges of mip levels: a rule of
+// a compatibility device (SPEC §27.13 rule 2), where the range is state of the GL texture and not of the view. It
+// loops over the few views of the groups, so a draw allocates nothing.
+func checkMipRanges(call string, bound []boundGroup) {
+	for i, a := range bound {
+		if a.bg == nil {
+			continue
+		}
+		for _, va := range a.bg.views {
+			for _, b := range bound[i:] {
+				if b.bg == nil {
+					continue
+				}
+				for _, vb := range b.bg.views {
+					if va.tex == vb.tex && va.mipRange() != vb.mipRange() {
+						misuse(false, call, "on a compatibility device a draw samples a texture with one range of mip levels", "rule", 2,
+							"ranges", [2][2]int{va.mipRange(), vb.mipRange()})
+					}
+				}
+			}
+		}
+	}
+}
+
+// mipRange returns the first mip level and the count of levels that the view reads.
+func (v *TextureView) mipRange() [2]int {
+	if v.level < 0 {
+		return [2]int{0, v.tex.desc.MipLevels}
+	}
+	return [2]int{v.level, 1}
+}
+
 // checkBound panics in debug builds when a group that the pipeline uses is not set, or is set to a bind group of
 // another layout.
 func checkBound(call string, pipe pipelineRef, bound []boundGroup) {
@@ -450,6 +482,9 @@ func (p *RenderPass) checkDraw(call string, vertices, firstVertex, instances, fi
 	if !foundation.DebugMode {
 		return
 	}
+	if p.d.feat.Compatibility {
+		checkMipRanges(call, p.bound)
+	}
 	for slot, l := range p.pipe.buffers {
 		vb := p.vbufs[slot]
 		if vb.buf == nil {
@@ -510,7 +545,9 @@ func (p *RenderPass) DrawIndexed(indices, instances, firstIndex, baseVertex, fir
 // DrawIndirect draws with the arguments in a buffer: four 32 bit unsigned integers at offset, the vertex count, the
 // instance count, the first vertex and the first instance (WebGPU's GPURenderPassEncoder.drawIndirect). The buffer
 // has BufferUsageIndirect and the offset is a multiple of 4. The first vertex and the first instance are 0 for a
-// shader that reads vertex_index or instance_index: the CPU cannot check them.
+// shader that reads vertex_index or instance_index: the CPU cannot check them. A device without
+// Features.IndirectDraw has no indirect draws: a debug build panics with GPUEncodingInvalid, and a release build
+// records nothing.
 //
 // Flutter: no counterpart
 func (p *RenderPass) DrawIndirect(b *Buffer, offset int) {
@@ -527,6 +564,10 @@ func (p *RenderPass) DrawIndexedIndirect(b *Buffer, offset int) {
 }
 
 func (p *RenderPass) indirect(call string, b *Buffer, offset, size int, indexed bool) {
+	if !p.d.feat.IndirectDraw {
+		misuse(false, call, "the device has indirect draws (Features.IndirectDraw)")
+		return
+	}
 	p.checkDraw(call, 0, 0, 0, 0, indexed)
 	misuse(b.sameDevice(p.d), call, "the buffer was made by this device")
 	b.usable(call)
@@ -651,12 +692,14 @@ func (p *ComputePass) reset() {
 }
 
 // BeginComputePass starts a compute pass (WebGPU's GPUCommandEncoder.beginComputePass). Compute passes need no
-// attachments. The timestamps, when given, need Features.TimestampQuery.
+// attachments. The timestamps, when given, need Features.TimestampQuery. A device without Features.Compute has none:
+// a debug build panics with GPUEncodingInvalid, and a release build runs nothing of the pass.
 //
 // Flutter: no counterpart
 func (e *CommandEncoder) BeginComputePass(desc ComputePassDesc) *ComputePass {
 	const call = "CommandEncoder.BeginComputePass"
 	e.open(call)
+	misuse(e.d.feat.Compute, call, "the device has compute (Features.Compute)")
 	e.pass = true
 	d, q := e.d, e.d.queue
 	var p *ComputePass
@@ -734,11 +777,15 @@ func (p *ComputePass) DispatchWorkgroups(x, y, z int) {
 
 // DispatchWorkgroupsIndirect runs the workgroups whose counts are in a buffer: three 32 bit unsigned integers at
 // offset (WebGPU's GPUComputePassEncoder.dispatchWorkgroupsIndirect). The buffer has BufferUsageIndirect and the offset
-// is a multiple of 4.
+// is a multiple of 4. It needs Features.IndirectDraw, as DrawIndirect does.
 //
 // Flutter: no counterpart
 func (p *ComputePass) DispatchWorkgroupsIndirect(b *Buffer, offset int) {
 	const call = "ComputePass.DispatchWorkgroupsIndirect"
+	if !p.d.feat.IndirectDraw {
+		misuse(false, call, "the device has indirect draws (Features.IndirectDraw)")
+		return
+	}
 	p.checkDispatch(call)
 	misuse(b.sameDevice(p.d), call, "the buffer was made by this device")
 	b.usable(call)
@@ -761,6 +808,10 @@ func (p *ComputePass) End() {
 
 // runOn runs the commands of the pass on the explicit encoder of a submission.
 func (p *ComputePass) runOn(r *replay) {
+	if !p.d.feat.Compute {
+		// A release build records the pass of a device without compute (BeginComputePass), and runs nothing.
+		return
+	}
 	pr := &p.run
 	pr.r, pr.p = r, r.enc.BeginComputePass(p.desc)
 	pr.reset()

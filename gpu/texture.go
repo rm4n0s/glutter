@@ -69,6 +69,9 @@ func (d *Device) validateTexture(desc TextureDesc, n explicit.TextureDesc) error
 	if desc.Usage == 0 || desc.Usage&^textureUsageKnown != 0 {
 		return errors.New(TagGPUInvalidDescriptor, "a texture has at least one use, and only the uses that TextureUsage has", "field", "Usage", "value", int(desc.Usage), "label", desc.Label)
 	}
+	if desc.Usage&TextureUsageStorageBinding != 0 && !d.feat.Compute {
+		return errors.New(TagGPUFeatureUnavailable, "the device has no storage textures (Features.Compute)", "feature", featureCompute, "label", desc.Label)
+	}
 	if allowed := desc.Format.allowedUsage(); desc.Usage&^allowed != 0 {
 		return errors.New(TagGPUInvalidDescriptor, "the format does not allow one of the uses", "field", "Usage", "value", int(desc.Usage), "allowed", int(allowed), "format", int(desc.Format), "label", desc.Label)
 	}
@@ -100,7 +103,7 @@ func (d *Device) validateTexture(desc TextureDesc, n explicit.TextureDesc) error
 
 // NewTexture makes a texture (WebGPU's GPUDevice.createTexture). It fails with GPUInvalidDescriptor and
 // GPULimitExceeded for a description that cannot be made (the metadata "field" and "value" say which part), with
-// GPUDeviceLost on a lost device, and with the error of the backend (GPUOutOfMemory) untouched.
+// GPUFeatureUnavailable for TextureUsageStorageBinding without Features.Compute, with GPUDeviceLost on a lost device, and with the error of the backend (GPUOutOfMemory) untouched.
 //
 // Flutter: no counterpart
 func (d *Device) NewTexture(desc TextureDesc) (*Texture, error) {

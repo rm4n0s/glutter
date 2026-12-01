@@ -3522,7 +3522,8 @@ func DeviceOf(bc widgets.BuildContext) (*Device, error)           // GPUUnavaila
 func DeviceOfBinding(b *widgets.WidgetsBinding) (*Device, error)
 
 func (d *Device) Limits() Limits
-func (d *Device) Features() Features
+func (d *Device) Features() Features    // Float32Filterable, TimestampQuery, TimestampPeriod; from 1.18 Compute, StorageBuffers,
+                                        // IndirectDraw, IndependentBlend and Compatibility (§27.13)
 func (d *Device) NewBuffer(desc BufferDesc) (*Buffer, error)
 func (d *Device) NewTexture(desc TextureDesc) (*Texture, error)
 func (d *Device) NewSampler(desc SamplerDesc) (*Sampler, error)
@@ -3853,7 +3854,7 @@ The target for 10,000 items of different meshes is not met and is not relaxed: i
 ### 27.11 Errors
 
 Tags (each with a route test, §14.4):
-- **GPU:** `GPUUnavailable`, `GPUDeviceNotReady`, `GPUDeviceLost`, `GPUInvalidDescriptor`, `GPULimitExceeded` (the explicit device's), `GPUShaderCompileFailed`, `GPUOutOfMemory`, `GPUReadFailed`.
+- **GPU:** `GPUUnavailable`, `GPUDeviceNotReady`, `GPUDeviceLost`, `GPUInvalidDescriptor`, `GPULimitExceeded` (the explicit device's), `GPUShaderCompileFailed`, `GPUOutOfMemory`, `GPUReadFailed`, and from 1.18 `GPUFeatureUnavailable` (a constructor that needs a feature the device lacks; the metadata `feature` is `compute`, `storage-buffers`, `indirect-draw`, `independent-blend` or `glsl`, with `label`, and `reason` for `glsl`; §27.13).
 - **Pointer lock:** `PointerLockUnavailable`, `PointerLockDenied`.
 - **The 3D view:** `MeshInvalid` (an error of `NewMesh` and `FeatureEdges`), `PickUnavailable` (a pick that cannot be made, §27.8), and the programmer errors `ItemInvalid`, `Viewport3DViewInvalid` and `SectionInvalid` (debug panics).
 - **Loaders:** `STLInvalid`, `OBJInvalid`, `ModelReadFailed` (an I/O error, wrapped where it first appears), and `ModelUploadFailed` (`viewport3d.Upload` in a done context).
@@ -3898,7 +3899,7 @@ The owner asked on 2026-12-01 for the 3D examples to run in a browser that has n
 
 The four explicit backends report `Compute`, `StorageBuffers`, `IndirectDraw` and `IndependentBlend` as true. A constructor that needs a missing feature (`NewComputePipeline`, a buffer with the storage or the indirect usage, a storage texture, a pipeline whose attachments differ in blend or mask) returns `GPUFeatureUnavailable` with the metadata `feature`. An encoding call that needs one (`DrawIndirect`, `BeginComputePass`) is a programmer error like the others of §27.2: a panic with `GPUEncodingInvalid` in debug builds. The limits of what is missing are 0 (`MaxStorageBuffersPerShaderStage`, `MaxStorageTexturesPerShaderStage` and the compute limits).
 
-**The rules of a compatibility device.** `Features.Compatibility` is true on the WebGL device and false elsewhere. It means that these rules hold too. Each is checked by the `Check…` functions of `explicit`, so `fakedevice` finds a break on any machine:
+**The rules of a compatibility device.** `Features.Compatibility` is true on the WebGL device and false elsewhere. It means that these rules hold too. Package `gpu` checks each, only when `Compatibility` is true, so a break is found on any machine with `fakedevice.NewCompatibility()` (`gluttertest.Opts.GPUCompatibility`):
 1. A texture view that a shader reads has all the array layers of its texture and its dimension: no 2D view of one layer of an array or of one face of a cube. A range of mip levels is fine. A render attachment is any one level and layer, as before.
 2. A texture is bound with one range of mip levels in a draw: the range is state of the GL texture, not of the view.
 3. A multisampled texture is rendered to and resolved, and never read by a shader (it is a renderbuffer).
@@ -3907,6 +3908,13 @@ The four explicit backends report `Compute`, `StorageBuffers`, `IndirectDraw` an
 6. A shader does not read `@builtin(sample_index)` or `@builtin(sample_mask)` and has no `@interpolate(..., sample)`: GLSL ES 3.00 has none of them.
 
 The limits are what the context reports, never above WebGPU's defaults. Some may be below them: WebGL 2 promises a uniform block of 16,384 bytes (WebGPU: 65,536), a texture of 2,048 texels and 256 array layers. `Limits()` says the truth, and the `Check…` functions use it.
+
+**Decided in step 67.2** (`gpu/limits.go`, `buffer.go`, `texture.go`, `pipeline.go`, `module.go`, `bindgroup.go`, `pass.go`, `encoder.go`; `explicit/device.go`; `fakedevice`; `gluttertest/gpu.go`). The five fields are in `explicit.Features` and `gpu.Features`; the four backends report them with `explicit.WithCoreFeatures`, and `fakedevice.New()` too. `fakedevice.NewCompatibility()` is the WebGL device's features and limits (uniform bindings of 16,384 bytes, textures of 2,048 texels and 256 layers, no storage or compute limits), and `gluttertest.Opts.GPUCompatibility` (with `GPU`) puts it behind the recording device, also after `Lose`. Where each check is:
+- `GPUFeatureUnavailable` comes from `NewComputePipeline` (no `Compute`), `validateBuffer` (storage without `StorageBuffers`, indirect without `IndirectDraw`), `validateTexture` (a storage texture without `Compute`) and `NewRenderPipeline` (targets that differ in blend or write mask without `IndependentBlend`, compared as they act: a blend that is off is one blend whatever its factors, and a write mask of 0 is the four channels; on a compatibility device an entry point without GLSL, with `reason` its `GLSLUnsupported`).
+- `NewShaderModule` does not count the resources of an entry point that the device cannot run (a compute entry point without `Compute`, one without GLSL on a compatibility device): its pipeline fails with `GPUFeatureUnavailable`, and a module such as `env`, whose render entries WebGL runs, is still made.
+- The encoding: `BeginComputePass` without `Compute`, `DrawIndirect`, `DrawIndexedIndirect` and `DispatchWorkgroupsIndirect` without `IndirectDraw` are `misuse` (a debug panic with `GPUEncodingInvalid`); a release build records nothing of the indirect call and runs nothing of the compute pass.
+- Rule 1: `NewBindGroup` refuses a `LayerView` for a sampled binding (`GPUInvalidDescriptor`, metadata `field` and `rule` 1). Rule 2: a draw whose groups sample one texture with two mip ranges (compared as ranges, so `View()` and `LevelView(0)` of a texture of one level are one range) is `misuse` with `rule` 2. Rule 3 holds on every device already: a multisampled texture is only a render attachment (`validateTexture`), so it cannot be bound. Rules 4 and 6 are the GLSL check. Rule 5: `CopyTextureToBuffer` into a buffer whose usage has more than `CopySrc|CopyDst` is `misuse` with `rule` 5.
+- `devicetest` has the scene "the features say what the device has", which every backend runs, and the scenes that need a feature skip without it (`Env.needs`).
 
 **The device** is `gles.GPUDevice`, an `explicit.Device` in package `gles` (GL calls stay in that package, §6.3 rule 4, and `syscall/js` in its WebGL files). It is used by `gpu` only: the 2D renderer on WebGL stays `gles.Renderer`, so `NewSwapchain` fails with `GLDeviceNoSwapchain` and nothing calls it.
 - **One context.** The device and the 2D renderer share the WebGL 2 context of the canvas. The 2D renderer caches the GL state it set (`gles.Device`), so a submission of the GPU device ends by unbinding what it bound (vertex array, framebuffers, buffer ranges, the sampler objects of every unit it used, the program) and by calling the 2D device's `ResetState`. The GPU device caches its own state inside a submission, because every GL call crosses from WebAssembly into JavaScript.

@@ -285,7 +285,7 @@ func features2Bool(f *physicalDeviceFeatures2, index int) bool {
 func setFeatures2Bool(f *physicalDeviceFeatures2, index int) { f.features[index*4] = 1 }
 
 // Features implements explicit.Device.
-func (d *Device) Features() explicit.Features { return d.features }
+func (d *Device) Features() explicit.Features { return explicit.WithCoreFeatures(d.features) }
 
 // physicalDevices lists the physical devices with what the choice needs to know.
 func (i *instance) physicalDevices(a *arena) ([]physicalDeviceH, []physicalInfo, error) {

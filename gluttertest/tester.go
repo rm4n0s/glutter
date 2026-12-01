@@ -106,6 +106,13 @@ type Opts struct {
 	//
 	// Flutter: no counterpart
 	GPU bool
+	// GPUCompatibility, with GPU, makes the recording device report the features, the limits and the rules of
+	// the WebGL 2 device (SPEC §27.13): no compute, no storage buffers, no indirect draws, no independent blend,
+	// Features.Compatibility. A test of an app covers its WebGL path with it, with no browser. Without GPU it does
+	// nothing.
+	//
+	// Flutter: no counterpart
+	GPUCompatibility bool
 }
 
 // spellCheckHost is the fake host with a spell checker.
@@ -205,12 +212,12 @@ func New(tb TB, opts ...Opts) *Tester {
 	}
 	switch {
 	case o.SpellChecker != nil && o.GPU:
-		t.gpu = newGPURecorder()
+		t.gpu = newGPURecorder(o.GPUCompatibility)
 		t.d = ui.NewPlatformDispatcher(&gpuSpellHost{&spellCheckHost{Host: t.host, check: o.SpellChecker}, t.gpu})
 	case o.SpellChecker != nil:
 		t.d = ui.NewPlatformDispatcher(&spellCheckHost{Host: t.host, check: o.SpellChecker})
 	case o.GPU:
-		t.gpu = newGPURecorder()
+		t.gpu = newGPURecorder(o.GPUCompatibility)
 		t.d = ui.NewPlatformDispatcher(&gpuHost{t.host, t.gpu})
 	default:
 		t.d = ui.NewPlatformDispatcher(t.host)

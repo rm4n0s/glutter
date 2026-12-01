@@ -54,6 +54,7 @@ func (e *Env) squareGroup(t T, p explicit.ComputePipeline, params, input, output
 
 // computeSquares squares a million numbers on the GPU and reads them back exactly.
 func computeSquares(t T, env *Env) {
+	env.needs(t, env.Dev.Features().Compute, "Compute")
 	const n = 1_000_000
 	in := make([]uint32, n)
 	for i := range in {
@@ -83,6 +84,7 @@ func computeSquares(t T, env *Env) {
 // storageTexture paints a storage texture with a compute shader and samples it in a render pass of the
 // same encoder, and reads it directly.
 func storageTexture(t T, env *Env) {
+	env.needs(t, env.Dev.Features().Compute, "Compute")
 	rgba := explicit.TextureFormatRGBA8Unorm
 	tex := env.texture(t, explicit.TextureDesc{Width: 4, Height: 4, Format: rgba,
 		Usage: explicit.TextureStorage | explicit.TextureSampled | explicit.TextureCopySource})
@@ -128,6 +130,8 @@ func storageTexture(t T, env *Env) {
 // indirectCalls draws and dispatches with arguments that a compute shader wrote, at an offset of the
 // buffer.
 func indirectCalls(t T, env *Env) {
+	env.needs(t, env.Dev.Features().IndirectDraw, "IndirectDraw")
+	env.needs(t, env.Dev.Features().Compute, "Compute")
 	rgba := explicit.TextureFormatRGBA8Unorm
 	const argsOffset = 256
 	args := env.buffer(t, explicit.BufferStorage|explicit.BufferIndirect, 512, make([]byte, 512))
@@ -380,6 +384,7 @@ func copies(t T, env *Env) {
 // twoEncoders submits two encoders of a frame without waiting between them; the GPU runs them in order.
 func twoEncoders(t T, env *Env) {
 	t.Run("compute, then a copy and a read", func(t T) {
+		env.needs(t, env.Dev.Features().Compute, "Compute")
 		const n = 256
 		in := make([]uint32, n)
 		for i := range in {
@@ -473,6 +478,7 @@ func instances(t T, env *Env) {
 // timestamps writes the timestamps of a compute pass and of a render pass, and resolves them.
 func timestamps(t T, env *Env) {
 	feat := env.Dev.Features()
+	env.needs(t, feat.Compute, "Compute")
 	set, err := env.Dev.NewQuerySet(4)
 	if err != nil {
 		if appErr, ok := errors.FromError(err); ok && appErr.Tag == explicit.TagGPUQueryUnsupported && !feat.TimestampQuery {
@@ -536,6 +542,7 @@ func timestamps(t T, env *Env) {
 // manyReads reads a buffer back in each of a thousand frames, and checks that the memory does not grow:
 // the staging buffers of the reads are released with their frames.
 func manyReads(t T, env *Env) {
+	env.needs(t, env.Dev.Features().Compute, "Compute")
 	const frames, n = 1000, 16
 	input := env.buffer(t, explicit.BufferStorage, n*4, make([]byte, n*4))
 	output := env.buffer(t, explicit.BufferStorage|explicit.BufferCopySource, n*4, make([]byte, n*4))

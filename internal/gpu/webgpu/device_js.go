@@ -72,7 +72,7 @@ func (d *Device) Description() string {
 func (d *Device) Limits() explicit.Limits { return d.limits }
 
 // Features implements explicit.Device: float32-filterable and timestamp-query when the adapter has them.
-func (d *Device) Features() explicit.Features { return d.features }
+func (d *Device) Features() explicit.Features { return explicit.WithCoreFeatures(d.features) }
 
 // noteValidation records an error of the browser and logs it.
 func (d *Device) noteValidation(message string) {

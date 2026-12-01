@@ -39,6 +39,40 @@ func TestGPUDeviceOnlyWithTheOption(t *testing.T) {
 	}
 }
 
+// TestGPUCompatibility: Opts.GPUCompatibility gives a recording device with the features of the WebGL 2 device, and
+// keeps it after a loss and with timestamps; without it the device has every feature.
+func TestGPUCompatibility(t *testing.T) {
+	tests := []struct {
+		name   string
+		opts   Opts
+		compat bool
+	}{
+		{"a full device", Opts{GPU: true}, false},
+		{"a compatibility device", Opts{GPU: true, GPUCompatibility: true}, true},
+		{"a compatibility device with a spell checker", Opts{GPU: true, GPUCompatibility: true, SpellChecker: func(string, string) []ui.SpellCheckSpan { return nil }}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := New(t, tt.opts)
+			r := ts.GPUDevice()
+			r.SupportTimestamps(1)
+			check := func(when string) {
+				f := r.Device().Features()
+				if f.Compatibility != tt.compat || f.Compute == tt.compat || f.StorageBuffers == tt.compat || f.IndirectDraw == tt.compat ||
+					f.IndependentBlend == tt.compat || !f.TimestampQuery {
+					t.Errorf("%s: features = %+v", when, f)
+				}
+				if l := r.Device().Limits(); tt.compat != (l.MaxTextureSize == 2048) {
+					t.Errorf("%s: MaxTextureSize = %d", when, l.MaxTextureSize)
+				}
+			}
+			check("at the start")
+			r.Lose()
+			check("after a loss")
+		})
+	}
+}
+
 func TestGPURecorderEvents(t *testing.T) {
 	ts := New(t, Opts{GPU: true})
 	rec := ts.GPUDevice()

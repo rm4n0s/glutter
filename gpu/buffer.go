@@ -36,12 +36,19 @@ func (d *Device) validateBuffer(desc BufferDesc) error {
 	if desc.Usage == 0 || desc.Usage&^bufferUsageKnown != 0 {
 		return errors.New(TagGPUInvalidDescriptor, "a buffer has at least one use, and only the uses that BufferUsage has", "field", "Usage", "value", int(desc.Usage), "label", desc.Label)
 	}
+	if desc.Usage&BufferUsageStorage != 0 && !d.feat.StorageBuffers {
+		return errors.New(TagGPUFeatureUnavailable, "the device has no storage buffers (Features.StorageBuffers)", "feature", featureStorageBuffers, "label", desc.Label)
+	}
+	if desc.Usage&BufferUsageIndirect != 0 && !d.feat.IndirectDraw {
+		return errors.New(TagGPUFeatureUnavailable, "the device has no indirect draws (Features.IndirectDraw)", "feature", featureIndirectDraw, "label", desc.Label)
+	}
 	return nil
 }
 
 // NewBuffer makes a buffer (WebGPU's GPUDevice.createBuffer). It fails with GPUInvalidDescriptor and
 // GPULimitExceeded for a description that cannot be made (the metadata "field" and "value" say which part), with
-// GPUDeviceLost on a lost device, and with the error of the backend (GPUOutOfMemory) untouched.
+// GPUFeatureUnavailable for BufferUsageStorage without Features.StorageBuffers and BufferUsageIndirect without
+// Features.IndirectDraw, with GPUDeviceLost on a lost device, and with the error of the backend (GPUOutOfMemory) untouched.
 //
 // Flutter: no counterpart
 func (d *Device) NewBuffer(desc BufferDesc) (*Buffer, error) {

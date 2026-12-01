@@ -29,12 +29,16 @@ type BindGroup struct {
 	entries []explicit.Binding
 	buffers []boundBuffer
 	uses    []user
+	// views are the views of the sampled texture bindings, for the rule of a compatibility device that a draw
+	// binds a texture with one range of mip levels.
+	views []*TextureView
 }
 
 // NewBindGroup makes a bind group for a layout (WebGPU's GPUDevice.createBindGroup). Every binding of the layout
 // has exactly one entry. It fails with GPUInvalidDescriptor for an entry that does not fit its binding (the wrong
 // resource, a buffer without the use, a range outside the buffer or smaller than what the shader reads, a texture
-// view of another dimension or sample type, a storage texture of another format, a resource of another device)
+// view of another dimension or sample type, a storage texture of another format, a resource of another device, and
+// on a compatibility device a LayerView that a shader samples, with the metadata "rule" 1 of SPEC §27.13)
 // and with GPULimitExceeded for a binding range over the limits or an offset that is not aligned.
 //
 // A uniform entry's Offset is a multiple of Limits.MinUniformBufferOffsetAlignment, a storage entry's of
@@ -113,6 +117,11 @@ func (d *Device) NewBindGroup(desc BindGroupDesc) (*BindGroup, error) {
 				if v.tex.desc.Usage&explicit.TextureSampled == 0 {
 					return nil, errors.New(TagGPUInvalidDescriptor, "a sampled texture has TextureUsageTextureBinding", "field", "Entries.TextureView", "binding", sb.Name, "label", desc.Label)
 				}
+				if d.feat.Compatibility && v.layer >= 0 {
+					return nil, errors.New(TagGPUInvalidDescriptor, "on a compatibility device a shader reads every layer of a texture: bind View or LevelView, not LayerView",
+						"field", "Entries.TextureView", "rule", 1, "binding", sb.Name, "label", desc.Label)
+				}
+				g.views = append(g.views, v)
 				if td.Kind.Dimension() != explicit.TextureDimension(sb.Dimension) {
 					return nil, errors.New(TagGPUInvalidDescriptor, "the view has the dimension that the shader declares", "field", "Entries.TextureView", "binding", sb.Name,
 						"kind", int(td.Kind), "dimension", int(sb.Dimension), "label", desc.Label)

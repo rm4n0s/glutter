@@ -5444,7 +5444,7 @@ WGSL shader ──> glutter-gen ──> SPIR-V, HLSL, MSL                   (exi
 6. The six rules of SPEC §27.13, checked only when `Compatibility` is true. Put each check where the same kind of check already is (a `Check…` function of `explicit`, or the validation of `gpu`), and return `GPUInvalidDescriptor` with the metadata `field` and `rule` (the rule's number):
    - rule 1: a bind group entry whose texture view is one layer of an array or one face of a cube;
    - rule 2: two views of one texture with different mip ranges in the bind groups of one draw (this one is found at the draw: `misuse`);
-   - rule 3: a bind group entry whose texture has more than one sample;
+   - rule 3: a bind group entry whose texture has more than one sample (done in step 67.2: already true on every device, because `validateTexture` lets a multisampled texture be only a render attachment, so it cannot be bound; the test checks the refusal);
    - rule 4 and rule 6 are already covered: such a shader has no GLSL (task 4, last line);
    - rule 5: `CopyTextureToBuffer` into a buffer whose usage has anything besides `CopySrc` and `CopyDst` (`misuse`).
 7. `fakedevice`: add `NewCompatibility() *Device`. It reports the five features as the WebGL device will (`Compute`, `StorageBuffers`, `IndirectDraw`, `IndependentBlend` false; `Compatibility` true), and these limits: `MaxUniformBindingSize` 16384, `MaxTextureSize` 2048, `MaxTextureArrayLayers` 256, the storage and compute limits 0, the rest as `explicit.DefaultLimits()`.

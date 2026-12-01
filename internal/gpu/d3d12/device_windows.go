@@ -584,7 +584,7 @@ func (d *Device) Limits() explicit.Limits { return d.limits }
 
 // Features implements explicit.Device: the 32 bit float formats are filtered when the adapter says
 // that it can sample them with a filter (SPEC §27.1).
-func (d *Device) Features() explicit.Features { return d.features }
+func (d *Device) Features() explicit.Features { return explicit.WithCoreFeatures(d.features) }
 
 // Stats counts what the device has made and not released.
 //

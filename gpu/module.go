@@ -56,7 +56,9 @@ func toExplicit(s *Shader) (exp *explicit.Shader, bad string) {
 // NewShaderModule makes a module from a shader that glutter-gen gpushaders made (WebGPU's
 // GPUDevice.createShaderModule). It fails with GPUInvalidDescriptor for a shader that is not whole (nil, no entry
 // point, an entry point twice, a binding of a kind or a storage format that does not exist, a binding twice in one
-// group) and with GPULimitExceeded for an entry point that has more resources than a stage may. The backend
+// group) and with GPULimitExceeded for an entry point that has more resources than a stage may (not for one that
+// the device cannot run: a compute entry point without Features.Compute, or one without GLSL on a compatibility
+// device, whose pipeline fails with GPUFeatureUnavailable). The backend
 // compiles the shader later, at the first pipeline: a failure there is GPUShaderCompileFailed.
 //
 // Flutter: no counterpart
@@ -104,6 +106,11 @@ func (d *Device) NewShaderModule(s *Shader) (*ShaderModule, error) {
 			case BindingStorageTexture:
 				storageTextures++
 			}
+		}
+		if (e.Stage == ShaderStageCompute && !d.feat.Compute) || (e.Stage != ShaderStageCompute && d.feat.Compatibility && e.GLSL == "") {
+			// The device cannot run the entry point: its pipeline fails with GPUFeatureUnavailable, which says why
+			// better than a limit, and the module stays usable for its other entry points (SPEC §27.13).
+			continue
 		}
 		l := d.limits
 		for _, c := range []struct {

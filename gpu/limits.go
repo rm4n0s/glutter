@@ -52,6 +52,27 @@ type Features struct {
 	TimestampQuery bool
 	// TimestampPeriod is the time of one tick of a timestamp, in nanoseconds; 0 when TimestampQuery is false.
 	TimestampPeriod float64
+	// Compute says that the device runs compute pipelines and has storage textures. When it is false
+	// (WebGL 2), NewComputePipeline and a texture with TextureUsageStorageBinding fail with
+	// GPUFeatureUnavailable, and BeginComputePass is a programmer error: an app makes what it would compute
+	// with render passes instead.
+	Compute bool
+	// StorageBuffers says that shaders can read storage buffers. When it is false, a buffer with
+	// BufferUsageStorage fails with GPUFeatureUnavailable: an app keeps such data in uniforms or textures.
+	StorageBuffers bool
+	// IndirectDraw says that draws and dispatches can take their counts from a buffer. When it is false, a
+	// buffer with BufferUsageIndirect fails with GPUFeatureUnavailable and the indirect draws are programmer
+	// errors.
+	IndirectDraw bool
+	// IndependentBlend says that each color target of a pipeline can have a blend and a write mask of its
+	// own. When it is false, a pipeline whose targets differ in them fails with GPUFeatureUnavailable.
+	IndependentBlend bool
+	// Compatibility says that the device keeps the rules of a compatibility device (WebGL 2; SPEC §27.13):
+	// a texture view that a shader reads has every layer of its texture, a texture is bound with one range of
+	// mip levels in a draw, a multisampled texture is never read by a shader, a texture is copied only into
+	// a read-back buffer (usage CopySrc|CopyDst), and a pipeline's entry points need GLSL
+	// (EntryPoint.GLSL). It is false on the other devices, which have none of these rules.
+	Compatibility bool
 }
 
 func limitsOf(l explicit.Limits) Limits {
@@ -72,5 +93,7 @@ func limitsOf(l explicit.Limits) Limits {
 }
 
 func featuresOf(f explicit.Features) Features {
-	return Features{Float32Filterable: f.Float32Filterable, TimestampQuery: f.TimestampQuery, TimestampPeriod: f.TimestampPeriod}
+	return Features{Float32Filterable: f.Float32Filterable, TimestampQuery: f.TimestampQuery, TimestampPeriod: f.TimestampPeriod,
+		Compute: f.Compute, StorageBuffers: f.StorageBuffers, IndirectDraw: f.IndirectDraw, IndependentBlend: f.IndependentBlend,
+		Compatibility: f.Compatibility}
 }

@@ -34,6 +34,16 @@ const (
 	//
 	// Flutter: no counterpart
 	TagGPUInvalidDescriptor = "GPUInvalidDescriptor"
+	// TagGPUFeatureUnavailable is the tag of the error of a constructor that needs a feature the device does not
+	// have (Features; SPEC §27.13): a compute pipeline or a storage texture without Compute, a storage buffer
+	// without StorageBuffers, an indirect buffer without IndirectDraw, a pipeline whose color targets differ in
+	// blend or write mask without IndependentBlend, and on a compatibility device a pipeline whose entry point has
+	// no GLSL. The metadata "feature" is "compute", "storage-buffers", "indirect-draw", "independent-blend" or
+	// "glsl", "label" is the label of the description, and for "glsl" "reason" says why the entry point has none
+	// (EntryPoint.GLSLUnsupported). The app reads Features first and takes another path.
+	//
+	// Flutter: no counterpart
+	TagGPUFeatureUnavailable = "GPUFeatureUnavailable"
 	// TagGPULimitExceeded is the tag of the error of a constructor whose description is larger than a limit
 	// (Device.Limits). The metadata "field", "value" and "max" say which.
 	//
@@ -87,3 +97,12 @@ func IsDeviceLost(err error) bool {
 	appErr, ok := errors.FromError(err)
 	return ok && (appErr.Tag == TagGPUDeviceLost || appErr.Tag == explicit.TagVulkanDeviceLost)
 }
+
+// The values of the metadata "feature" of GPUFeatureUnavailable.
+const (
+	featureCompute          = "compute"
+	featureStorageBuffers   = "storage-buffers"
+	featureIndirectDraw     = "indirect-draw"
+	featureIndependentBlend = "independent-blend"
+	featureGLSL             = "glsl"
+)

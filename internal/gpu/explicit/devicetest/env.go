@@ -258,6 +258,15 @@ func (e *Env) colorTarget(t T, w, h int, f explicit.TextureFormat) explicit.Text
 	return e.texture(t, explicit.TextureDesc{Width: w, Height: h, Format: f, Usage: explicit.TextureRenderTarget | explicit.TextureCopySource | explicit.TextureSampled})
 }
 
+// needs skips the scene or the part when the device lacks a feature (have is false): a WebGL 2 device has no
+// compute, no storage buffers, no indirect draws and may have no independent blend (SPEC §27.13).
+func (e *Env) needs(t T, have bool, feature string) {
+	t.Helper()
+	if !have {
+		t.Skipf("needs Features.%s", feature)
+	}
+}
+
 // computePipeline makes a compute pipeline of compute.wgsl that the scene destroys.
 func (e *Env) computePipeline(t T, entry string) explicit.ComputePipeline {
 	t.Helper()

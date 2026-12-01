@@ -163,7 +163,7 @@ func (d *Device) Stats() Stats { return d.stats }
 func (d *Device) Limits() explicit.Limits { return d.limits }
 
 // Features implements explicit.Device.
-func (d *Device) Features() explicit.Features { return d.feats }
+func (d *Device) Features() explicit.Features { return explicit.WithCoreFeatures(d.feats) }
 
 // Err returns the error that lost the device, nil while it works.
 //

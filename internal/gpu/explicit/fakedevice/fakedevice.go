@@ -99,10 +99,29 @@ type BufferWrite struct {
 
 var _ explicit.Device = (*Device)(nil)
 
-// New returns a device with the design limits.
+// New returns a device with the design limits and the features of a full device (Compute,
+// StorageBuffers, IndirectDraw and IndependentBlend; no Compatibility).
 //
 // Flutter: no counterpart
-func New() *Device { return &Device{limits: explicit.DefaultLimits()} }
+func New() *Device {
+	return &Device{limits: explicit.DefaultLimits(), Supported: explicit.WithCoreFeatures(explicit.Features{})}
+}
+
+// NewCompatibility returns a device with the features and the limits that the WebGL 2 device reports
+// (SPEC §27.13): no compute, no storage buffers, no indirect draws, no independent blend, the rules of a
+// compatibility device; uniform bindings of 16,384 bytes, textures of 2,048 texels and 256 layers, and no
+// storage or compute limits. The tests of an app cover the WebGL path with it, with no browser.
+//
+// Flutter: no counterpart
+func NewCompatibility() *Device {
+	l := explicit.DefaultLimits()
+	l.MaxUniformBindingSize = 16384
+	l.MaxTextureSize = 2048
+	l.MaxTextureArrayLayers = 256
+	l.MaxStorageBuffersPerStage, l.MaxStorageTexturesPerStage, l.MaxStorageBindingSize = 0, 0, 0
+	l.MaxComputeInvocationsPerWorkgroup, l.MaxComputeWorkgroupSize, l.MaxComputeWorkgroupsPerDimension = 0, [3]int{}, 0
+	return &Device{limits: l, Supported: explicit.Features{Compatibility: true}}
+}
 
 // Calls returns the calls made so far.
 //

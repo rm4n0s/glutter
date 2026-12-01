@@ -256,6 +256,22 @@ func (d *Device) validateVertex(buffers []VertexBufferLayout, vs EntryPoint) (fi
 	return "", "", 0, false
 }
 
+// blendOf returns the blend of a color target as it acts: a blend that is off is the same whatever its factors.
+func blendOf(t ColorTargetState) BlendState {
+	if !t.Blend.Enabled {
+		return BlendState{}
+	}
+	return t.Blend
+}
+
+// maskOf returns the write mask of a color target as it acts: ColorWriteMaskAll (0) is the four channels.
+func maskOf(t ColorTargetState) ColorWriteMask {
+	if t.WriteMask == ColorWriteMaskAll {
+		return ColorWriteMaskRed | ColorWriteMaskGreen | ColorWriteMaskBlue | ColorWriteMaskAlpha
+	}
+	return t.WriteMask
+}
+
 // validateTargets checks the color targets and the depth-stencil state.
 func (d *Device) validateTargets(desc RenderPipelineDesc) (field, reason string, value int, limit bool) {
 	targets := desc.Fragment.Targets
@@ -314,7 +330,10 @@ func (d *Device) validateTargets(desc RenderPipelineDesc) (field, reason string,
 // NewRenderPipeline makes a pipeline (WebGPU's GPUDevice.createRenderPipeline). It fails with GPUInvalidDescriptor
 // and GPULimitExceeded for a description that cannot be made (the metadata "field", "value" and the reason in the
 // message say which part: an entry point the shader lacks, a vertex input with no attribute or of another type, a
-// target that cannot be drawn into, a binding that the two functions declare differently), with GPUShaderCompileFailed
+// target that cannot be drawn into, a binding that the two functions declare differently), with GPUFeatureUnavailable
+// for color targets that differ in blend or write mask without Features.IndependentBlend and, on a compatibility
+// device, for an entry point that has no GLSL (the metadata "reason" is its EntryPoint.GLSLUnsupported), with
+// GPUShaderCompileFailed
 // when the backend cannot compile the shader (its error is the cause), with GPUDeviceLost on a lost device, and with
 // GPUOutOfMemory.
 //
@@ -344,6 +363,10 @@ func (d *Device) NewRenderPipeline(desc RenderPipelineDesc) (*RenderPipeline, er
 				return nil, errors.New(TagGPUInvalidDescriptor, "only a compute entry point writes storage", "field", "EntryPoint", "entry", e.Name, "binding", b.Name, "label", desc.Label)
 			}
 		}
+		if d.feat.Compatibility && e.GLSL == "" {
+			return nil, errors.New(TagGPUFeatureUnavailable, "the entry point has no GLSL, which a compatibility device needs (EntryPoint.GLSLUnsupported says why)",
+				"feature", featureGLSL, "entry", e.Name, "reason", e.GLSLUnsupported, "label", desc.Label)
+		}
 	}
 	if field, reason, value, limit := d.validateVertex(desc.Vertex.Buffers, vs); field != "" {
 		if limit {
@@ -356,6 +379,15 @@ func (d *Device) NewRenderPipeline(desc RenderPipelineDesc) (*RenderPipeline, er
 			return nil, errors.New(TagGPULimitExceeded, reason, "field", field, "value", value, "label", desc.Label)
 		}
 		return nil, errors.New(TagGPUInvalidDescriptor, reason, "field", field, "value", value, "label", desc.Label)
+	}
+	if !d.feat.IndependentBlend {
+		first := desc.Fragment.Targets[0]
+		for _, t := range desc.Fragment.Targets[1:] {
+			if blendOf(t) != blendOf(first) || maskOf(t) != maskOf(first) {
+				return nil, errors.New(TagGPUFeatureUnavailable, "the color targets differ in blend or in write mask, and the device has one for all (Features.IndependentBlend)",
+					"feature", featureIndependentBlend, "label", desc.Label)
+			}
+		}
 	}
 	groups, conflict := mergeBindings(vs, fs)
 	if conflict != nil {
@@ -459,14 +491,17 @@ func (p *ComputePipeline) WorkgroupSize() [3]int { return p.entry.WorkgroupSize 
 
 // NewComputePipeline makes a compute pipeline (WebGPU's GPUDevice.createComputePipeline). It fails with
 // GPUInvalidDescriptor for an entry point the shader lacks or that is not a compute function, and with
-// GPULimitExceeded for a @workgroup_size or a count of resources over the limits; the other failures are those of
-// NewRenderPipeline.
+// GPULimitExceeded for a @workgroup_size or a count of resources over the limits, and with GPUFeatureUnavailable on a
+// device without Features.Compute; the other failures are those of NewRenderPipeline.
 //
 // Flutter: no counterpart
 func (d *Device) NewComputePipeline(desc ComputePipelineDesc) (*ComputePipeline, error) {
 	d.assertThread("NewComputePipeline")
 	if d.lostErr != nil {
 		return nil, d.lostErr
+	}
+	if !d.feat.Compute {
+		return nil, errors.New(TagGPUFeatureUnavailable, "the device has no compute pipelines (Features.Compute)", "feature", featureCompute, "label", desc.Label)
 	}
 	m := desc.Module
 	if m == nil || m.d != d {

@@ -156,6 +156,30 @@ type Features struct {
 	// TimestampPeriod is the time of one tick of a timestamp, in nanoseconds; 1 on WebGPU, whose
 	// timestamps are nanoseconds. It is 0 when TimestampQuery is false.
 	TimestampPeriod float64
+	// Compute says that the device has compute pipelines and storage textures; false on WebGL 2 (SPEC
+	// §27.13).
+	Compute bool
+	// StorageBuffers says that shaders can read storage buffers; false on WebGL 2.
+	StorageBuffers bool
+	// IndirectDraw says that draws and dispatches can take their counts from a buffer; false on WebGL 2.
+	IndirectDraw bool
+	// IndependentBlend says that each color target can have a blend and a write mask of its own; false on
+	// WebGL 2 without OES_draw_buffers_indexed.
+	IndependentBlend bool
+	// Compatibility says that the rules of a compatibility device hold (SPEC §27.13: whole views, one mip
+	// range of a texture in a draw, no multisampled texture read by a shader, a texture copied only into a
+	// read-back buffer, GLSL for every entry point of a pipeline). The Check… functions check them only when
+	// it is true.
+	Compatibility bool
+}
+
+// WithCoreFeatures returns f with Compute, StorageBuffers, IndirectDraw and IndependentBlend set: the
+// features that every explicit backend but WebGL 2 has.
+//
+// Flutter: no counterpart
+func WithCoreFeatures(f Features) Features {
+	f.Compute, f.StorageBuffers, f.IndirectDraw, f.IndependentBlend = true, true, true, true
+	return f
 }
 
 // SampleType is how a shader reads the texels of a texture (WebGPU's GPUTextureSampleType).
