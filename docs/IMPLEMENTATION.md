@@ -5279,8 +5279,9 @@ WGSL shader ──> glutter-gen ──> SPIR-V, HLSL, MSL                   (exi
 | 67.7 | `viewport3d`: the CAD paths on WebGL | `cad` |
 | 67.8 | `viewport3d`: the environment without compute | |
 | 67.9 | `viewport3d`: skins and morph targets without storage buffers | `game3d` |
-| 67.10 | Speed, memory, documents | |
-| 67.11 | Release 1.18 | |
+| 67.10 | `auto` does not keep a software WebGPU adapter (the slow CAD example in Chrome) | |
+| 67.11 | Speed, memory, documents | |
+| 67.12 | Release 1.18 | |
 
 ### Words used in these steps
 
@@ -5946,7 +5947,74 @@ WGSL shader ──> glutter-gen ──> SPIR-V, HLSL, MSL                   (exi
 
 ---
 
-### 67.10 Speed, memory and the documents
+### 67.10 `auto` does not keep a software WebGPU adapter
+
+**Goal:** when the browser's WebGPU adapter draws on the CPU, `auto` goes on to WebGL 2 instead of keeping it. WebGPU asked for by name still uses it, with a warning in the log.
+
+**Why:** the owner's report of 2026-12-01: "I enabled the webgpu on chrome and run CAD example and it was really slow". It was looked into the same day, on the Linux machine, with Chromium 158:
+- Chrome on Linux has WebGPU off. With only its switch on (`chrome://flags/#enable-unsafe-webgpu`, the flag `--enable-unsafe-webgpu`) the adapter it gives is **SwiftShader, a software adapter**: `vendor "google"`, `architecture "swiftshader"`, `info.isFallbackAdapter true`. The GPU's adapter needs Vulkan turned on too (`chrome://flags/#enable-vulkan`, or `--enable-features=Vulkan --use-angle=vulkan`).
+- Measured with `glutter-web perf` in headless Chromium (1536×864 at a ratio of 1.25):
+
+  | | WebGPU on the AMD GPU | WebGPU on SwiftShader |
+  |---|---|---|
+  | `examples/cad`, idle | 3% CPU | **930% CPU** |
+  | `examples/gpu-triangle` | 120 frames a second | **2 frames in 6 seconds**, 1,238% CPU |
+
+- Glutter keeps that adapter for two reasons. (1) `auto` has no rule against a software WebGPU adapter, unlike Linux, where Vulkan refuses a CPU device and `gles` refuses a software rasterizer (SPEC §9.6). (2) The page asks `adapter.isFallbackAdapter`, which Chromium removed: the flag is now `adapter.info.isFallbackAdapter`. So the engine does not even notice, and its log line "the WebGPU adapter is a fallback adapter (software)" is never written.
+
+This step comes after 67.9 so that the page that `auto` falls back to (WebGL 2) shows the 3D examples.
+
+**What exists now**
+- `internal/gpu/webgpu/script_js.go`: the script that awaits `requestAdapter()` and `requestDevice()`. Its last line returns `fallback: !!adapter.isFallbackAdapter`.
+- `internal/gpu/webgpu/provider_js.go`: reads `fallback` into the provider (`fallback bool`). `device_js.go`: logs it at Info and goes on.
+- `internal/gpu/webgpu`: `Acquire(ctx, Options)` fails with `WebGPUUnavailable`, `WebGPUDeviceFailed` or `ShaderModuleInvalid`.
+- `internal/engine/backends_js.go`: `connectDisplay` calls `webgpu.Acquire` when the renderer is `auto` or `webgpu`. When it fails, it keeps the error in `cfg.webgpuOpen`; the WebGPU renderer then returns that error from its first frame, and the chooser of `auto` goes on to `webgl`. **This is the path to reuse**: a software adapter under `auto` becomes one more reason why WebGPU's first frame fails.
+- `internal/webtest/browser.go`: the flags of the test Chromium, and `GLUTTER_WEBTEST_FLAGS` (`ExtraFlagsEnv`) for more. `--use-webgpu-adapter=swiftshader` makes Chromium give the software adapter while everything else stays on the GPU.
+- `internal/gpu/webgpu/gpuwebtest` has the modes `choose` and `switch`, and the tests `TestBrowserRendererChoice` and `TestBrowserLastResortSwitchesToWebGL` (`internal/gpu/webgpu/browser_test.go`): the models for the test of this step.
+
+**Read:** SPEC §9.5 (startup, the browser flags), §9.6 (`auto` on the web, and "Decided in step 32.3": the same rule on Linux), §17 (a fixed issue is tested on every platform), §23.3. Code: the files above.
+
+**Port from:** none.
+
+**Tasks**
+
+1. **Read the flag where the browser has it.** In `script_js.go`: `fallback: !!((adapter.info && adapter.info.isFallbackAdapter) || adapter.isFallbackAdapter)`. Keep the old property for browsers that still have it.
+2. **Also know a software adapter by its name**, for a browser that sets neither property: the adapter's description (already built in the script from `vendor`, `architecture`, `device`, `description`) contains, in lower case, `swiftshader`, `llvmpipe`, `lavapipe` or `softpipe`. Put the test in a plain Go function `softwareAdapter(description string, fallback bool) bool` in a file with no build tag, so it is unit tested on any machine. Look at how `internal/gpu/gles` decides `SoftwareRenderer` (`software.go`) and use the same list of names if it has one.
+3. **`webgpu.Options` gets `AllowSoftware bool`.** When it is false and the adapter is software, `Acquire` destroys the device and fails with a new error, `WebGPUSoftwareAdapter` (`webgpu.TagSoftwareAdapter`, exported with a doc comment; metadata `adapter`). The error is made in `Acquire` itself (or in the function of it that reads the script's answer), not in a helper.
+4. **The engine** (`connectDisplay`): `AllowSoftware` is true only when WebGPU was asked for by name (`want == "webgpu"`), false for `auto`. Nothing else changes: the failed `Acquire` already sends `auto` on to `webgl`.
+5. **Logs.**
+   - Under `auto`: one Info line, where the chooser logs why a candidate failed: the adapter's name, and that the page goes on to WebGL 2.
+   - By name: one **Warn** line, replacing today's Info line in `device_js.go`: "the WebGPU adapter draws on the CPU (software): expect it to be slow", with the adapter.
+6. **`webgpuLastResort`** (`internal/engine/webgpu_renderer.go`) is about errors **after** a first frame. Do not add the new tag there: the failure happens before the first frame, where `auto` already moves on. Check it with the test of task 8.
+7. **The reproduction** (the owner's rule of 2026-11-15; SPEC §17). The issue exists only where there is a WebGPU adapter: the web. Linux, Windows, Android, macOS and iOS are left out, and the step's entry in `docs/IMPLEMENTED.md` says why (on Linux the same case is already refused: `vulkan` with `Options.AllowCPU`, step 32.3). Add `internal/issues/softwareadapter.go` (`software-adapter`) in the shape of the other files of that package: the report is the renderer that the page ended with, the adapter's description, whether it was software, and whether WebGPU was asked for by name; `Problems` wants: under `auto`, a software adapter never ends with the renderer `webgpu`. One pattern selects it: `-run AutoDoesNotKeepASoftwareWebGPUAdapter`.
+8. **Browser test** `TestBrowserAutoDoesNotKeepASoftwareWebGPUAdapter` in `internal/gpu/webgpu/browser_test.go`, Chromium only (Firefox has no WebGPU; say so in a comment). It runs the page app's mode `issue` (see how `TestBrowserDrawsAFrameThatFillsTheAtlas` runs an issue) three times:
+   - with `GLUTTER_WEBTEST_FLAGS=--use-webgpu-adapter=swiftshader` and `auto`: the page ends with `webgl`, and the log has the Info line;
+   - with the same flag and `?GLUTTER_RENDERER=webgpu`: the page ends with `webgpu`, and the log has the Warn line;
+   - without the flag and `auto`: the page ends with `webgpu` (the GPU's adapter), as before.
+
+   Set the environment variable for the test's own browser only (`t.Setenv`).
+9. **Documents:** SPEC §9.6 (the bullet "`auto` on the web" and a "Decided in step 67.10" paragraph with the measurements above), §9.5 (the fallback flag), §17 (the issue and its runner); `README.md` (the web section: how to turn on WebGPU with the GPU in Chrome on Linux, both switches); `docs/GUIDE.md` (the web's renderers).
+
+**Pitfalls**
+- `Acquire` is the one place where the UI goroutine waits for promises (SPEC §23.3). Do not add a second wait.
+- The canvas: a canvas keeps the first kind of context it was asked for. The failure must come **before** the WebGPU renderer configures the canvas, which is the case when `Acquire` fails. If you find the canvas already configured, the chooser's "new canvas before each try" handles it; do not write your own.
+- Do not reject WebGL 2 for being software here. On the web a software WebGL is still chosen on purpose (`webContextAttributes` in `internal/gpu/gles/webgl.go` says why).
+
+**Tests**
+- `softwareAdapter`: a table (the four names in any case, a GPU's name, the flag alone, an empty description).
+- The route test of `WebGPUSoftwareAdapter`.
+- `engine`: `AllowSoftware` for `auto`, `webgpu`, `webgl`, and an empty renderer (a table).
+- `issues`: the report's problems, its lines read back, a line that does not read (route), as the other issues have.
+
+**Browser tests:** task 8. Also run `TestBrowserRendererChoice` and `TestBrowserLastResortSwitchesToWebGL`: they must pass unchanged.
+
+**Proof:** none.
+
+**Manual checks** (`docs/MANUAL-CHECKS.md`, a section 67.10): on the owner's machine, in Chrome with only "Unsafe WebGPU" switched on, `examples/cad` runs smoothly (on WebGL 2), and the page's console says why WebGPU was not used; with Vulkan switched on too, the console names the AMD adapter.
+
+---
+
+### 67.11 Speed, memory and the documents
 
 **Goal:** the targets of SPEC §27.13 are measured, and met or reported to the owner. The documents say that 3D runs on WebGL 2 and what is missing there.
 
@@ -5967,7 +6035,7 @@ WGSL shader ──> glutter-gen ──> SPIR-V, HLSL, MSL                   (exi
 4. **Documents:**
    - `docs/GUIDE.md`: in the sections on `gpu`, `gpu.View`, shaders and `viewport3d`: what a compatibility device is; how to read `Features`; the six rules; how to write a shader that works on both (no storage, one sampler per texture); how to test both with `gluttertest.Opts.GPUCompatibility`. Fix the sentences that say WebGL shows the fallback.
    - `README.md`: the paragraph on the web's renderers and the browsers tried.
-   - `docs/MANUAL-CHECKS.md`: a section 67.10 with the three examples in Firefox and Safari on real machines and in a phone's browser without WebGPU.
+   - `docs/MANUAL-CHECKS.md`: a section 67.11 with the three examples in Firefox and Safari on real machines and in a phone's browser without WebGPU.
    - CLAUDE.md: the lines of "Layout" for `gpu/` and `viewport3d/` (WebGL 2, the two paths).
 
 **Tests:** the benchmarks and the soak. **Proof:** none.
@@ -5976,14 +6044,14 @@ WGSL shader ──> glutter-gen ──> SPIR-V, HLSL, MSL                   (exi
 
 ---
 
-### 67.11 Release 1.18
+### 67.12 Release 1.18
 
-**Goal:** 1.18 is released with steps 67.1 to 67.10.
+**Goal:** 1.18 is released with steps 67.1 to 67.11.
 
 **Tasks**
 1. SPEC: the version paragraph of §1 gets a 1.18 sentence; the "Scope of 1.18" paragraph says "built" instead of "planned on 2026-12-01, not built yet"; §27.13's first paragraph no longer says that nothing of it exists.
 2. `README.md`: "What is new in 1.18".
 3. Run the standard checks of rule 8, `apicheck` and `uintptrcheck`, and the suites of every environment: display (Wayland and X11), browser, emulator, and Wine with the `d3d12` suite alone. A failure is fixed, or reported with its cause if it is the machine's.
-4. Merge, tag `step-67.11` and `v1.18.0`, and publish: `git push --follow-tags origin main`. Check with `git ls-remote --tags origin`.
+4. Merge, tag `step-67.12` and `v1.18.0`, and publish: `git push --follow-tags origin main`. Check with `git ls-remote --tags origin`.
 
 **Tests:** none of its own. **Proof:** none. **Manual checks:** none.
