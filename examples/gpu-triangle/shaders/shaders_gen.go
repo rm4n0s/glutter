@@ -242,18 +242,116 @@ fragment fs_mainOutput fs_main(
 }
 `,
 	Entries: []gpu.EntryPoint{
-		{Name: "vs_main", Stage: gpu.ShaderStageVertex,
+		{Name: "vs_main", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Scene {
+    mat4x4 mvp;
+    mat4x4 model;
+    vec4 light;
+    vec4 eye;
+    vec4 color;
+};
+struct VertexIn {
+    vec3 position;
+    vec3 normal;
+};
+struct VertexOut {
+    vec4 clip;
+    vec3 world;
+    vec3 normal;
+    vec3 tint;
+};
+layout(std140) uniform Scene_block_0Vertex { Scene _group_0_binding_0_vs; };
+
+layout(location = 0) in vec3 _p2vs_location0;
+layout(location = 1) in vec3 _p2vs_location1;
+smooth out vec3 _vs2fs_location0;
+smooth out vec3 _vs2fs_location1;
+smooth out vec3 _vs2fs_location2;
+
+void main() {
+    VertexIn v = VertexIn(_p2vs_location0, _p2vs_location1);
+    VertexOut out_ = VertexOut(vec4(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
+    mat4x4 _e5 = _group_0_binding_0_vs.mvp;
+    out_.clip = (_e5 * vec4(v.position, 1.0));
+    mat4x4 _e13 = _group_0_binding_0_vs.model;
+    out_.world = (_e13 * vec4(v.position, 1.0)).xyz;
+    mat4x4 _e22 = _group_0_binding_0_vs.model;
+    out_.normal = (_e22 * vec4(v.normal, 0.0)).xyz;
+    out_.tint = abs(v.normal);
+    VertexOut _e31 = out_;
+    gl_Position = _e31.clip;
+    _vs2fs_location0 = _e31.world;
+    _vs2fs_location1 = _e31.normal;
+    _vs2fs_location2 = _e31.tint;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`,
 			Inputs: []gpu.VertexInput{
 				{Name: "position", Location: 0, Type: gpu.ShaderTypeFloat32x3},
 				{Name: "normal", Location: 1, Type: gpu.ShaderTypeFloat32x3},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "scene", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 176, Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "scene", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 176, GLName: "Scene_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 			},
 		},
-		{Name: "fs_main", Stage: gpu.ShaderStageFragment,
+		{Name: "fs_main", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Scene {
+    mat4x4 mvp;
+    mat4x4 model;
+    vec4 light;
+    vec4 eye;
+    vec4 color;
+};
+struct VertexOut {
+    vec4 clip;
+    vec3 world;
+    vec3 normal;
+    vec3 tint;
+};
+layout(std140) uniform Scene_block_0Fragment { Scene _group_0_binding_0_fs; };
+
+smooth in vec3 _vs2fs_location0;
+smooth in vec3 _vs2fs_location1;
+smooth in vec3 _vs2fs_location2;
+layout(location = 0) out vec4 _fs2p_location0;
+
+vec3 to_srgb(vec3 c) {
+    vec3 low = (c * 12.92);
+    vec3 high = ((1.055 * pow(c, vec3(0.41666666))) - vec3(0.055));
+    return mix(high, low, lessThanEqual(c, vec3(0.0031308)));
+}
+
+void main() {
+    VertexOut f = VertexOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2);
+    vec3 n = normalize(f.normal);
+    vec4 _e5 = _group_0_binding_0_fs.light;
+    vec3 l = normalize(_e5.xyz);
+    vec4 _e10 = _group_0_binding_0_fs.eye;
+    vec3 v = normalize((_e10.xyz - f.world));
+    vec3 h = normalize((l + v));
+    float lit = max(dot(n, l), 0.0);
+    float specular = (pow(max(dot(n, h), 0.0), 64.0) * step(0.0001, lit));
+    vec4 _e30 = _group_0_binding_0_fs.color;
+    vec3 base = mix(_e30.xyz, f.tint, 0.5);
+    vec3 rgb = ((base * (0.1 + (0.9 * lit))) + vec3((0.5 * specular)));
+    vec3 _e44 = to_srgb(rgb);
+    _fs2p_location0 = vec4(_e44, 1.0);
+    return;
+}
+
+`,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "scene", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 176, Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "scene", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 176, GLName: "Scene_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 			},
 		},
 	},

@@ -398,10 +398,79 @@ fragment fs_fourOutput fs_four(
 }
 `,
 	Entries: []explicit.EntryPoint{
-		{Name: "vs_full", Stage: explicit.ShaderStageVertex, ReadsVertexIndex: true, Bindings: []explicit.ShaderBinding{}},
-		{Name: "fs_float", Stage: explicit.ShaderStageFragment, Bindings: []explicit.ShaderBinding{}},
-		{Name: "fs_uint", Stage: explicit.ShaderStageFragment, Bindings: []explicit.ShaderBinding{}},
-		{Name: "fs_four", Stage: explicit.ShaderStageFragment, Bindings: []explicit.ShaderBinding{}},
+		{Name: "vs_full", Stage: explicit.ShaderStageVertex, ReadsVertexIndex: true, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+
+void main() {
+    uint i = uint(gl_VertexID);
+    vec2 p[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    vec2 _e13 = p[i];
+    gl_Position = vec4(_e13, 0.0, 1.0);
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{}},
+		{Name: "fs_float", Stage: explicit.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    _fs2p_location0 = vec4(0.25, 0.5, 0.75, 1.0);
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{}},
+		{Name: "fs_uint", Stage: explicit.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+layout(location = 0) out uvec4 _fs2p_location0;
+
+void main() {
+    _fs2p_location0 = uvec4(7u, 9u, 11u, 13u);
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{}},
+		{Name: "fs_four", Stage: explicit.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Targets {
+    vec4 a;
+    vec4 b;
+    uvec4 c;
+    vec4 d;
+};
+layout(location = 0) out vec4 _fs2p_location0;
+layout(location = 1) out vec4 _fs2p_location1;
+layout(location = 2) out uvec4 _fs2p_location2;
+layout(location = 3) out vec4 _fs2p_location3;
+
+void main() {
+    Targets out_ = Targets(vec4(0.0), vec4(0.0), uvec4(0u), vec4(0.0));
+    out_.a = vec4(1.0, 0.0, 0.0, 0.5);
+    out_.b = vec4(1.0, 0.0, 0.0, 0.5);
+    out_.c = uvec4(42u, 0u, 0u, 0u);
+    out_.d = vec4(0.5, 1.5, 2.5, 3.5);
+    Targets _e25 = out_;
+    _fs2p_location0 = _e25.a;
+    _fs2p_location1 = _e25.b;
+    _fs2p_location2 = _e25.c;
+    _fs2p_location3 = _e25.d;
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{}},
 	},
 }
 
@@ -529,8 +598,55 @@ fragment fs_instanceOutput fs_instance(
 }
 `,
 	Entries: []explicit.EntryPoint{
-		{Name: "vs_instance", Stage: explicit.ShaderStageVertex, ReadsInstanceIndex: true, ReadsVertexIndex: true, Bindings: []explicit.ShaderBinding{}},
-		{Name: "fs_instance", Stage: explicit.ShaderStageFragment, Bindings: []explicit.ShaderBinding{}},
+		{Name: "vs_instance", Stage: explicit.ShaderStageVertex, ReadsInstanceIndex: true, ReadsVertexIndex: true, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+uniform uint naga_vs_first_instance;
+
+struct VertexOut {
+    vec4 pos;
+    vec4 color;
+};
+smooth out vec4 _vs2fs_location0;
+
+void main() {
+    uint v = uint(gl_VertexID);
+    uint i = (uint(gl_InstanceID) + naga_vs_first_instance);
+    vec2 corner[4] = vec2[4](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0), vec2(1.0, 1.0));
+    VertexOut out_ = VertexOut(vec4(0.0), vec4(0.0));
+    float _e20 = corner[v].x;
+    float _e27 = corner[v].y;
+    out_.pos = vec4(((-1.0 + _e20) + float(i)), (-1.0 + (2.0 * _e27)), 0.0, 1.0);
+    out_.color = ((i == 0u) ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0));
+    VertexOut _e49 = out_;
+    gl_Position = _e49.pos;
+    _vs2fs_location0 = _e49.color;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{}},
+		{Name: "fs_instance", Stage: explicit.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct VertexOut {
+    vec4 pos;
+    vec4 color;
+};
+smooth in vec4 _vs2fs_location0;
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    VertexOut in_ = VertexOut(gl_FragCoord, _vs2fs_location0);
+    _fs2p_location0 = in_.color;
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{}},
 	},
 }
 
@@ -855,27 +971,177 @@ fragment fs_floatOutput fs_float(
 }
 `,
 	Entries: []explicit.EntryPoint{
-		{Name: "vs_uv", Stage: explicit.ShaderStageVertex, ReadsVertexIndex: true, Bindings: []explicit.ShaderBinding{}},
-		{Name: "fs_cube", Stage: explicit.ShaderStageFragment, Bindings: []explicit.ShaderBinding{
-			{Name: "params", Group: 0, Binding: 0, Kind: explicit.BindingUniformBuffer, Register: explicit.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
-			{Name: "cubeTex", Group: 1, Binding: 0, Kind: explicit.BindingSampledTexture, Dimension: explicit.TextureDimCube, Register: explicit.ShaderRegister{Class: "t", Space: 1, Index: 0}, MetalIndex: 0},
+		{Name: "vs_uv", Stage: explicit.ShaderStageVertex, ReadsVertexIndex: true, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct VertexOut {
+    vec4 pos;
+    vec2 uv;
+};
+smooth out vec2 _vs2fs_location0;
+
+void main() {
+    uint i = uint(gl_VertexID);
+    vec2 p[3] = vec2[3](vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
+    VertexOut out_ = VertexOut(vec4(0.0), vec2(0.0));
+    vec2 _e15 = p[i];
+    out_.pos = vec4(_e15, 0.0, 1.0);
+    float _e22 = p[i].x;
+    float _e29 = p[i].y;
+    out_.uv = vec2(((_e22 + 1.0) * 0.5), ((1.0 - _e29) * 0.5));
+    VertexOut _e35 = out_;
+    gl_Position = _e35.pos;
+    _vs2fs_location0 = _e35.uv;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{}},
+		{Name: "fs_cube", Stage: explicit.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Params {
+    vec4 v;
+};
+struct VertexOut {
+    vec4 pos;
+    vec2 uv;
+};
+layout(std140) uniform Params_block_0Fragment { Params _group_0_binding_0_fs; };
+
+uniform highp samplerCube _group_1_binding_0_fs;
+
+smooth in vec2 _vs2fs_location0;
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    VertexOut in_ = VertexOut(gl_FragCoord, _vs2fs_location0);
+    vec4 _e5 = _group_0_binding_0_fs.v;
+    vec4 _e7 = texture(_group_1_binding_0_fs, vec3(_e5.xyz));
+    _fs2p_location0 = _e7;
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{
+			{Name: "params", Group: 0, Binding: 0, Kind: explicit.BindingUniformBuffer, GLName: "Params_block_0Fragment", Register: explicit.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+			{Name: "cubeTex", Group: 1, Binding: 0, Kind: explicit.BindingSampledTexture, Dimension: explicit.TextureDimCube, GLName: "_group_1_binding_0_fs", GLSampler: &explicit.BindingRef{Group: 1, Binding: 3}, Register: explicit.ShaderRegister{Class: "t", Space: 1, Index: 0}, MetalIndex: 0},
 			{Name: "smp", Group: 1, Binding: 3, Kind: explicit.BindingSampler, Register: explicit.ShaderRegister{Class: "s", Space: 1, Index: 3}, MetalIndex: 0},
 		}},
-		{Name: "fs_array", Stage: explicit.ShaderStageFragment, Bindings: []explicit.ShaderBinding{
-			{Name: "params", Group: 0, Binding: 0, Kind: explicit.BindingUniformBuffer, Register: explicit.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
-			{Name: "arrayTex", Group: 1, Binding: 1, Kind: explicit.BindingSampledTexture, Dimension: explicit.TextureDim2DArray, Register: explicit.ShaderRegister{Class: "t", Space: 1, Index: 1}, MetalIndex: 1},
+		{Name: "fs_array", Stage: explicit.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Params {
+    vec4 v;
+};
+struct VertexOut {
+    vec4 pos;
+    vec2 uv;
+};
+layout(std140) uniform Params_block_0Fragment { Params _group_0_binding_0_fs; };
+
+uniform highp sampler2DArray _group_1_binding_1_fs;
+
+smooth in vec2 _vs2fs_location0;
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    VertexOut in_ = VertexOut(gl_FragCoord, _vs2fs_location0);
+    float _e7 = _group_0_binding_0_fs.v.z;
+    vec4 _e9 = texture(_group_1_binding_1_fs, vec3(in_.uv, int(_e7)));
+    _fs2p_location0 = _e9;
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{
+			{Name: "params", Group: 0, Binding: 0, Kind: explicit.BindingUniformBuffer, GLName: "Params_block_0Fragment", Register: explicit.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+			{Name: "arrayTex", Group: 1, Binding: 1, Kind: explicit.BindingSampledTexture, Dimension: explicit.TextureDim2DArray, GLName: "_group_1_binding_1_fs", GLSampler: &explicit.BindingRef{Group: 1, Binding: 3}, Register: explicit.ShaderRegister{Class: "t", Space: 1, Index: 1}, MetalIndex: 1},
 			{Name: "smp", Group: 1, Binding: 3, Kind: explicit.BindingSampler, Register: explicit.ShaderRegister{Class: "s", Space: 1, Index: 3}, MetalIndex: 0},
 		}},
-		{Name: "fs_volume", Stage: explicit.ShaderStageFragment, Bindings: []explicit.ShaderBinding{
-			{Name: "params", Group: 0, Binding: 0, Kind: explicit.BindingUniformBuffer, Register: explicit.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
-			{Name: "volumeTex", Group: 1, Binding: 2, Kind: explicit.BindingSampledTexture, Dimension: explicit.TextureDim3D, Register: explicit.ShaderRegister{Class: "t", Space: 1, Index: 2}, MetalIndex: 2},
+		{Name: "fs_volume", Stage: explicit.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Params {
+    vec4 v;
+};
+struct VertexOut {
+    vec4 pos;
+    vec2 uv;
+};
+layout(std140) uniform Params_block_0Fragment { Params _group_0_binding_0_fs; };
+
+uniform highp sampler3D _group_1_binding_2_fs;
+
+smooth in vec2 _vs2fs_location0;
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    VertexOut in_ = VertexOut(gl_FragCoord, _vs2fs_location0);
+    float _e7 = _group_0_binding_0_fs.v.z;
+    vec4 _e9 = texture(_group_1_binding_2_fs, vec3(vec3(in_.uv, _e7)));
+    _fs2p_location0 = _e9;
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{
+			{Name: "params", Group: 0, Binding: 0, Kind: explicit.BindingUniformBuffer, GLName: "Params_block_0Fragment", Register: explicit.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+			{Name: "volumeTex", Group: 1, Binding: 2, Kind: explicit.BindingSampledTexture, Dimension: explicit.TextureDim3D, GLName: "_group_1_binding_2_fs", GLSampler: &explicit.BindingRef{Group: 1, Binding: 3}, Register: explicit.ShaderRegister{Class: "t", Space: 1, Index: 2}, MetalIndex: 2},
 			{Name: "smp", Group: 1, Binding: 3, Kind: explicit.BindingSampler, Register: explicit.ShaderRegister{Class: "s", Space: 1, Index: 3}, MetalIndex: 0},
 		}},
-		{Name: "fs_uint", Stage: explicit.ShaderStageFragment, Bindings: []explicit.ShaderBinding{
-			{Name: "uintTex", Group: 1, Binding: 4, Kind: explicit.BindingSampledTexture, Sample: explicit.SampleTypeUint, Register: explicit.ShaderRegister{Class: "t", Space: 1, Index: 4}, MetalIndex: 3},
+		{Name: "fs_uint", Stage: explicit.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct VertexOut {
+    vec4 pos;
+    vec2 uv;
+};
+uniform highp usampler2D _group_1_binding_4_fs;
+
+smooth in vec2 _vs2fs_location0;
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    VertexOut in_ = VertexOut(gl_FragCoord, _vs2fs_location0);
+    uvec4 v = texelFetch(_group_1_binding_4_fs, ivec2(in_.pos.xy), 0);
+    _fs2p_location0 = vec4((float(v.x) / 255.0), (float(v.y) / 255.0), 0.0, 1.0);
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{
+			{Name: "uintTex", Group: 1, Binding: 4, Kind: explicit.BindingSampledTexture, Sample: explicit.SampleTypeUint, GLName: "_group_1_binding_4_fs", Register: explicit.ShaderRegister{Class: "t", Space: 1, Index: 4}, MetalIndex: 3},
 		}},
-		{Name: "fs_float", Stage: explicit.ShaderStageFragment, Bindings: []explicit.ShaderBinding{
-			{Name: "floatTex", Group: 1, Binding: 5, Kind: explicit.BindingSampledTexture, Sample: explicit.SampleTypeUnfilterableFloat, Register: explicit.ShaderRegister{Class: "t", Space: 1, Index: 5}, MetalIndex: 4},
+		{Name: "fs_float", Stage: explicit.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct VertexOut {
+    vec4 pos;
+    vec2 uv;
+};
+uniform highp sampler2D _group_1_binding_5_fs;
+
+smooth in vec2 _vs2fs_location0;
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    VertexOut in_ = VertexOut(gl_FragCoord, _vs2fs_location0);
+    vec4 _e6 = texelFetch(_group_1_binding_5_fs, ivec2(in_.pos.xy), 0);
+    _fs2p_location0 = _e6;
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{
+			{Name: "floatTex", Group: 1, Binding: 5, Kind: explicit.BindingSampledTexture, Sample: explicit.SampleTypeUnfilterableFloat, GLName: "_group_1_binding_5_fs", Register: explicit.ShaderRegister{Class: "t", Space: 1, Index: 5}, MetalIndex: 4},
 		}},
 	},
 }
@@ -991,8 +1257,52 @@ fragment fs_triOutput fs_tri(
 }
 `,
 	Entries: []explicit.EntryPoint{
-		{Name: "vs_tri", Stage: explicit.ShaderStageVertex, Bindings: []explicit.ShaderBinding{}},
-		{Name: "fs_tri", Stage: explicit.ShaderStageFragment, Bindings: []explicit.ShaderBinding{}},
+		{Name: "vs_tri", Stage: explicit.ShaderStageVertex, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct VertexOut {
+    vec4 pos;
+    vec4 color;
+};
+layout(location = 0) in vec3 _p2vs_location0;
+layout(location = 1) in vec4 _p2vs_location1;
+smooth out vec4 _vs2fs_location0;
+
+void main() {
+    vec3 pos = _p2vs_location0;
+    vec4 color = _p2vs_location1;
+    VertexOut out_ = VertexOut(vec4(0.0), vec4(0.0));
+    out_.pos = vec4(pos, 1.0);
+    out_.color = color;
+    VertexOut _e7 = out_;
+    gl_Position = _e7.pos;
+    _vs2fs_location0 = _e7.color;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{}},
+		{Name: "fs_tri", Stage: explicit.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct VertexOut {
+    vec4 pos;
+    vec4 color;
+};
+smooth in vec4 _vs2fs_location0;
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    VertexOut in_ = VertexOut(gl_FragCoord, _vs2fs_location0);
+    _fs2p_location0 = in_.color;
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{}},
 	},
 }
 
@@ -1119,7 +1429,57 @@ fragment fs_formatsOutput fs_formats(
 }
 `,
 	Entries: []explicit.EntryPoint{
-		{Name: "vs_formats", Stage: explicit.ShaderStageVertex, Bindings: []explicit.ShaderBinding{}},
-		{Name: "fs_formats", Stage: explicit.ShaderStageFragment, Bindings: []explicit.ShaderBinding{}},
+		{Name: "vs_formats", Stage: explicit.ShaderStageVertex, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct VertexOut {
+    vec4 pos;
+    vec4 color;
+};
+layout(location = 0) in vec2 _p2vs_location0;
+layout(location = 1) in vec4 _p2vs_location1;
+layout(location = 2) in uint _p2vs_location2;
+layout(location = 3) in vec2 _p2vs_location3;
+layout(location = 4) in uvec4 _p2vs_location4;
+smooth out vec4 _vs2fs_location0;
+
+void main() {
+    vec2 p = _p2vs_location0;
+    vec4 c = _p2vs_location1;
+    uint id = _p2vs_location2;
+    vec2 h = _p2vs_location3;
+    uvec4 b = _p2vs_location4;
+    VertexOut out_ = VertexOut(vec4(0.0), vec4(0.0));
+    out_.pos = vec4(p, 0.0, 1.0);
+    out_.color = vec4(c.x, (float(id) / 255.0), h.x, (float(b.x) / 255.0));
+    VertexOut _e21 = out_;
+    gl_Position = _e21.pos;
+    _vs2fs_location0 = _e21.color;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{}},
+		{Name: "fs_formats", Stage: explicit.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct VertexOut {
+    vec4 pos;
+    vec4 color;
+};
+smooth in vec4 _vs2fs_location0;
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    VertexOut in_ = VertexOut(gl_FragCoord, _vs2fs_location0);
+    _fs2p_location0 = in_.color;
+    return;
+}
+
+`, Bindings: []explicit.ShaderBinding{}},
 	},
 }

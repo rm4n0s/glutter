@@ -19,11 +19,14 @@ func ShaderOf(s *explicit.Shader) *gpu.Shader {
 	out := &gpu.Shader{Name: s.Name, WGSL: s.WGSL, SPIRV: s.SPIRV, HLSL: s.HLSL, MSL: s.MSL}
 	for _, e := range s.Entries {
 		ge := gpu.EntryPoint{Name: e.Name, Stage: gpu.ShaderStage(e.Stage), WorkgroupSize: e.WorkgroupSize,
-			ReadsInstanceIndex: e.ReadsInstanceIndex, ReadsVertexIndex: e.ReadsVertexIndex}
+			ReadsInstanceIndex: e.ReadsInstanceIndex, ReadsVertexIndex: e.ReadsVertexIndex, GLSL: e.GLSL, GLSLUnsupported: e.GLSLUnsupported}
 		for _, b := range e.Bindings {
 			gb := gpu.ShaderBinding{Name: b.Name, Group: b.Group, Binding: b.Binding, Kind: gpu.BindingKind(b.Kind), Dimension: gpu.TextureDimension(b.Dimension),
 				Sample: gpu.SampleType(b.Sample), Register: gpu.ShaderRegister{Class: b.Register.Class, Space: b.Register.Space, Index: b.Register.Index},
-				MetalIndex: b.MetalIndex}
+				MetalIndex: b.MetalIndex, GLName: b.GLName}
+			if b.GLSampler != nil {
+				gb.GLSampler = &gpu.BindingRef{Group: b.GLSampler.Group, Binding: b.GLSampler.Binding}
+			}
 			if b.Kind == explicit.BindingStorageTexture {
 				gb.StorageFormat = storageNames[b.StorageFormat]
 			}

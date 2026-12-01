@@ -5339,11 +5339,11 @@ WGSL shader ──> glutter-gen ──> SPIR-V, HLSL, MSL                   (exi
 
 **Tasks**
 
-1. **Check naga.** Run `naga --version`. It must say 30.0.1. If naga is missing, stop and give the owner this command: `cargo install naga-cli --version 30.0.1 --locked`.
+1. **Check naga.** Run `naga --version`. It must say 30.0.1. If naga is missing, stop and give the owner this command: `cargo install naga-cli --version 30.0.1 --locked`. On the Linux machine it is `~/.cargo/bin/naga`, which the agent's shell may not have on its `PATH`: `go generate` and the tests call plain `naga`, so run them with `PATH=$HOME/.cargo/bin:$PATH` (the owner said where it is on 2026-12-01).
 
 2. **Look before you code.** By hand, in a temporary directory outside the repository, make naga write GLSL for one shader:
    - Take the expanded WGSL of `cube` (the `WGSL` string in `examples/gpu-triangle/shaders/shaders_gen.go`) and save it as `cube.wgsl`.
-   - Run `naga --help` and find the options for the GLSL profile and the entry point. When this was planned, the expected form was `naga cube.wgsl cube.vert --profile es300 --entry-point vs_main` and the same with `cube.frag` and `fs_main`. Use what `--help` says.
+   - Run `naga --help` and find the options for the GLSL profile and the entry point. When this was planned, the expected form was `naga cube.wgsl cube.vert --profile es300 --entry-point vs_main` and the same with `cube.frag` and `fs_main`. Use what `--help` says. (Found in the step: `--compact` is needed too, or naga writes every global of the module and a storage texture of a compute entry makes the text invalid; SPEC §27.13 "Decided in step 67.1".)
    - Do the same for `mesh`, `line`, `pick` and `section` of `viewport3d/shaders` (take the expanded text from `viewport3d/shaders/shaders_gen.go`).
    - Write into SPEC §27.13, under a new paragraph "Decided in step 67.1", what you saw:
      - the exact command line;
@@ -5374,10 +5374,10 @@ WGSL shader ──> glutter-gen ──> SPIR-V, HLSL, MSL                   (exi
      - the entry is a compute entry (then `GLSL` and `GLSLUnsupported` both stay empty: compute is handled by `Features.Compute`);
      - the entry reaches a storage buffer: `"storage buffer"`;
      - the entry reaches a storage texture: `"storage texture"`;
-     - the entry reaches a multisampled texture: `"multisampled texture"`;
      - a texture is read with two different samplers: `"texture with two samplers"`;
      - a texture or a sampler is passed to a function as an argument: `"texture passed to a function"` (the generator finds the sampler of a texture from calls like `textureSample(tex, samp, ...)` where both names are globals; no shader of the module passes them on today);
-     - the entry uses `sample_index`, `sample_mask` or `@interpolate(..., sample)`: `"per-sample shading"`.
+     - the entry uses `sample_index`, `sample_mask` or `@interpolate(..., sample)`: `"per-sample shading"`. naga does **not** refuse this one: it writes a text with `#extension GL_OES_sample_variables`, which WebGL 2 rejects, so the generator must catch it before naga runs.
+     - (Found in the step: a multisampled texture, a depth texture and a comparison sampler need no reason: the parser of `gpushaders` refuses them already. naga writes `sampler2DMS` for a multisampled texture and refuses `textureLoad` of a depth texture; if the parser ever accepts those, add reasons for them.)
    - Otherwise run naga, read the text, and find the names with regular expressions on the declarations you recorded in task 2. Map each name to its binding by the `_group_<g>_binding_<b>_` part.
    - For each texture binding, find its sampler from the WGSL: the calls `textureSample`, `textureSampleLevel`, `textureSampleBias`, `textureSampleGrad`, `textureSampleCompare`, `textureSampleCompareLevel`, `textureGather`, `textureGatherCompare` in the function bodies the entry reaches (`functionBodies` and `reachable` in `parse.go` give them). First argument: the texture. Second: the sampler.
    - **Check** (`checkGLSL`): every uniform buffer binding and every texture binding of the entry has a name in the text, and the text has no name the entry does not have. A mismatch is the error `ShadersGLSLMismatch`. A text with a shape the code does not know (a carriage return, a declaration it cannot read) is `ShadersGLSLUnexpected`. Tags are constants at the end of the file, as in `msl.go`.

@@ -44,6 +44,9 @@ type Compiler interface {
 	// CompileMSL writes the Metal Shading Language 2.4 of the WGSL file to the second file, as naga
 	// writes it (msl.go rewrites it afterwards).
 	CompileMSL(wgsl, msl string) error
+	// CompileGLSL writes the GLSL ES 3.00 of one entry point of the WGSL file to the second file, whose
+	// extension (.vert or .frag) names the stage, as naga writes it (glsl.go reads and checks it).
+	CompileGLSL(wgsl, out, entry string) error
 }
 
 // Naga runs the naga command.
@@ -125,6 +128,25 @@ func (n Naga) CompileMSL(wgsl, msl string) error {
 	return nil
 }
 
+// glslProfile is the profile of the GLSL: GLSL ES 3.00, which WebGL 2 compiles (SPEC §27.13).
+const glslProfile = "es300"
+
+// CompileGLSL runs `naga in.wgsl out.vert --profile es300 --entry-point entry --compact` (or out.frag). With
+// --compact naga leaves out what the entry point does not reach: without it, it writes every global of the
+// module, and a storage texture that only a compute entry point writes makes the text need a feature that GLSL
+// ES 3.00 does not have. It fails with ShadersNagaFailed, carrying naga's message, when naga cannot write the
+// GLSL.
+func (n Naga) CompileGLSL(wgsl, out, entry string) error {
+	msg, err := exec.Command(n.path(), wgsl, out, "--profile", glslProfile, "--entry-point", entry, "--compact").CombinedOutput()
+	if err != nil {
+		if n.App {
+			return errors.NewErr(tagGPUShadersCompileFailed, err).SetMetadata("file", wgsl, "entry", entry, "output", string(msg))
+		}
+		return errors.NewErr(tagShadersNagaFailed, err).SetMetadata("file", wgsl, "entry", entry, "output", string(msg))
+	}
+	return nil
+}
+
 // Run executes `glutter-gen shaders [-dir dir] [-naga command]` with the arguments
 // that follow the subcommand name. In dir (internal/gpu/explicit) it reads
 // shaders/*.wgsl, writes shaders/*.spv and shaders_gen.go (which holds the HLSL), and removes the .spv of a
@@ -185,16 +207,17 @@ func Generate(pkg, srcDir, outDir string, naga Compiler, gpu bool) error {
 	srcs := map[string]string{}
 	hlsls := map[string]string{}
 	msls := map[string]string{}
+	glsls := map[string]map[string]glslEntry{}
 	for _, file := range files {
 		name := strings.TrimSuffix(filepath.Base(file), ".wgsl")
-		c, err := compile(file, tmp, filepath.Join(outDir, shadersDir, name+".spv"), naga, gpu, false)
+		c, err := compile(file, tmp, filepath.Join(outDir, shadersDir, name+".spv"), naga, gpu, false, nil)
 		if err != nil {
 			return err
 		}
 		names = append(names, name)
-		mods[name], srcs[name], hlsls[name], msls[name] = c.mod, c.src, c.hlsl, c.msl
+		mods[name], srcs[name], hlsls[name], msls[name], glsls[name] = c.mod, c.src, c.hlsl, c.msl, c.glsl
 	}
-	code, err := render(pkg, version, names, mods, srcs, hlsls, msls)
+	code, err := render(pkg, version, names, mods, srcs, hlsls, msls, glsls)
 	if err != nil {
 		return err
 	}
@@ -211,12 +234,15 @@ type compiled struct {
 	src  string
 	hlsl string
 	msl  string
+	// glsl is the GLSL of each entry point by its name (gpu only; nil otherwise).
+	glsl map[string]glslEntry
 }
 
 // compile expands the includes of a WGSL file, reads its bindings and entry points, has naga write the
 // SPIR-V (to spv) and the HLSL, and rewrites and checks the HLSL (tmp is a directory for the files that
-// naga is given and the HLSL it writes). app is a shader of an app (glutter-gen gpushaders).
-func compile(file, tmp, spv string, naga Compiler, gpu, app bool) (compiled, error) {
+// naga is given and the HLSL it writes). app is a shader of an app (glutter-gen gpushaders). With gpu it also
+// has naga write the GLSL ES 3.00 of each entry point (glslOf), which validateGLSL checks when it is not nil.
+func compile(file, tmp, spv string, naga Compiler, gpu, app bool, validateGLSL func(file, stage string) error) (compiled, error) {
 	name := strings.TrimSuffix(filepath.Base(file), ".wgsl")
 	src, err := expand(file, nil)
 	if err != nil {
@@ -263,7 +289,22 @@ func compile(file, tmp, spv string, naga Compiler, gpu, app bool) (compiled, err
 	if err := checkMSL(msl, mod); err != nil {
 		return compiled{}, wrapParse(err, file)
 	}
-	return compiled{mod: mod, src: src, hlsl: hlsl, msl: msl}, nil
+	c := compiled{mod: mod, src: src, hlsl: hlsl, msl: msl}
+	if gpu || app {
+		c.glsl = map[string]glslEntry{}
+		stripped := stripComments(src)
+		for _, e := range mod.Entries {
+			g, err := glslOf(mod, e, stripped, naga, expanded, tmp, validateGLSL)
+			if err != nil {
+				return compiled{}, wrapParse(err, file)
+			}
+			if strings.Contains(g.text, "`") {
+				return compiled{}, errors.New(tagShadersBacktick, "the GLSL cannot hold a backquote: it is written as a raw string", "shader", name, "entry", e.Name)
+			}
+			c.glsl[e.Name] = g
+		}
+	}
+	return c, nil
 }
 
 // includeLine is a line that includes another file, relative to the including file's directory.
@@ -328,6 +369,31 @@ func removeStale(dir string) error {
 	return nil
 }
 
+// glslFields is the GLSL fields of a generated entry point: its text as a raw string, or why it has none.
+func glslFields(g glslEntry) string {
+	if g.text != "" {
+		return ", GLSL: `" + g.text + "`"
+	}
+	if g.unsupported != "" {
+		return fmt.Sprintf(", GLSLUnsupported: %q", g.unsupported)
+	}
+	return ""
+}
+
+// glslBindingFields is the GLSL fields of a generated binding of an entry point: the name of its declaration
+// and, for a texture, the sampler it is read with (q qualifies the type of the reference).
+func glslBindingFields(g glslEntry, bd Binding, q string) string {
+	key := [2]int{bd.Group, bd.Binding}
+	extra := ""
+	if n, ok := g.names[key]; ok {
+		extra += fmt.Sprintf(", GLName: %q", n)
+	}
+	if s, ok := g.samplers[key]; ok && g.text != "" && bd.Kind == KindTexture {
+		extra += fmt.Sprintf(", GLSampler: &%sBindingRef{Group: %d, Binding: %d}", q, s[0], s[1])
+	}
+	return extra
+}
+
 var nameParts = regexp.MustCompile(`[a-zA-Z0-9]+`)
 
 // goName turns a file name such as "blur_pass" into "BlurPass".
@@ -340,7 +406,7 @@ func goName(name string) string {
 }
 
 // render makes the text of shaders_gen.go.
-func render(pkg, version string, names []string, mods map[string]Module, srcs, hlsls, msls map[string]string) ([]byte, error) {
+func render(pkg, version string, names []string, mods map[string]Module, srcs, hlsls, msls map[string]string, glsls map[string]map[string]glslEntry) ([]byte, error) {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "// Code generated by glutter-gen shaders; DO NOT EDIT.\n")
 	fmt.Fprintf(&b, "// Compiled from shaders/*.wgsl with naga %s (D20), HLSL for shader model 5.1 (D25), MSL 2.4 (D33).\n\n", version)
@@ -376,6 +442,8 @@ func render(pkg, version string, names []string, mods map[string]Module, srcs, h
 			if e.ReadsVertexIndex {
 				extra += ", ReadsVertexIndex: true"
 			}
+			g := glsls[name][e.Name]
+			extra += glslFields(g)
 			fmt.Fprintf(&b, "\t\t{Name: %q, Stage: %sShaderStage%s%s, Bindings: []%sShaderBinding{\n", e.Name, q, e.Stage, extra, q)
 			for _, bd := range e.Bindings {
 				class, space, index := bd.Register()
@@ -389,6 +457,7 @@ func render(pkg, version string, names []string, mods map[string]Module, srcs, h
 				if bd.StorageFormat != "" {
 					extra += ", StorageFormat: " + q + bd.StorageFormat
 				}
+				extra += glslBindingFields(g, bd, q)
 				fmt.Fprintf(&b, "\t\t\t{Name: %q, Group: %d, Binding: %d, Kind: %s%s%s, Register: %sShaderRegister{Class: %q, Space: %d, Index: %d}, MetalIndex: %d},\n",
 					bd.Name, bd.Group, bd.Binding, q, bd.Kind, extra, q, class, space, index, bd.MetalIndex)
 			}

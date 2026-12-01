@@ -248,6 +248,22 @@ type ShaderBinding struct {
 	// (buffer, texture or sampler), the place of the binding among those of the module of its class in
 	// the order of group and binding (SPEC §29.5).
 	MetalIndex int
+	// GLName is the name that the GLSL of the entry point (EntryPoint.GLSL) gives the resource (WebGL 2 only;
+	// SPEC §27.13): the name of the uniform block of a uniform buffer, the name of the sampler uniform of a
+	// texture; "" for another kind, or when the entry point has no GLSL.
+	GLName string
+	// GLSampler is the sampler that the GLSL reads a texture with (WebGL 2 only): GL keeps a texture and its
+	// sampler together in one sampler uniform. nil for a texture that the shader reads only with
+	// textureLoad and the like, and for another kind.
+	GLSampler *BindingRef
+}
+
+// BindingRef names a binding of a shader by its group and binding numbers.
+//
+// Flutter: no counterpart
+type BindingRef struct {
+	// Group and Binding are the numbers of the declaration.
+	Group, Binding int
 }
 
 // VertexInput is an `@location(n)` input of a vertex entry point.
@@ -282,6 +298,13 @@ type EntryPoint struct {
 	// first vertex and a base vertex of 0 only: Direct3D 12's SV_InstanceID and SV_VertexID leave out the
 	// first instance and the first vertex of a draw (SPEC §27.1).
 	ReadsInstanceIndex, ReadsVertexIndex bool
+	// GLSL is the GLSL ES 3.00 text of a vertex or fragment entry point, which WebGL 2 compiles (SPEC
+	// §27.13): what naga made from the WGSL for this entry point alone. "" when GLSLUnsupported says why
+	// there is none, and for a compute entry point.
+	GLSL string
+	// GLSLUnsupported is why a vertex or fragment entry point has no GLSL, such as "storage buffer"; "" when
+	// GLSL is set and for a compute entry point (WebGL 2 has no compute).
+	GLSLUnsupported string
 }
 
 // Shader is one WGSL module with its SPIR-V, its HLSL, its MSL and its reflection. glutter-gen gpushaders makes the

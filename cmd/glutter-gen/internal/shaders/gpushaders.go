@@ -40,6 +40,9 @@ type AppOptions struct {
 	ValidateSPIRV func(spv string) error
 	// CheckHLSL compiles the HLSL of each shader; nil checks none. RunGPU gives it D3DCompile under Wine.
 	CheckHLSL func(shaders []HLSLShader) error
+	// ValidateGLSL checks the GLSL of an entry point written to a file (stage "vert" or "frag"); nil checks
+	// none. RunGPU gives it glslangValidator when it is installed.
+	ValidateGLSL func(file, stage string) error
 }
 
 // HLSLShader is the HLSL of a shader with its entry points, for CheckHLSL.
@@ -73,7 +76,7 @@ func RunGPU(args []string) error {
 		return errors.New(tagShadersBadFlags, "gpushaders takes one directory", "args", args)
 	}
 	dir := flags.Arg(0)
-	opts := AppOptions{ValidateSPIRV: validateWithSpirvVal}
+	opts := AppOptions{ValidateSPIRV: validateWithSpirvVal, ValidateGLSL: validateWithGlslang}
 	switch *wine {
 	case "auto", "on":
 		check, err := newWineHLSLCheck(dir, *wine == "on")
@@ -165,6 +168,7 @@ func GenerateApp(srcDir, outDir string, naga Compiler, opts AppOptions) error {
 	srcs := map[string]string{}
 	hlsls := map[string]string{}
 	msls := map[string]string{}
+	glsls := map[string]map[string]glslEntry{}
 	goNames := map[string]string{}
 	for _, file := range files {
 		name := strings.TrimSuffix(filepath.Base(file), ".wgsl")
@@ -177,7 +181,7 @@ func GenerateApp(srcDir, outDir string, naga Compiler, opts AppOptions) error {
 		}
 		goNames[id] = name
 		spv := filepath.Join(outDir, name+".spv")
-		c, err := compile(file, tmp, spv, naga, true, true)
+		c, err := compile(file, tmp, spv, naga, true, true, opts.ValidateGLSL)
 		if err != nil {
 			return err
 		}
@@ -187,7 +191,7 @@ func GenerateApp(srcDir, outDir string, naga Compiler, opts AppOptions) error {
 			}
 		}
 		names = append(names, name)
-		mods[name], srcs[name], hlsls[name], msls[name] = c.mod, c.src, c.hlsl, c.msl
+		mods[name], srcs[name], hlsls[name], msls[name], glsls[name] = c.mod, c.src, c.hlsl, c.msl, c.glsl
 	}
 	if opts.CheckHLSL != nil {
 		var units []HLSLShader
@@ -206,7 +210,7 @@ func GenerateApp(srcDir, outDir string, naga Compiler, opts AppOptions) error {
 	if pkg == "" {
 		pkg = PackageName(outDir)
 	}
-	code, err := renderApp(pkg, version, names, goNames, mods, srcs, hlsls, msls)
+	code, err := renderApp(pkg, version, names, goNames, mods, srcs, hlsls, msls, glsls)
 	if err != nil {
 		return err
 	}
@@ -309,7 +313,7 @@ var storageFormatNames = map[string]string{
 }
 
 // renderApp makes the text of an app's shaders_gen.go.
-func renderApp(pkg, version string, names []string, goNames map[string]string, mods map[string]Module, srcs, hlsls, msls map[string]string) ([]byte, error) {
+func renderApp(pkg, version string, names []string, goNames map[string]string, mods map[string]Module, srcs, hlsls, msls map[string]string, glsls map[string]map[string]glslEntry) ([]byte, error) {
 	idOf := map[string]string{}
 	for id, name := range goNames {
 		idOf[name] = id
@@ -343,6 +347,8 @@ func renderApp(pkg, version string, names []string, goNames map[string]string, m
 			if e.ReadsVertexIndex {
 				extra += ", ReadsVertexIndex: true"
 			}
+			g := glsls[name][e.Name]
+			extra += glslFields(g)
 			fmt.Fprintf(&b, "\t\t{Name: %q, Stage: gpu.ShaderStage%s%s,\n", e.Name, e.Stage, extra)
 			if len(e.Inputs) > 0 {
 				b.WriteString("\t\t\tInputs: []gpu.VertexInput{\n")
@@ -367,6 +373,7 @@ func renderApp(pkg, version string, names []string, goNames map[string]string, m
 				if bd.Size != 0 {
 					extra += fmt.Sprintf(", Size: %d", bd.Size)
 				}
+				extra += glslBindingFields(g, bd, "gpu.")
 				fmt.Fprintf(&b, "\t\t\t\t{Name: %q, Group: %d, Binding: %d, Kind: gpu.%s%s, Register: gpu.ShaderRegister{Class: %q, Space: %d, Index: %d}, MetalIndex: %d},\n",
 					bd.Name, bd.Group, bd.Binding, bd.Kind, extra, class, space, index, bd.MetalIndex)
 			}

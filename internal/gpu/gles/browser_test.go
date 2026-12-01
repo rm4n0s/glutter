@@ -178,6 +178,46 @@ type tagResult struct {
 	Route string `json:"route"`
 }
 
+// TestBrowserGPUShadersCompileAsGLSL: the browser's WebGL 2 compiles the GLSL ES 3.00 that the generator wrote
+// for every vertex and fragment entry point of the shaders of viewport3d and examples/gpu-triangle, and links
+// every pair of them that a pipeline may join (step 67.1, SPEC §27.13).
+func TestBrowserGPUShadersCompileAsGLSL(t *testing.T) {
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Renderer string `json:"renderer"`
+			Compiled []struct {
+				Shader, Entry, Log string
+				OK                 bool
+			} `json:"compiled"`
+			Linked []struct {
+				Shader, Vertex, Fragment, Log string
+				OK                            bool
+			} `json:"linked"`
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"glsl"}}, 2*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.Error != "" {
+			t.Fatal(res.Error)
+		}
+		t.Logf("%s: %s, %d texts, %d programs", b, res.Renderer, len(res.Compiled), len(res.Linked))
+		if len(res.Compiled) < 39 || len(res.Linked) < 36 { // the counts of step 67.1; later steps add shaders
+			t.Errorf("only %d texts and %d programs were tried", len(res.Compiled), len(res.Linked))
+		}
+		for _, c := range res.Compiled {
+			if !c.OK {
+				t.Errorf("%s %s does not compile: %s", c.Shader, c.Entry, c.Log)
+			}
+		}
+		for _, l := range res.Linked {
+			if !l.OK {
+				t.Errorf("%s %s with %s does not link: %s", l.Shader, l.Vertex, l.Fragment, l.Log)
+			}
+		}
+	})
+}
+
 // TestBrowserUnavailable: a canvas that has a 2D context gives no WebGL 2 context (a canvas keeps
 // the first kind it was asked for), and every failure of making the context has its tag; a new
 // canvas gives one.

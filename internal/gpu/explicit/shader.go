@@ -190,6 +190,22 @@ type ShaderBinding struct {
 	// samplers. It is the place of the binding among the bindings of the module of its class, in the order
 	// of group and binding (SPEC §29.5).
 	MetalIndex int
+	// GLName is the name that the GLSL of the entry point (EntryPoint.GLSL) gives the resource (WebGL 2 only;
+	// SPEC §27.13): the name of the uniform block of a uniform buffer, the name of the sampler uniform of a
+	// texture; "" for another kind, or when the entry point has no GLSL.
+	GLName string
+	// GLSampler is the sampler that the GLSL reads a texture with (WebGL 2 only): GL keeps a texture and its
+	// sampler together in one sampler uniform. nil for a texture that the shader reads only with
+	// textureLoad and the like, and for another kind.
+	GLSampler *BindingRef
+}
+
+// BindingRef names a binding of a shader by its group and binding numbers.
+//
+// Flutter: no counterpart
+type BindingRef struct {
+	// Group and Binding are the numbers of the declaration.
+	Group, Binding int
 }
 
 // MetalVertexBufferBase is the index of the first vertex buffer in Metal's buffer argument table: the
@@ -217,6 +233,14 @@ type EntryPoint struct {
 	// SV_VertexID leave out the first instance and the first vertex of a draw, so such a shader is
 	// drawn with a first instance, a first vertex and a base vertex of 0 only (SPEC §27.1).
 	ReadsInstanceIndex, ReadsVertexIndex bool
+	// GLSL is the GLSL ES 3.00 text of a vertex or fragment entry point, which WebGL 2 compiles (SPEC
+	// §27.13): what naga made from the WGSL for this entry point alone. "" when GLSLUnsupported says why
+	// there is none, for a compute entry point, and for the 2D renderer's shaders (glutter-gen shaders
+	// without -gpu).
+	GLSL string
+	// GLSLUnsupported is why a vertex or fragment entry point has no GLSL, such as "storage buffer"; "" when
+	// GLSL is set, for a compute entry point (WebGL 2 has no compute) and for the 2D renderer's shaders.
+	GLSLUnsupported string
 }
 
 // Shader is one WGSL module with its SPIR-V. glutter-gen shaders makes the values

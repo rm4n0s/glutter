@@ -259,7 +259,7 @@ func TestRealNagaMSLOfTheExplicitShaders(t *testing.T) {
 		}
 		for _, f := range files {
 			t.Run(filepath.Base(dir)+"/"+filepath.Base(f), func(t *testing.T) {
-				c, err := compile(f, t.TempDir(), filepath.Join(t.TempDir(), "x.spv"), n, strings.Contains(dir, "devicetest"), false)
+				c, err := compile(f, t.TempDir(), filepath.Join(t.TempDir(), "x.spv"), n, strings.Contains(dir, "devicetest"), false, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

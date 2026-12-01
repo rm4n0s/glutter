@@ -171,6 +171,8 @@ type fakeNaga struct {
 	hlslEdit func(string) string
 	// mslEdit, when set, changes the MSL that CompileMSL writes (nagaStyleMSL of the WGSL).
 	mslEdit func(string) string
+	// glslEdit, when set, changes the GLSL that CompileGLSL writes (nagaStyleGLSL of the entry point).
+	glslEdit func(string) string
 	// t is the test, for nagaStyleHLSL.
 	t *testing.T
 }
@@ -215,6 +217,20 @@ func (f *fakeNaga) CompileMSL(wgsl, msl string) error {
 		text = f.mslEdit(text)
 	}
 	return os.WriteFile(msl, []byte(text), 0o644)
+}
+
+// CompileGLSL writes the GLSL that naga would write for the entry point (nagaStyleGLSL), edited by glslEdit.
+func (f *fakeNaga) CompileGLSL(wgsl, out, entry string) error {
+	f.calls = append(f.calls, filepath.Base(wgsl)+":glsl:"+entry)
+	src, err := os.ReadFile(wgsl)
+	if err != nil {
+		return err
+	}
+	text := nagaStyleGLSL(f.t, string(src), entry)
+	if f.glslEdit != nil {
+		text = f.glslEdit(text)
+	}
+	return os.WriteFile(out, []byte(text), 0o644)
 }
 
 func writeShaders(t *testing.T, files map[string]string) string {

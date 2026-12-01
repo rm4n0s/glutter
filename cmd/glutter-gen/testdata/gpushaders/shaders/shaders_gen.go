@@ -49,7 +49,23 @@ vertex vs_mainOutput vs_main(
 }
 `,
 	Entries: []gpu.EntryPoint{
-		{Name: "vs_main", Stage: gpu.ShaderStageVertex, ReadsInstanceIndex: true, ReadsVertexIndex: true,
+		{Name: "vs_main", Stage: gpu.ShaderStageVertex, ReadsInstanceIndex: true, ReadsVertexIndex: true, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+uniform uint naga_vs_first_instance;
+
+
+void main() {
+    uint vertex = uint(gl_VertexID);
+    uint instance = (uint(gl_InstanceID) + naga_vs_first_instance);
+    gl_Position = vec4(float(vertex), float(instance), 0.0, 1.0);
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`,
 			Bindings: []gpu.ShaderBinding{},
 		},
 	},
@@ -307,15 +323,62 @@ struct cs_mainInput {
 }
 `,
 	Entries: []gpu.EntryPoint{
-		{Name: "fs_main", Stage: gpu.ShaderStageFragment,
+		{Name: "fs_main", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Frame {
+    mat4x4 view;
+    vec3 eye;
+    float time;
+    vec4 tint;
+};
+struct Light {
+    vec3 direction;
+    float intensity;
+};
+layout(std140) uniform Frame_block_0Fragment { Frame _group_0_binding_0_fs; };
+
+layout(std140) uniform type_5_block_1Fragment { Light _group_0_binding_1_fs[4]; };
+
+uniform highp sampler2D _group_0_binding_2_fs;
+
+uniform highp sampler2DArray _group_0_binding_3_fs;
+
+uniform highp samplerCube _group_0_binding_4_fs;
+
+uniform highp sampler3D _group_0_binding_5_fs;
+
+uniform highp usampler2D _group_0_binding_6_fs;
+
+smooth in vec2 _vs2fs_location0;
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    vec2 uv = _vs2fs_location0;
+    vec4 a = texture(_group_0_binding_2_fs, vec2(uv));
+    vec4 b = texture(_group_0_binding_3_fs, vec3(uv, 1));
+    vec4 c = texture(_group_0_binding_4_fs, vec3(vec3(uv, 1.0)));
+    vec4 d = texture(_group_0_binding_5_fs, vec3(vec3(uv, 0.5)));
+    uvec4 _e23 = texelFetch(_group_0_binding_6_fs, ivec2(0, 0), 0);
+    float e = float(_e23.x);
+    vec4 _e31 = _group_0_binding_0_fs.tint;
+    float _e36 = _group_0_binding_1_fs[0].intensity;
+    float _e40 = _group_0_binding_0_fs.time;
+    _fs2p_location0 = ((((((a + b) + c) + d) * _e31) * _e36) + vec4((e * _e40)));
+    return;
+}
+
+`,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 96, Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
-				{Name: "lights", Group: 0, Binding: 1, Kind: gpu.BindingUniformBuffer, Size: 64, Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 1}, MetalIndex: 1},
-				{Name: "color", Group: 0, Binding: 2, Kind: gpu.BindingSampledTexture, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 2}, MetalIndex: 0},
-				{Name: "layers", Group: 0, Binding: 3, Kind: gpu.BindingSampledTexture, Dimension: gpu.TextureDim2DArray, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 3}, MetalIndex: 1},
-				{Name: "sky", Group: 0, Binding: 4, Kind: gpu.BindingSampledTexture, Dimension: gpu.TextureDimCube, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 4}, MetalIndex: 2},
-				{Name: "volume", Group: 0, Binding: 5, Kind: gpu.BindingSampledTexture, Dimension: gpu.TextureDim3D, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 5}, MetalIndex: 3},
-				{Name: "ids", Group: 0, Binding: 6, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUint, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 6}, MetalIndex: 4},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 96, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "lights", Group: 0, Binding: 1, Kind: gpu.BindingUniformBuffer, Size: 64, GLName: "type_5_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 1}, MetalIndex: 1},
+				{Name: "color", Group: 0, Binding: 2, Kind: gpu.BindingSampledTexture, GLName: "_group_0_binding_2_fs", GLSampler: &gpu.BindingRef{Group: 0, Binding: 7}, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 2}, MetalIndex: 0},
+				{Name: "layers", Group: 0, Binding: 3, Kind: gpu.BindingSampledTexture, Dimension: gpu.TextureDim2DArray, GLName: "_group_0_binding_3_fs", GLSampler: &gpu.BindingRef{Group: 0, Binding: 7}, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 3}, MetalIndex: 1},
+				{Name: "sky", Group: 0, Binding: 4, Kind: gpu.BindingSampledTexture, Dimension: gpu.TextureDimCube, GLName: "_group_0_binding_4_fs", GLSampler: &gpu.BindingRef{Group: 0, Binding: 7}, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 4}, MetalIndex: 2},
+				{Name: "volume", Group: 0, Binding: 5, Kind: gpu.BindingSampledTexture, Dimension: gpu.TextureDim3D, GLName: "_group_0_binding_5_fs", GLSampler: &gpu.BindingRef{Group: 0, Binding: 7}, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 5}, MetalIndex: 3},
+				{Name: "ids", Group: 0, Binding: 6, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUint, GLName: "_group_0_binding_6_fs", Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 6}, MetalIndex: 4},
 				{Name: "smp", Group: 0, Binding: 7, Kind: gpu.BindingSampler, Register: gpu.ShaderRegister{Class: "s", Space: 0, Index: 7}, MetalIndex: 0},
 			},
 		},
@@ -476,7 +539,48 @@ fragment fs_mainOutput fs_main(
 }
 `,
 	Entries: []gpu.EntryPoint{
-		{Name: "vs_main", Stage: gpu.ShaderStageVertex,
+		{Name: "vs_main", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Instance {
+    vec3 offset;
+    uvec4 color;
+    uint flags;
+    ivec2 shift;
+};
+struct Out {
+    vec4 position;
+    vec4 color;
+};
+layout(location = 0) in vec2 _p2vs_location0;
+layout(location = 1) in vec3 _p2vs_location1;
+layout(location = 2) in float _p2vs_location2;
+layout(location = 3) in vec4 _p2vs_location3;
+layout(location = 4) in vec3 _p2vs_location4;
+layout(location = 5) in uvec4 _p2vs_location5;
+layout(location = 6) in uint _p2vs_location6;
+layout(location = 7) in ivec2 _p2vs_location7;
+smooth out vec4 _vs2fs_location0;
+
+void main() {
+    vec2 position = _p2vs_location0;
+    vec3 uv = _p2vs_location1;
+    float weight = _p2vs_location2;
+    vec4 normal = _p2vs_location3;
+    Instance inst = Instance(_p2vs_location4, _p2vs_location5, _p2vs_location6, _p2vs_location7);
+    Out out_ = Out(vec4(0.0), vec4(0.0));
+    out_.position = vec4(((position + inst.offset.xy) + vec2(inst.shift)), (uv.z * weight), 1.0);
+    out_.color = ((vec4(inst.color) * normal) * float(inst.flags));
+    Out _e24 = out_;
+    gl_Position = _e24.position;
+    _vs2fs_location0 = _e24.color;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`,
 			Inputs: []gpu.VertexInput{
 				{Name: "position", Location: 0, Type: gpu.ShaderTypeFloat32x2},
 				{Name: "uv", Location: 1, Type: gpu.ShaderTypeFloat32x3},
@@ -489,7 +593,25 @@ fragment fs_mainOutput fs_main(
 			},
 			Bindings: []gpu.ShaderBinding{},
 		},
-		{Name: "fs_main", Stage: gpu.ShaderStageFragment,
+		{Name: "fs_main", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Out {
+    vec4 position;
+    vec4 color;
+};
+smooth in vec4 _vs2fs_location0;
+layout(location = 0) out vec4 _fs2p_location0;
+
+void main() {
+    Out in_ = Out(gl_FragCoord, _vs2fs_location0);
+    _fs2p_location0 = in_.color;
+    return;
+}
+
+`,
 			Bindings: []gpu.ShaderBinding{},
 		},
 	},
