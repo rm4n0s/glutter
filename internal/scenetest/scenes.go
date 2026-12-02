@@ -291,10 +291,42 @@ func Cases() []Case {
 			cam.SetDistance(0.5 * float64(H) / 20 / math.Tan(cam.FieldOfView()/2))
 			return cam
 		}),
+		depthPlatesCase(),
 	}
 	cases = append(cases, pbrCases()...)
 	cases = append(cases, cloudCases()...)
 	return cases
+}
+
+// cadNear is the near plane of examples/cad's camera when it starts (its built-in part, in millimetres, 170 mm away):
+// the depth-plates case draws with it.
+const cadNear = 52.775
+
+// depthPlatesCase is the case depth-plates (step 67.7): two flat plates, in millimetres, 1 mm apart and 10 m from the
+// camera, seen at a slant, with the near plane of examples/cad and its depth format. The nearer plate (red) hides the
+// farther one (blue, larger, so that a blue frame shows around the red) everywhere: a speckle of blue inside the red is
+// a depth that is not precise enough (z-fighting; WebGL has no clip control, SPEC §27.13).
+func depthPlatesCase() Case {
+	return Case{Name: "depth-plates", Width: W, Height: H, Depth: gpu.TextureFormatDepth24PlusStencil8, Build: func(d *gpu.Device) (*viewport3d.Scene, *viewport3d.Camera, func()) {
+		plate := func(side, z float32) *viewport3d.Mesh {
+			h := side / 2
+			return mustMesh(viewport3d.MeshData{
+				Positions: []float32{-h, -h, z, h, -h, z, h, h, z, -h, h, z},
+				Normals:   []float32{0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1},
+				Indices16: []uint16{0, 1, 2, 0, 2, 3},
+			})
+		}
+		s := viewport3d.NewScene()
+		s.Add(
+			viewport3d.NewItem(plate(6000, 0), viewport3d.NewUnlitMaterial(viewport3d.UnlitOpts{Color: color32(0xFFE04040)})),
+			viewport3d.NewItem(plate(7000, -1), viewport3d.NewUnlitMaterial(viewport3d.UnlitOpts{Color: color32(0xFF4060E0)})),
+		)
+		cam := viewport3d.NewCamera(viewport3d.CameraOpts{Up: vecmath.Vec3Y, Distance: 10000, Near: cadNear,
+			Orientation: vecmath.NewQuatAxisAngle(vecmath.Vec3X, -0.9)})
+		cam.SetViewportSize(ui.Size{Width: W, Height: H})
+		cam.SetBounds(s.Bounds())
+		return s, cam, nil
+	}}
 }
 
 // gridCase is the part on a grid in the plane y = -0.5, seen by the camera that the function makes.

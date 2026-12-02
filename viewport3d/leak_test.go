@@ -66,113 +66,119 @@ func leakModel(t *testing.T) *model.Model {
 // TestLeaksModel opens a model into a scene, draws it, closes it and draws again, 100 times (the "open and close" of
 // examples/cad): its meshes, materials and textures are made on the device and released, and nothing stays.
 func TestLeaksModel(t *testing.T) {
-	scene := viewport3d.NewScene()
-	rig := newDrawRigOpts(t, scene, frontCamera(), gpu.TextureFormatDepth32Float, gluttertest.Opts{GPU: true, DiscardScenes: true})
-	rec := rig.rec
-	rec.Device().CompleteReadsOnSubmit, rec.Device().Quiet = true, true
-	dev := rig.frame.Device
-	m := leakModel(t)
-	openClose := func() {
-		u, err := viewport3d.Upload(context.Background(), dev, m, viewport3d.UploadOpts{FirstPickID: 1})
-		if err != nil {
-			t.Fatal(err)
+	eachDevice(t, func(t *testing.T, compat bool) {
+		scene := viewport3d.NewScene()
+		rig := newDrawRigOpts(t, compat, scene, frontCamera(), gpu.TextureFormatDepth32Float, gluttertest.Opts{DiscardScenes: true})
+		rec := rig.rec
+		rec.Device().CompleteReadsOnSubmit, rec.Device().Quiet = true, true
+		dev := rig.frame.Device
+		m := leakModel(t)
+		openClose := func() {
+			u, err := viewport3d.Upload(context.Background(), dev, m, viewport3d.UploadOpts{FirstPickID: 1})
+			if err != nil {
+				t.Fatal(err)
+			}
+			scene.Add(u.Items()...)
+			rig.redraw()
+			rec.CompleteReads()
+			if st := rig.r.Stats(); st.Draws == 0 {
+				t.Fatalf("the model drew nothing: %+v", st)
+			}
+			scene.Remove(u.Items()...)
+			u.Release()
+			rig.redraw()
+			rec.CompleteReads()
+			rig.ts.ClearLogs()
+			rec.ClearLogs()
 		}
-		scene.Add(u.Items()...)
-		rig.redraw()
-		rec.CompleteReads()
-		if st := rig.r.Stats(); st.Draws == 0 {
-			t.Fatalf("the model drew nothing: %+v", st)
+		// The first time makes the renderer's own pipelines for the kinds of surface that the model has, which stay.
+		openClose()
+		base := dev.Resources().Total()
+		baseLive := rec.Device().Live()
+		leaktest.Run(t, "viewport3d/model", func() func() { return openClose },
+			leaktest.Opts{N: 100, Warmup: 10, Counters: leakCounters(rig.ts, rec)})
+		if got := dev.Resources().Total(); got != base {
+			t.Errorf("a model opened and closed 400 times left %d GPU resources alive (%d before)", got, base)
 		}
-		scene.Remove(u.Items()...)
-		u.Release()
-		rig.redraw()
-		rec.CompleteReads()
-		rig.ts.ClearLogs()
-		rec.ClearLogs()
-	}
-	// The first time makes the renderer's own pipelines for the kinds of surface that the model has, which stay.
-	openClose()
-	base := dev.Resources().Total()
-	baseLive := rec.Device().Live()
-	leaktest.Run(t, "viewport3d/model", func() func() { return openClose },
-		leaktest.Opts{N: 100, Warmup: 10, Counters: leakCounters(rig.ts, rec)})
-	if got := dev.Resources().Total(); got != base {
-		t.Errorf("a model opened and closed 400 times left %d GPU resources alive (%d before)", got, base)
-	}
-	if got := rec.Device().Live(); got != baseLive {
-		t.Errorf("the device holds %+v after the model was closed 400 times, %+v before", got, baseLive)
-	}
+		if got := rec.Device().Live(); got != baseLive {
+			t.Errorf("the device holds %+v after the model was closed 400 times, %+v before", got, baseLive)
+		}
+	})
 }
 
 // TestLeaksView resizes a 3D view 1,000 times, with a part in it and a pick now and then: each size makes new targets, and the
 // renderer's buffers and pipelines stay.
 func TestLeaksView(t *testing.T) {
-	tests := []struct {
-		name string
-		step func(ts *gluttertest.Tester, scene *viewport3d.Scene, cam *viewport3d.Camera, ctl *viewport3d.ViewController, i int)
-	}{
-		{"resizes", func(ts *gluttertest.Tester, scene *viewport3d.Scene, cam *viewport3d.Camera, ctl *viewport3d.ViewController, i int) {
-		}},
-		{"resizes with picks", func(ts *gluttertest.Tester, scene *viewport3d.Scene, cam *viewport3d.Camera, ctl *viewport3d.ViewController, i int) {
-			if i%3 == 0 {
-				ctl.Pick(ui.Offset{Dx: 40, Dy: 30}, func(viewport3d.PickResult, error) {})
-			}
-		}},
-		{"resizes with the pixel ratio and the camera moving", func(ts *gluttertest.Tester, scene *viewport3d.Scene, cam *viewport3d.Camera, ctl *viewport3d.ViewController, i int) {
-			ts.SetDevicePixelRatio(float64(1 + i%3))
-			cam.Orbit(0.01, 0.005)
-		}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			scene := viewport3d.NewScene()
-			scene.Add(scenetest.Part()...)
-			cam := scenetest.Isometric(scene, 200, 100)
-			ctl := viewport3d.NewViewController()
-			ts := gluttertest.New(t, gluttertest.Opts{GPU: true, DiscardScenes: true})
-			rec := ts.GPUDevice()
-			rec.Device().CompleteReadsOnSubmit, rec.Device().Quiet = true, true
-			leaktest.Run(t, "viewport3d/view/"+tt.name, func() func() {
-				i := 0
-				return func() {
-					tt.step(ts, scene, cam, ctl, i)
-					ts.PumpWidget(NewCenter(NewSizedBox(viewport3d.NewView(scene, cam, viewport3d.ViewOpts{Controller: ctl}),
-						SizedBoxOpts{Width: foundation.Some(float64(60 + i%37)), Height: foundation.Some(float64(40 + i%23))})))
-					ts.Pump(16 * time.Millisecond)
-					rec.CompleteReads()
-					ts.Pump(16 * time.Millisecond)
-					ts.ClearLogs()
-					rec.ClearLogs()
-					i++
+	eachDevice(t, func(t *testing.T, compat bool) {
+		tests := []struct {
+			name string
+			step func(ts *gluttertest.Tester, scene *viewport3d.Scene, cam *viewport3d.Camera, ctl *viewport3d.ViewController, i int)
+		}{
+			{"resizes", func(ts *gluttertest.Tester, scene *viewport3d.Scene, cam *viewport3d.Camera, ctl *viewport3d.ViewController, i int) {
+			}},
+			{"resizes with picks", func(ts *gluttertest.Tester, scene *viewport3d.Scene, cam *viewport3d.Camera, ctl *viewport3d.ViewController, i int) {
+				if i%3 == 0 {
+					ctl.Pick(ui.Offset{Dx: 40, Dy: 30}, func(viewport3d.PickResult, error) {})
 				}
-			}, leaktest.Opts{N: 250, Warmup: 20, Counters: leakCounters(ts, rec)})
-		})
-	}
+			}},
+			{"resizes with the pixel ratio and the camera moving", func(ts *gluttertest.Tester, scene *viewport3d.Scene, cam *viewport3d.Camera, ctl *viewport3d.ViewController, i int) {
+				ts.SetDevicePixelRatio(float64(1 + i%3))
+				cam.Orbit(0.01, 0.005)
+			}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				scene := viewport3d.NewScene()
+				scene.Add(scenetest.Part()...)
+				cam := scenetest.Isometric(scene, 200, 100)
+				ctl := viewport3d.NewViewController()
+				ts := newGPUTester(t, compat, gluttertest.Opts{DiscardScenes: true})
+				rec := ts.GPUDevice()
+				rec.Device().CompleteReadsOnSubmit, rec.Device().Quiet = true, true
+				leaktest.Run(t, "viewport3d/view/"+tt.name, func() func() {
+					i := 0
+					return func() {
+						tt.step(ts, scene, cam, ctl, i)
+						ts.PumpWidget(NewCenter(NewSizedBox(viewport3d.NewView(scene, cam, viewport3d.ViewOpts{Controller: ctl}),
+							SizedBoxOpts{Width: foundation.Some(float64(60 + i%37)), Height: foundation.Some(float64(40 + i%23))})))
+						ts.Pump(16 * time.Millisecond)
+						rec.CompleteReads()
+						ts.Pump(16 * time.Millisecond)
+						ts.ClearLogs()
+						rec.ClearLogs()
+						i++
+					}
+				}, leaktest.Opts{N: 250, Warmup: 20, Counters: leakCounters(ts, rec)})
+			})
+		}
+	})
 }
 
 // TestLeaksDeviceLoss loses the device under a 3D view with a model in it, over and over: the renderer lets go of what it held on
 // the lost device and makes it again on the new one, and the meshes of the scene are uploaded to each.
 func TestLeaksDeviceLoss(t *testing.T) {
-	scene := viewport3d.NewScene()
-	scene.Add(scenetest.Part()...)
-	cam := scenetest.Isometric(scene, 200, 100)
-	ts := gluttertest.New(t, gluttertest.Opts{GPU: true, DiscardScenes: true})
-	rec := ts.GPUDevice()
-	rec.Device().CompleteReadsOnSubmit, rec.Device().Quiet = true, true
-	view := viewport3d.NewView(scene, cam)
-	ts.PumpWidget(NewCenter(NewSizedBox(view, SizedBoxOpts{Width: foundation.Some(200.0), Height: foundation.Some(100.0)})))
-	leaktest.Run(t, "viewport3d/device-loss", func() func() {
-		return func() {
-			rec.Lose()
-			cam.Orbit(0.01, 0) // the view draws on the new device
-			ts.Pump(16 * time.Millisecond)
-			ts.Pump(16 * time.Millisecond)
-			rec.CompleteReads()
-			ts.ClearLogs()
-			rec.ClearLogs()
+	eachDevice(t, func(t *testing.T, compat bool) {
+		scene := viewport3d.NewScene()
+		scene.Add(scenetest.Part()...)
+		cam := scenetest.Isometric(scene, 200, 100)
+		ts := newGPUTester(t, compat, gluttertest.Opts{DiscardScenes: true})
+		rec := ts.GPUDevice()
+		rec.Device().CompleteReadsOnSubmit, rec.Device().Quiet = true, true
+		view := viewport3d.NewView(scene, cam)
+		ts.PumpWidget(NewCenter(NewSizedBox(view, SizedBoxOpts{Width: foundation.Some(200.0), Height: foundation.Some(100.0)})))
+		leaktest.Run(t, "viewport3d/device-loss", func() func() {
+			return func() {
+				rec.Lose()
+				cam.Orbit(0.01, 0) // the view draws on the new device
+				ts.Pump(16 * time.Millisecond)
+				ts.Pump(16 * time.Millisecond)
+				rec.CompleteReads()
+				ts.ClearLogs()
+				rec.ClearLogs()
+			}
+		}, leaktest.Opts{N: 100, Warmup: 10, Counters: leakCounters(ts, rec)})
+		if st := rec.Device().Live(); st.Buffers == 0 {
+			t.Errorf("the view has no buffers on the device after the losses: %+v", st)
 		}
-	}, leaktest.Opts{N: 100, Warmup: 10, Counters: leakCounters(ts, rec)})
-	if st := rec.Device().Live(); st.Buffers == 0 {
-		t.Errorf("the view has no buffers on the device after the losses: %+v", st)
-	}
+	})
 }

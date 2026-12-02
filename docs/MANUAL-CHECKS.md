@@ -1403,3 +1403,15 @@ Step 67.6 (Glutter 1.18) gives the web's WebGL 2 renderer the GPU device of pack
 Answers:
 - Firefox: _(not yet recorded)_
 - Chrome with WebGL 2: _(not yet recorded)_
+
+## 67.7 The CAD viewer on WebGL 2
+
+Step 67.7 (Glutter 1.18) checked that the 3D view draws its CAD scenes on the WebGL 2 device: in the headless Chromium and Firefox of the Linux machine every scene without a PBR material matched its golden, the picks found the same items, and two plates 1 mm apart 10 m away showed no z-fighting. What only the owner's browser and hands show (from Glutter's module root):
+
+1. `go run ./cmd/glutter-web serve ./examples/cad`, and open the address it prints in Firefox (no WebGPU on Linux), or in Chrome with `?GLUTTER_RENDERER=webgl` added to the address.
+2. Orbit (a drag of the left button), pan (a drag with Shift, or of the middle button) and zoom (the wheel) around the part: the view follows smoothly, and the edges, the grid and the view cube stay sharp.
+3. Click a piece of the part: it is selected (orange), and the panel names it. Click "Sample": the gear appears, and a click on it selects it.
+
+Answers:
+- Firefox: _(not yet recorded)_
+- Chrome with WebGL 2: _(not yet recorded)_

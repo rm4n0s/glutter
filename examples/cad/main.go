@@ -8,12 +8,13 @@
 //
 // Run it with: go run ./examples/cad
 //
-// It needs a GPU renderer (Vulkan, Direct3D 12 or WebGPU); with another one the view shows its fallback, a line of text.
+// It needs a GPU renderer (Vulkan, Direct3D 12, Metal, WebGPU, or WebGL 2 where the browser has no WebGPU); with another one
+// the view shows its fallback, a line of text.
 //
 // On Windows: go run ./cmd/glutter-windows run ./examples/cad. On the web: go run ./cmd/glutter-web serve ./examples/cad. On
 // Android: go run ./cmd/glutter-android run ./examples/cad.
 //
-// Environment: GLUTTER_BACKEND=x11|wayland (Linux) or win32 (Windows), GLUTTER_RENDERER=vulkan|d3d12|webgpu,
+// Environment: GLUTTER_BACKEND=x11|wayland (Linux) or win32 (Windows), GLUTTER_RENDERER=vulkan|d3d12|webgpu|webgl,
 // GLUTTER_SCREENSHOT=<file.png>, GLUTTER_SCREENSHOT_AFTER=<duration>. In debug builds GLUTTER_DEV_CAD=proof starts with the
 // bracket cut by a plane through its middle, drawn with its edges, and the top of a post picked (the state of the proof pictures).
 package main
@@ -398,7 +399,7 @@ func (s *cadState) Build(bc m.BuildContext) m.Widget {
 			Axes:           &viewport3d.AxesOpts{},
 			ViewCube:       &viewport3d.ViewCubeOpts{},
 			Children:       children,
-			Fallback:       m.NewCenter(m.NewText("This app needs a GPU renderer.")),
+			Fallback:       m.NewCenter(m.NewText("This app needs a GPU renderer: Vulkan, Direct3D 12, Metal, WebGPU or WebGL 2.")),
 		}),
 		m.GestureDetectorOpts{OnTapUp: func(d m.TapUpDetails) { s.pick(d.LocalPosition) }},
 	)

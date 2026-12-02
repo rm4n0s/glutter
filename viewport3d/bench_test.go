@@ -47,7 +47,7 @@ func timedFrames(b *testing.B, rig *drawRig, before func()) {
 
 func benchFrame(b *testing.B, scene *viewport3d.Scene, cam *viewport3d.Camera) {
 	b.Helper()
-	timedFrames(b, newDrawRig(b, scene, cam), nil)
+	timedFrames(b, newDrawRig(b, false, scene, cam), nil)
 }
 
 // BenchmarkFrameMillionTrianglesWithEdges is a steady frame of a part of 1,002,528 triangles with its edges (target: 2 ms of CPU).
@@ -72,5 +72,5 @@ func BenchmarkFrame10000SeparateItems(b *testing.B) {
 // a navigation (the culling and the matrices are made again).
 func BenchmarkFrameAfterTheCameraMoved(b *testing.B) {
 	scene, cam := scenetest.InstancedScene(1920, 1080)
-	timedFrames(b, newDrawRig(b, scene, cam), func() { cam.Orbit(0.001, 0) })
+	timedFrames(b, newDrawRig(b, false, scene, cam), func() { cam.Orbit(0.001, 0) })
 }

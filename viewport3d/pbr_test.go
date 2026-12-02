@@ -71,74 +71,78 @@ func TestPBRMaterialSettersNotifyOnChange(t *testing.T) {
 
 // TestNewEnvironmentChecksItsCube checks the panic of NewEnvironment, with its tag and its route.
 func TestNewEnvironmentChecksItsCube(t *testing.T) {
-	rig := newDrawRig(t, viewport3d.NewScene(), frontCamera())
-	dev := rig.frame.Device
-	make1 := func(kind gpu.TextureKind, layers int, format gpu.TextureFormat, usage gpu.TextureUsage) *gpu.Texture {
-		tex, err := dev.NewTexture(gpu.TextureDesc{Kind: kind, Size: gpu.Extent3D{Width: 4, Height: 4, DepthOrArrayLayers: layers}, Format: format, Usage: usage})
-		if err != nil {
-			t.Fatal(err)
+	eachDevice(t, func(t *testing.T, compat bool) {
+		rig := newDrawRig(t, compat, viewport3d.NewScene(), frontCamera())
+		dev := rig.frame.Device
+		make1 := func(kind gpu.TextureKind, layers int, format gpu.TextureFormat, usage gpu.TextureUsage) *gpu.Texture {
+			tex, err := dev.NewTexture(gpu.TextureDesc{Kind: kind, Size: gpu.Extent3D{Width: 4, Height: 4, DepthOrArrayLayers: layers}, Format: format, Usage: usage})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(tex.Release)
+			return tex
 		}
-		t.Cleanup(tex.Release)
-		return tex
-	}
-	good := make1(gpu.TextureKindCube, 6, gpu.TextureFormatRGBA16Float, gpu.TextureUsageTextureBinding)
-	srgb := make1(gpu.TextureKindCube, 6, gpu.TextureFormatRGBA8Unorm, gpu.TextureUsageTextureBinding)
-	flat := make1(gpu.TextureKind2D, 1, gpu.TextureFormatRGBA8Unorm, gpu.TextureUsageTextureBinding)
-	unsampled := make1(gpu.TextureKindCube, 6, gpu.TextureFormatRGBA8Unorm, gpu.TextureUsageCopySrc)
-	r32 := make1(gpu.TextureKindCube, 6, gpu.TextureFormatR32Float, gpu.TextureUsageTextureBinding)
-	if viewport3d.NewEnvironment(good) == nil || viewport3d.NewEnvironment(srgb) == nil {
-		t.Fatal("a cube of a format that is read gave no environment")
-	}
-	tests := []struct {
-		name string
-		cube *gpu.Texture
-	}{
-		{"no texture", nil},
-		{"a flat texture", flat},
-		{"a cube that cannot be sampled", unsampled},
-		{"a cube of another format", r32},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			skipUnlessDebug(t)
-			wantTag(t, panicOf(func() { viewport3d.NewEnvironment(tt.cube) }), viewport3d.TagEnvironmentInvalid, "NewEnvironment.EnvironmentInvalid")
-		})
-	}
+		good := make1(gpu.TextureKindCube, 6, gpu.TextureFormatRGBA16Float, gpu.TextureUsageTextureBinding)
+		srgb := make1(gpu.TextureKindCube, 6, gpu.TextureFormatRGBA8Unorm, gpu.TextureUsageTextureBinding)
+		flat := make1(gpu.TextureKind2D, 1, gpu.TextureFormatRGBA8Unorm, gpu.TextureUsageTextureBinding)
+		unsampled := make1(gpu.TextureKindCube, 6, gpu.TextureFormatRGBA8Unorm, gpu.TextureUsageCopySrc)
+		r32 := make1(gpu.TextureKindCube, 6, gpu.TextureFormatR32Float, gpu.TextureUsageTextureBinding)
+		if viewport3d.NewEnvironment(good) == nil || viewport3d.NewEnvironment(srgb) == nil {
+			t.Fatal("a cube of a format that is read gave no environment")
+		}
+		tests := []struct {
+			name string
+			cube *gpu.Texture
+		}{
+			{"no texture", nil},
+			{"a flat texture", flat},
+			{"a cube that cannot be sampled", unsampled},
+			{"a cube of another format", r32},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				skipUnlessDebug(t)
+				wantTag(t, panicOf(func() { viewport3d.NewEnvironment(tt.cube) }), viewport3d.TagEnvironmentInvalid, "NewEnvironment.EnvironmentInvalid")
+			})
+		}
+	})
 }
 
 // TestTheEnvironmentIsMadeOnceAndAgainWhenItChanges checks the compute passes of the environment: the default one is made by a pass
 // for the sky and one for the prefiltering, the app's cube by the second only, none of them is made again by a frame that changes
 // nothing, and a change of the environment makes the new one.
 func TestTheEnvironmentIsMadeOnceAndAgainWhenItChanges(t *testing.T) {
-	scene := viewport3d.NewScene()
-	scene.Add(viewport3d.NewItem(scenetest.Sphere(0.5, 12, 6), viewport3d.NewPBRMaterial()))
-	rig := newDrawRig(t, scene, frontCamera())
-	computes := func(calls []string) int { return countPrefix(calls, "BeginComputePass(") }
-	cube, err := rig.frame.Device.NewTexture(gpu.TextureDesc{Kind: gpu.TextureKindCube, Size: gpu.Extent3D{Width: 8, Height: 8, DepthOrArrayLayers: 6}, MipLevelCount: 4,
-		Format: gpu.TextureFormatRGBA16Float, Usage: gpu.TextureUsageTextureBinding})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cube.Release()
-	if n := computes(rig.redraw()); n != 0 {
-		t.Errorf("a frame that changes nothing made %d compute passes", n)
-	}
-	scene.SetStyle(viewport3d.SceneStyle{Environment: viewport3d.NewEnvironment(cube)})
-	if n := computes(rig.redraw()); n != 1 {
-		t.Errorf("the app's environment was made by %d compute passes, want 1", n)
-	}
-	if n := computes(rig.redraw()); n != 0 {
-		t.Errorf("the next frame made %d compute passes", n)
-	}
-	scene.SetStyle(viewport3d.SceneStyle{})
-	if n := computes(rig.redraw()); n != 2 {
-		t.Errorf("the default environment was made by %d compute passes, want 2", n)
-	}
-	// A style that changes only the exposure does not make it again.
-	scene.SetStyle(viewport3d.SceneStyle{Exposure: foundation.Some(2.0)})
-	if n := computes(rig.redraw()); n != 0 {
-		t.Errorf("a new exposure made %d compute passes", n)
-	}
+	eachDevice(t, func(t *testing.T, compat bool) {
+		scene := viewport3d.NewScene()
+		scene.Add(viewport3d.NewItem(scenetest.Sphere(0.5, 12, 6), viewport3d.NewPBRMaterial()))
+		rig := newDrawRig(t, compat, scene, frontCamera())
+		computes := func(calls []string) int { return countPrefix(calls, "BeginComputePass(") }
+		cube, err := rig.frame.Device.NewTexture(gpu.TextureDesc{Kind: gpu.TextureKindCube, Size: gpu.Extent3D{Width: 8, Height: 8, DepthOrArrayLayers: 6}, MipLevelCount: 4,
+			Format: gpu.TextureFormatRGBA16Float, Usage: gpu.TextureUsageTextureBinding})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cube.Release()
+		if n := computes(rig.redraw()); n != 0 {
+			t.Errorf("a frame that changes nothing made %d compute passes", n)
+		}
+		scene.SetStyle(viewport3d.SceneStyle{Environment: viewport3d.NewEnvironment(cube)})
+		if n := computes(rig.redraw()); n != 1 {
+			t.Errorf("the app's environment was made by %d compute passes, want 1", n)
+		}
+		if n := computes(rig.redraw()); n != 0 {
+			t.Errorf("the next frame made %d compute passes", n)
+		}
+		scene.SetStyle(viewport3d.SceneStyle{})
+		if n := computes(rig.redraw()); n != 2 {
+			t.Errorf("the default environment was made by %d compute passes, want 2", n)
+		}
+		// A style that changes only the exposure does not make it again.
+		scene.SetStyle(viewport3d.SceneStyle{Exposure: foundation.Some(2.0)})
+		if n := computes(rig.redraw()); n != 0 {
+			t.Errorf("a new exposure made %d compute passes", n)
+		}
+	})
 }
 
 // TestTheMeshChecksThePBRAttributes checks MeshInvalid for the attributes of the PBR material that do not fit the vertices.
@@ -258,19 +262,21 @@ func TestAnItemsSkinAndMorphWeights(t *testing.T) {
 
 // TestTheStyleResolvesTheShadowAndTheToneMapping checks the defaults of the new parts of the style and their names.
 func TestTheStyleResolvesTheShadowAndTheToneMapping(t *testing.T) {
-	for tm, name := range map[viewport3d.ToneMapping]string{viewport3d.ToneMappingUnspecified: "PBR Neutral", viewport3d.ToneMappingNeutral: "PBR Neutral",
-		viewport3d.ToneMappingACES: "ACES", viewport3d.ToneMappingNone: "none"} {
-		if tm.String() != name {
-			t.Errorf("%d is %q, want %q", tm, tm.String(), name)
+	eachDevice(t, func(t *testing.T, compat bool) {
+		for tm, name := range map[viewport3d.ToneMapping]string{viewport3d.ToneMappingUnspecified: "PBR Neutral", viewport3d.ToneMappingNeutral: "PBR Neutral",
+			viewport3d.ToneMappingACES: "ACES", viewport3d.ToneMappingNone: "none"} {
+			if tm.String() != name {
+				t.Errorf("%d is %q, want %q", tm, tm.String(), name)
+			}
 		}
-	}
-	// A frame whose style has a shadow map of an absurd size still draws, with the size kept in range.
-	scene := viewport3d.NewScene()
-	scene.SetStyle(viewport3d.SceneStyle{Lights: sun(), Shadow: viewport3d.ShadowStyle{Enabled: true, Size: 1 << 20, Strength: foundation.Some(7.0), Light: -4}})
-	scene.Add(viewport3d.NewItem(scenetest.Sphere(0.5, 12, 6), viewport3d.NewPBRMaterial()))
-	rig := newDrawRig(t, scene, frontCamera())
-	calls := rig.redraw()
-	if !strings.Contains(strings.Join(pipelinesOf(calls), ","), "shadow") {
-		t.Errorf("no shadow pass: %v", pipelinesOf(calls))
-	}
+		// A frame whose style has a shadow map of an absurd size still draws, with the size kept in range.
+		scene := viewport3d.NewScene()
+		scene.SetStyle(viewport3d.SceneStyle{Lights: sun(), Shadow: viewport3d.ShadowStyle{Enabled: true, Size: 1 << 20, Strength: foundation.Some(7.0), Light: -4}})
+		scene.Add(viewport3d.NewItem(scenetest.Sphere(0.5, 12, 6), viewport3d.NewPBRMaterial()))
+		rig := newDrawRig(t, compat, scene, frontCamera())
+		calls := rig.redraw()
+		if !strings.Contains(strings.Join(pipelinesOf(calls), ","), "shadow") {
+			t.Errorf("no shadow pass: %v", pipelinesOf(calls))
+		}
+	})
 }

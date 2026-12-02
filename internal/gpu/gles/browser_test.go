@@ -3,22 +3,30 @@
 package gles_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"image"
+	"image/draw"
+	"image/png"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/glutter/internal/goldens"
 	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/explicit/devicetest"
 	"github.com/rm4n0s/glutter/internal/gpu/gles/resourcetest"
 	"github.com/rm4n0s/glutter/internal/gpu/gputest"
 	"github.com/rm4n0s/glutter/internal/issues"
 	"github.com/rm4n0s/glutter/internal/proof"
+	"github.com/rm4n0s/glutter/internal/scenetest"
 	"github.com/rm4n0s/glutter/internal/webtest"
 	"github.com/rm4n0s/glutter/internal/webtool"
 )
@@ -618,4 +626,112 @@ func TestBrowserAViewDrawsAgainAfterTheContextIsRestored(t *testing.T) {
 			t.Errorf("the view did not draw on the new device: %d paints on it, %d while lost, %d after", res.NewDevicePaints, res.PaintsWhileOff, res.PaintsAfter)
 		}
 	})
+}
+
+// TestBrowserViewport3DScenesOnWebGL draws every scene of internal/scenetest that uses no PBR material (steps 67.8 and
+// 67.9 add those) through package gpu on the GPU device of the WebGL 2 renderer, and compares each picture with its
+// golden, which Vulkan on lavapipe made, within gputest.ScenesTolerance, as TestBrowserViewport3DScenes does on WebGPU;
+// it makes the pick checks of internal/scenetest; and in depth-plates no pixel of the farther plate shows through the
+// nearer one, 1 mm in front of it at 10 m (step 67.7, SPEC §27.13).
+func TestBrowserViewport3DScenesOnWebGL(t *testing.T) {
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Error  string `json:"error"`
+			Scenes []struct {
+				Name  string `json:"name"`
+				PNG   string `json:"png"`
+				Error string `json:"error"`
+			} `json:"scenes"`
+			Picks []struct {
+				Name    string `json:"name"`
+				Problem string `json:"problem"`
+				Error   string `json:"error"`
+			} `json:"picks"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"viewport3d"}}, 5*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.Error != "" {
+			t.Fatal(res.Error)
+		}
+		var want []string
+		for _, c := range scenetest.Cases() {
+			if !strings.HasPrefix(c.Name, "pbr-") {
+				want = append(want, c.Name)
+			}
+		}
+		var got []string
+		for _, s := range res.Scenes {
+			got = append(got, s.Name)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("the program drew %v, want %v", got, want)
+		}
+		if n := len(scenetest.PickChecks()); len(res.Picks) != n {
+			t.Errorf("the program made %d picks, want %d", len(res.Picks), n)
+		}
+		for _, p := range res.Picks {
+			if p.Error != "" || p.Problem != "" {
+				t.Errorf("pick of %s: %s %s", p.Name, p.Error, p.Problem)
+			}
+		}
+		for _, s := range res.Scenes {
+			if s.Error != "" {
+				t.Errorf("%s: %s", s.Name, s.Error)
+				continue
+			}
+			raw, err := base64.StdEncoding.DecodeString(s.PNG)
+			if err != nil {
+				t.Errorf("%s: %v", s.Name, err)
+				continue
+			}
+			img, err := png.Decode(bytes.NewReader(raw))
+			if err != nil {
+				t.Errorf("%s: %v", s.Name, err)
+				continue
+			}
+			golden, err := goldens.ReadPNG(filepath.Join("..", "..", "..", "viewport3d", "testdata", "goldens", s.Name+".png"))
+			if err != nil {
+				t.Errorf("%s: %v", s.Name, err)
+				continue
+			}
+			pic := image.NewRGBA(img.Bounds())
+			draw.Draw(pic, img.Bounds(), img, img.Bounds().Min, draw.Src)
+			if pic.Bounds() != golden.Bounds() {
+				t.Errorf("%s: the picture is %v, the golden %v", s.Name, pic.Bounds(), golden.Bounds())
+				continue
+			}
+			if s.Name == "depth-plates" {
+				if n := showThrough(pic, golden); n != 0 {
+					t.Errorf("depth-plates: %d pixels of the farther plate show through the nearer one (z-fighting)", n)
+				}
+			}
+			gputest.ScenesTolerance.Check(t, s.Name, gputest.DiffRect(pic, golden, golden.Bounds()))
+		}
+	})
+}
+
+// showThrough counts the pixels of the picture of depth-plates that are inside the nearer (red) plate of the golden,
+// with a margin of two pixels from its edges, and are not red: the farther (blue) plate showing through.
+func showThrough(pic, golden *image.RGBA) int {
+	red := func(img *image.RGBA, x, y int) bool {
+		c := img.RGBAAt(x, y)
+		return c.R > 160 && c.B < 120
+	}
+	n := 0
+	b := golden.Bounds()
+	for y := b.Min.Y + 2; y < b.Max.Y-2; y++ {
+		for x := b.Min.X + 2; x < b.Max.X-2; x++ {
+			inside := true
+			for dy := -2; dy <= 2 && inside; dy++ {
+				for dx := -2; dx <= 2 && inside; dx++ {
+					inside = red(golden, x+dx, y+dy)
+				}
+			}
+			if inside && !red(pic, x, y) {
+				n++
+			}
+		}
+	}
+	return n
 }

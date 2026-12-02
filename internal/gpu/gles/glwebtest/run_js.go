@@ -50,8 +50,10 @@ func run() error {
 		return engineApp(mode)
 	case "viewrestore":
 		return viewRestoreApp()
+	case "viewport3d":
+		postResult(viewport3D())
 	default:
-		return errors.New(tagGLWebTestModeUnknown, "the query parameter mode is not parity, issue, unavailable, loss, glsl, resources, scenes, gpuloss, gpuapi, texture, choose, restore or viewrestore", "mode", mode)
+		return errors.New(tagGLWebTestModeUnknown, "the query parameter mode is not parity, issue, unavailable, loss, glsl, resources, scenes, gpuloss, gpuapi, texture, choose, restore, viewrestore or viewport3d", "mode", mode)
 	}
 	// The result is posted by an asynchronous call: the program stays until the test has it, so
 	// that its ending is not taken for the program's failure.

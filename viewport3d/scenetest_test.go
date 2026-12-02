@@ -8,14 +8,16 @@ import (
 )
 
 func TestRenderFailsWhenThePixelsDoNotArrive(t *testing.T) {
-	rig := newDrawRig(t, viewport3d.NewScene(), frontCamera())
-	c := scenetest.Cases()[0]
-	// A wait that runs nothing leaves the read of the picture unfinished.
-	img, err := scenetest.Render(rig.frame.Device, func(func() bool) {}, c)
-	if img != nil {
-		t.Errorf("got a picture of %v", img.Bounds())
-	}
-	wantTag(t, err, scenetest.TagReadbackFailed, "Render->RenderAsking.SceneReadbackFailed")
+	eachDevice(t, func(t *testing.T, compat bool) {
+		rig := newDrawRig(t, compat, viewport3d.NewScene(), frontCamera())
+		c := scenetest.Cases()[0]
+		// A wait that runs nothing leaves the read of the picture unfinished.
+		img, err := scenetest.Render(rig.frame.Device, func(func() bool) {}, c)
+		if img != nil {
+			t.Errorf("got a picture of %v", img.Bounds())
+		}
+		wantTag(t, err, scenetest.TagReadbackFailed, "Render->RenderAsking.SceneReadbackFailed")
+	})
 }
 
 func TestEveryCaseHasANameASizeAndABuilder(t *testing.T) {

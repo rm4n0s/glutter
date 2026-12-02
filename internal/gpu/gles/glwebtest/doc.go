@@ -18,11 +18,21 @@
 //   - gpuloss: starts a read on the GPU device, loses the context, tells the device (Lose), reports
 //     what the read and Begin got, has the context restored and draws a scene of devicetest on a
 //     new device over it (step 67.5, SPEC §27.13)
+//   - gpuapi: runs package gpu over the GPU device that the renderer opens at its first frame: a
+//     triangle read back, the loss of the context, the calls on the lost device, the device opened
+//     after the restoration, and a leak (step 67.6)
+//   - texture: draws the texture layers of step 30.5 (8-bit, BGRA, half float) with the renderer and
+//     its GPU device, and compares each frame with the software renderer's (step 67.6)
+//   - viewport3d: draws the scenes of internal/scenetest that use no PBR material through package gpu
+//     on the renderer's GPU device, posts each picture as a PNG for the test to compare with the
+//     goldens of viewport3d, and makes the pick checks (step 67.7)
 //   - choose: runs a small Material app through the engine and reports the kind of context its
 //     canvas ended up with, and what RunApp returned (the query parameter "poison" makes
 //     getContext("webgl2") answer null, as a browser without WebGL 2 does)
 //   - restore: the same app, with the context lost and restored while it is idle, counting the
 //     animation frames that were asked for
+//   - viewrestore: an app with a gpu.View, with the context lost and restored: the view's OnDispose
+//     and OnInit, and its frames on the new device (step 67.6)
 //
 // It only does something on the web; elsewhere it says so and exits. It is built by the tests with
 // the web build tool (webtool.Build), not run by hand.
