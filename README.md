@@ -454,7 +454,11 @@ looked at); `docs/MANUAL-CHECKS.md` 42.1 lists those. A page in a background tab
 shown, as in every browser. Other engines were not tried.
 
 **Renderers.** The page tries WebGPU, then WebGL 2, then a software renderer on a 2D canvas, once, at the
-first frame. `?GLUTTER_RENDERER=webgpu|webgl|soft` in the page's address (or `RunAppOpts.Renderer`)
+first frame. From 1.18 the WebGL 2 renderer also gives package `gpu` a device, so the 3D view and
+`gpu.View` draw there: `examples/gpu-triangle`, `examples/cad` and `examples/game3d` run in Firefox on Linux
+and in Chrome without WebGPU (in headless Chromium 158 on the Radeon RX 6800M, `cad` orbiting draws 58 frames
+a second on WebGL 2 and `game3d` 120, the browser's own rate; [docs/PERFORMANCE.md](docs/PERFORMANCE.md)
+has the numbers). `?GLUTTER_RENDERER=webgpu|webgl|soft` in the page's address (or `RunAppOpts.Renderer`)
 chooses one; a name never falls back, and a browser that cannot give it shows the error in the page. Any
 query parameter that starts with `GLUTTER_` is the program's environment variable of that name. From 1.18
 the page does not keep a WebGPU adapter that draws on the CPU (SwiftShader and the like): it goes on to

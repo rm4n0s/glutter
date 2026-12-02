@@ -111,7 +111,7 @@ func (d *Device) newTexture(w, h int, format TextureFormat) (*Texture, error) {
 	t := &Texture{id: d.gl.genTexture(), w: w, h: h, format: format, dev: d, inUse: true}
 	d.bindTextureID(0, t.id)
 	d.gl.texImage2D(glTexture2D, 0, internal, int32(w), int32(h), glFormat, kind, nil)
-	if err := d.checkError("texImage2D"); err != nil {
+	if err := d.checkWrite("texImage2D"); err != nil {
 		d.bindTextureID(0, 0)
 		d.gl.deleteTexture(t.id)
 		return nil, err
@@ -190,7 +190,7 @@ func (d *Device) UploadTexture(t *Texture, x, y, w, h int, pixels []byte) error 
 	}
 	d.bindTextureID(0, t.id)
 	d.gl.texSubImage2D(glTexture2D, 0, int32(x), int32(y), int32(w), int32(h), glFormat, kind, pixels)
-	return d.checkError("texSubImage2D")
+	return d.checkWrite("texSubImage2D")
 }
 
 // CopyFramebuffer copies the w x h pixels at x, y (counted from the bottom left)
@@ -206,7 +206,7 @@ func (d *Device) CopyFramebuffer(unit int, t *Texture, x, y, w, h int) error {
 		d.gl.activeTexture(glTexture0 + uint32(unit))
 	}
 	d.gl.copyTexSubImage2D(glTexture2D, 0, 0, 0, int32(x), int32(y), int32(w), int32(h))
-	return d.checkError("copyTexSubImage2D")
+	return d.checkWrite("copyTexSubImage2D")
 }
 
 // GenerateMipmaps builds the mipmap chain of a texture from its level 0.
@@ -268,7 +268,7 @@ func (d *Device) AcquireBuffer(target uint32, size int) (*Buffer, error) {
 	b := &Buffer{id: d.gl.genBuffer(), target: target, capacity: capacity, dev: d, inUse: true}
 	d.bindBufferTarget(target, b.id)
 	d.gl.bufferData(target, capacity, nil, glStreamDraw)
-	if err := d.checkError("bufferData"); err != nil {
+	if err := d.checkWrite("bufferData"); err != nil {
 		d.gl.deleteBuffer(b.id)
 		return nil, err
 	}
@@ -325,7 +325,7 @@ func (d *Device) UploadBuffer(b *Buffer, data []byte) error {
 	if len(data) > 0 {
 		d.gl.bufferSubData(b.target, 0, data)
 	}
-	return d.checkError("bufferSubData")
+	return d.checkWrite("bufferSubData")
 }
 
 type framebufferKey struct {

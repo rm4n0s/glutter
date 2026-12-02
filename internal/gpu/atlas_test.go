@@ -209,3 +209,36 @@ func TestAtlasClear(t *testing.T) {
 		t.Errorf("first tile after Clear = %+v", e)
 	}
 }
+
+// TestLeaksNoEmptyTilesInTheAtlas: the empty tiles of shapes that are not drawn again are let go. A view whose shapes
+// change at every frame (examples/cad orbiting: the view cube's paths in a new transform each time) stores new empty tiles
+// in every frame; before step 67.11 nothing evicted an empty tile, so the atlas grew for as long as the app ran, and the
+// search for a slot to evict walked them all. The tiles of the current frame are kept, however many there are.
+func TestLeaksNoEmptyTilesInTheAtlas(t *testing.T) {
+	a := NewAtlas[int](64, 1)
+	key := 0
+	for frame := 0; frame < 3*maxEmptyTiles/100; frame++ {
+		a.BeginFrame()
+		for i := 0; i < 100; i++ {
+			mustPut(t, a, key, 0, 0)
+			key++
+		}
+		mustPut(t, a, key, 5, 5) // and a tile with a slot
+		key++
+	}
+	if got := a.Stats().Entries; got > maxEmptyTiles+101 {
+		t.Errorf("after %d frames of new empty tiles the atlas holds %d entries, want at most %d", 3*maxEmptyTiles/100, got, maxEmptyTiles+101)
+	}
+	// One frame of more empty tiles than the atlas keeps: every one stays until the frame ends.
+	a.BeginFrame()
+	first := key
+	for i := 0; i < maxEmptyTiles+10; i++ {
+		mustPut(t, a, key, 0, 0)
+		key++
+	}
+	for k := first; k < key; k++ {
+		if a.Get(k) == nil {
+			t.Fatalf("the empty tile %d of the frame was evicted in the frame", k)
+		}
+	}
+}

@@ -1439,3 +1439,16 @@ Step 67.10 (Glutter 1.18) stops `auto` from keeping a WebGPU adapter that draws 
 Answers:
 - Chrome with only "Unsafe WebGPU": _(not yet recorded)_
 - Chrome with Vulkan too: _(not yet recorded)_
+
+## 67.11 The 3D examples on WebGL 2 on real machines
+
+Step 67.11 (Glutter 1.18) measured the 3D examples on WebGL 2 and WebGPU in headless Chromium on the Linux machine (`docs/PERFORMANCE.md`, "3D on WebGL 2") and in headless Firefox through the browser tests. What only real browsers on real machines show (from Glutter's module root, `go run ./cmd/glutter-web serve ./examples/<name>`, then the address it prints):
+
+1. Firefox on the owner's Linux machine (WebGL 2): `examples/gpu-triangle` turns smoothly; `examples/cad` orbits, pans and zooms smoothly with the mouse, and a click selects a face; `examples/game3d` plays a round smoothly with the keys.
+2. Safari on the Mac with `?GLUTTER_RENDERER=webgl` added to the address: the same three.
+3. A phone's browser without WebGPU (Firefox on Android, or Chrome on an Android phone whose WebGPU is off): `gpu-triangle` and `cad` draw and answer touch; `game3d` draws its level.
+
+Answers:
+- Firefox on Linux: _(not yet recorded)_
+- Safari with WebGL 2: _(not yet recorded)_
+- A phone's browser: _(not yet recorded)_

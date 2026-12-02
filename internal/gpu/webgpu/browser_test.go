@@ -699,3 +699,30 @@ func TestBrowserViewport3DScenes(t *testing.T) {
 		}
 	})
 }
+
+// TestBrowserBenchMillionTrianglesOnWebGPU is TestBrowserBenchMillionTrianglesOnWebGL of internal/gpu/gles on the browser's
+// WebGPU: the million triangles of SPEC §27.10, 300 frames, and the numbers in the log (step 67.11).
+func TestBrowserBenchMillionTrianglesOnWebGPU(t *testing.T) {
+	eachBrowserWithWebGPU(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Error      string                 `json:"error"`
+			Renderer   string                 `json:"renderer"`
+			Validation []string               `json:"validation"`
+			Bench      *scenetest.BenchReport `json:"bench"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"viewport3d"}, "bench": {"1"}}, 5*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.Error != "" {
+			t.Fatal(res.Error)
+		}
+		if len(res.Validation) != 0 {
+			t.Errorf("the browser reported %d validation errors, the first: %s", len(res.Validation), res.Validation[0])
+		}
+		if res.Bench == nil || res.Bench.Error != "" || res.Bench.Draws == 0 || res.Bench.FPS <= 0 {
+			t.Fatalf("the benchmark did not run: %+v", res.Bench)
+		}
+		t.Logf("%s, %s: %.1f frames a second, %.2f ms of the main thread a frame, %d draws a frame (%d frames)",
+			b, res.Renderer, res.Bench.FPS, res.Bench.CPUMs, res.Bench.Draws, res.Bench.Frames)
+	})
+}

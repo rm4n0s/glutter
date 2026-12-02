@@ -152,7 +152,7 @@ func (r *Renderer) drawFrame(f *frame, w, h int) error {
 			return err
 		}
 	}
-	return d.checkError("draw frame")
+	return d.checkFrame("draw frame")
 }
 
 // enter makes the target the one drawn into.

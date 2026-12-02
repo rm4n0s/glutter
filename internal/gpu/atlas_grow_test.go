@@ -213,7 +213,16 @@ func checkAtlas[K comparable](t *testing.T, a *Atlas[K], at string) {
 			t.Fatalf("%s: the page %d has %d tiles, counts %d and has %d free slots of %d", at, i, n, p.used, len(p.free), p.side*p.side)
 		}
 	}
-	if a.lru.Len() != len(a.entries) {
-		t.Fatalf("%s: %d tiles, %d in the order of use", at, len(a.entries), a.lru.Len())
+	queued := 0
+	for q, l := range a.lru {
+		queued += l.Len()
+		for el := l.Front(); el != nil; el = el.Next() {
+			if e := el.Value.(*AtlasEntry[int]); e.queue != q || (e.Empty != (q == emptyQueue)) || (!e.Empty && queueOf(e.class) != q) {
+				t.Fatalf("%s: the tile %v is in the order of use of the list %d", at, e.Key, q)
+			}
+		}
+	}
+	if queued != len(a.entries) {
+		t.Fatalf("%s: %d tiles, %d in the order of use", at, len(a.entries), queued)
 	}
 }

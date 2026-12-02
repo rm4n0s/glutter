@@ -24,6 +24,9 @@ type viewport3DResult struct {
 	Scenes []viewport3DScene `json:"scenes"`
 	// Picks are the picks of internal/scenetest (SPEC §27.8), each with what was wrong with it, or nothing.
 	Picks []viewport3DPick `json:"picks"`
+	// Bench is the measurement of the million triangles of SPEC §27.10, with the query parameter bench, in place of the
+	// scenes and the picks (step 67.11).
+	Bench *scenetest.BenchReport `json:"bench,omitempty"`
 }
 
 // viewport3DPick is the result of one pick check: its name, what was wrong ("" for nothing) and the error that kept it
@@ -83,6 +86,15 @@ func viewport3D() viewport3DResult {
 	d, err := gpu.DeviceOfBinding(app.Binding)
 	if err != nil {
 		res.Error = "DeviceOfBinding: " + describe(err)
+		return res
+	}
+	if param("bench") != "" {
+		scene, cam := scenetest.TerraceScene(scenetest.BenchWidth, scenetest.BenchHeight)
+		rep := scenetest.RunBench(d, func() {
+			_ = r.Render(s, nil, size, 1) // it polls the device; a failed frame shows as frames that never finish
+			app.RunPosted()
+		}, scene, cam, 300)
+		res.Bench = &rep
 		return res
 	}
 	wait := func(done func() bool) {

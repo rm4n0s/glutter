@@ -64,6 +64,12 @@ type Device struct {
 	// cache keeps the binaries of the linked programs between runs; nil when there is none.
 	cache ProgramCache
 	progs ProgramStats
+	// webgl is whether the context is WebGL 2. Its getError is a round trip to the browser's GPU process
+	// (Chromium), which cost more than half of the main thread when every upload of a tile of the coverage
+	// atlas asked it (step 67.11), so the writes into textures and buffers and their allocations are not
+	// checked one by one there, and the frames are checked once in webglErrorFrames: GL keeps the first error
+	// until it is asked, so the next check finds it.
+	webgl bool
 }
 
 // ProgramCache keeps the binaries of linked programs between runs: shadercache.Cache is one. The key says
@@ -161,6 +167,7 @@ func newDevice(gl glAPI) (*Device, error) {
 	for i, n := uint32(0), uint32(gl.getInteger(glNumExtensions)); i < n; i++ {
 		d.caps.Extensions[gl.getStringi(glExtensions, i)] = true
 	}
+	d.webgl = webglVersion.MatchString(d.caps.Version)
 	d.resetState()
 	return d, nil
 }
@@ -492,6 +499,27 @@ func (d *Device) checkError(operation string) error {
 		return errors.New(tagGLError, "OpenGL reported an error", "operation", operation, "gl_error", fmt.Sprintf("0x%x", code))
 	}
 	return nil
+}
+
+// checkWrite is checkError after a write into a texture or a buffer, or its allocation: nothing on WebGL, where the
+// check of a later frame finds the error (Device.webgl).
+func (d *Device) checkWrite(operation string) error {
+	if d.webgl {
+		return nil
+	}
+	return d.checkError(operation)
+}
+
+// webglErrorFrames is how often the frames are checked for an error on WebGL: once in this many (half a second at
+// 60 frames a second).
+const webglErrorFrames = 30
+
+// checkFrame is checkError at the end of a frame: on WebGL only once in webglErrorFrames frames (Device.webgl).
+func (d *Device) checkFrame(operation string) error {
+	if d.webgl && d.frame%webglErrorFrames != 0 {
+		return nil
+	}
+	return d.checkError(operation)
 }
 
 // Program is a linked shader program, with its uniform and attribute locations

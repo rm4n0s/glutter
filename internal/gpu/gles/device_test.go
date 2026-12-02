@@ -682,3 +682,71 @@ func TestTextureEditsUseUnitZero(t *testing.T) {
 const (
 	tagMissing = "Missing"
 )
+
+// TestWebGLChecksTheWritesAtTheEndOfTheFrame: on WebGL a write into a texture or a buffer, or its allocation, does not ask
+// getError, a round trip to the browser's GPU process that cost more than half of examples/cad's main thread when every tile
+// of the coverage atlas asked it (step 67.11), and a frame is checked once in webglErrorFrames; the error that GL keeps is
+// found by the next frame that is checked. OpenGL ES still checks each write and each frame.
+func TestWebGLChecksTheWritesAtTheEndOfTheFrame(t *testing.T) {
+	tests := []struct {
+		name    string
+		version string
+		webgl   bool
+	}{
+		{"WebGL 2", "WebGL 2.0 (OpenGL ES 3.0 Chromium)", true},
+		{"OpenGL ES", "OpenGL ES 3.2 Mesa 24.1.0", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gl := &fakeGL{versionString: tt.version, vendor: "Fake", renderer: "FakeGPU"}
+			d, err := newDevice(gl)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before := gl.calls["getError"]
+			tex, err := d.AcquireTexture(4, 4, TextureFormatRGBA8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			buf, err := d.AcquireBuffer(glArrayBuffer, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			gl.errOnce = 0x501 // GL_INVALID_VALUE from the first write
+			err = d.UploadTexture(tex, 0, 0, 4, 4, make([]byte, 64))
+			if (err != nil) == tt.webgl {
+				t.Errorf("the upload returned %v", err)
+			}
+			_ = d.CopyFramebuffer(0, tex, 0, 0, 4, 4)
+			_ = d.UploadBuffer(buf, make([]byte, 16))
+			want := 5 // two allocations, three writes
+			if tt.webgl {
+				want = 0
+			}
+			if got := gl.calls["getError"] - before; got != want {
+				t.Errorf("the allocations and the writes asked getError %d times, want %d", got, want)
+			}
+			// A frame that WebGL does not check leaves the error for the next one that it does.
+			for d.frame%webglErrorFrames == 0 {
+				d.EndFrame()
+			}
+			if err := d.checkFrame("draw frame"); err != nil {
+				t.Errorf("a frame returned %v", err)
+			}
+			for d.frame%webglErrorFrames != 0 {
+				d.EndFrame()
+			}
+			err = d.checkFrame("draw frame")
+			if !tt.webgl {
+				if err != nil {
+					t.Errorf("the error was found at the write, and found again at a frame: %v", err)
+				}
+				return
+			}
+			appErr := routeOf(t, err, "GLError")
+			if appErr.Metadata["gl_error"] != "0x501" || appErr.Metadata["operation"] != "draw frame" {
+				t.Errorf("metadata = %v", appErr.Metadata)
+			}
+		})
+	}
+}

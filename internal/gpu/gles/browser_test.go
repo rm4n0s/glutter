@@ -733,3 +733,27 @@ func showThrough(pic, golden *image.RGBA) int {
 	}
 	return n
 }
+
+// TestBrowserBenchMillionTrianglesOnWebGL draws the million triangles of SPEC §27.10 (a stepped surface of 1,002,528
+// triangles with its edges, 1920x1080, 4x multisampling) 300 times through package gpu on the WebGL 2 device, two frames in
+// flight at most, and logs the frames a second and the main thread's time of a frame (step 67.11; SPEC §27.10 has the numbers
+// beside WebGPU's, with no target). The test fails only when the frames cannot be drawn.
+func TestBrowserBenchMillionTrianglesOnWebGL(t *testing.T) {
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Error string                 `json:"error"`
+			Bench *scenetest.BenchReport `json:"bench"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"viewport3d"}, "bench": {"1"}}, 5*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.Error != "" {
+			t.Fatal(res.Error)
+		}
+		if res.Bench == nil || res.Bench.Error != "" || res.Bench.Draws == 0 || res.Bench.FPS <= 0 {
+			t.Fatalf("the benchmark did not run: %+v", res.Bench)
+		}
+		t.Logf("%s, WebGL 2: %.1f frames a second, %.2f ms of the main thread a frame, %d draws a frame (%d frames)",
+			b, res.Bench.FPS, res.Bench.CPUMs, res.Bench.Draws, res.Bench.Frames)
+	})
+}

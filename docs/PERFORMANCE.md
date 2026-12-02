@@ -645,6 +645,43 @@ rm isolate-*-v8.log
 go test ./viewport3d -run '^$' -bench MoveAThousand
 ```
 
+## 3D on WebGL 2 (step 67.11)
+
+The targets of SPEC §27.13: `examples/cad` with its sample model and the level of `examples/game3d` hold 60 frames a second in Chromium with `?GLUTTER_RENDERER=webgl` on the owner's machine; the million triangles of §27.10 are measured with no target. Headless Chromium 158 on the Radeon RX 6800M (RADV; WebGL 2 through ANGLE on Vulkan, WebGPU through Dawn on Vulkan), 1536x864 at a ratio of 1.25, release builds, 15 s of measurement after the start, through `.claude/no-nvidia.sh`, one measurement at a time, 2026-12-02. "Main thread" is the engine's build and raster of a frame (`GLUTTER_FRAME_STATS=1`). `cad` draws only when something changes, so it is measured with a drag that keeps the camera orbiting (`glutter-web perf -drag 768,480`: the primary button held and the pointer going round a circle, a move every 4 ms, from step 67.11). Headless Chromium calls `requestAnimationFrame` 120 times a second: a frame that takes more than 8.3 ms of the main thread is drawn at every second call, 60 a second. With `--disable-frame-rate-limit` it calls it as often as the page can draw, which shows what the page can do.
+
+| | WebGL 2 | WebGPU |
+|---|---|---|
+| `cad` orbiting, before the step | 32.2 fps, main thread 28.9 ms a frame | 47.6 fps, 19.2 ms |
+| `cad` orbiting, after | **58.1 to 59.0 fps**, 8.7 to 10.0 ms (three runs) | 55.6 fps, 10.4 ms |
+| `cad` orbiting, after, no frame-rate limit | 106.9 fps, 6.0 ms | 134.1 fps, 6.4 ms |
+| `game3d`, the level | **120.5 fps** (the browser's rate), 4.45 ms | 120.0 fps, 2.68 ms |
+| `game3d`, no frame-rate limit | 51.0 fps, 2.55 ms, with pauses of up to 813 ms | 603.6 fps, 1.40 ms |
+| The million triangles with edges (1920x1080, 4x multisampling, 300 frames, at most two in flight) | 273.0 fps, 0.66 ms (Firefox: 184.6 fps, 0.90 ms) | 423.4 fps, 0.55 ms (Firefox: 20.0 fps, 0.98 ms) |
+
+The million triangles are drawn by the page apps of the browser tests (`TestBrowserBenchMillionTrianglesOnWebGL` in `internal/gpu/gles`, `…OnWebGPU` in `internal/gpu/webgpu`; debug builds; the loop sleeps a millisecond between two looks at the GPU, which gives the browser its event loop, so the frame rate is a floor). `game3d` on WebGL without the frame-rate limit pauses for up to 813 ms while its main thread needs 2.6 ms a frame: unthrottled WebGL fills Chromium's queue to the GPU process; with the limit it holds 120 frames a second with no frame over 16 ms. Firefox's WebGPU on Linux draws the million triangles at 20 frames a second with the same main thread: the time is in the browser.
+
+**What was changed for the numbers** (`cad` orbiting was 32 frames a second on WebGL; a V8 profile of the release build showed where the main thread went):
+- **The coverage atlas evicted no empty tile** (`internal/gpu/atlas.go`). A mask tile that covers nothing is cached as an empty entry, so that it is not rasterized again; nothing ever evicted one, so a view whose shapes change at every frame (the view cube of `cad` turning with the camera) added empty entries for as long as it ran, and the search for a slot to evict walked them all, with the tiles of the other sizes (17% of the main thread). An atlas now keeps one list of the tiles of each size and one of the empty tiles, at most 16,384 of them, the least recently used going first but never one of the frame; the slot to evict is the back of its list. `TestLeaksNoEmptyTilesInTheAtlas` failed before (49,104 entries after 491 frames of new empty tiles). On WebGL this took `cad` to 41 frames a second; it is the same on every renderer that draws paths with the coverage atlas (`gles` and the explicit renderer on every platform).
+- **WebGL's `getError` is a round trip** to Chromium's GPU process. The 2D renderer's device asked it after each upload of a tile into the atlas (and after each copy, buffer write and allocation): 46% of the main thread. On WebGL (`Device.webgl`, from the version string) these are no longer checked one by one, and a frame is checked once in 30: GL keeps the first error until it is asked, so the next check finds it (`TestWebGLChecksTheWritesAtTheEndOfTheFrame`). OpenGL ES on Linux and Android checks as before.
+
+What is left in an orbiting frame of `cad` on WebGL (inclusive shares of the main thread): the 2D renderer rasterizing the masks of paths that change at every frame (36%) and the glyphs of text (12%); the 3D view's own frame is a few percent.
+
+**Memory** (the soak, `TestBrowserSoakGame3DOnWebGL` in `examples`, run with `GLUTTER_WEB_SOAK=1`): ten minutes of `game3d` on WebGL 2 in Chromium (`TestBrowserSoakGame3DOnWebGL` in `examples`, `GLUTTER_WEB_SOAK=1`; a release build; the browser started with `--js-flags=--expose-gc --enable-precise-memory-info`, so that the page collects its JavaScript garbage before each report, every two seconds): 120.4 frames a second; the Go heap 25 MB, then 26 MB; the Go runtime's memory from the system (the WebAssembly memory) 50 MB, then 53 MB; the JavaScript heap 3.1 MB, then 3.4 MB, between 2.9 and 3.6 MB throughout (the lows of the first and of the last quarter 2.9 and 3.1 MB). The limits of the test are 16 MB of growth of the Go runtime's memory and of the lows of the JavaScript heap. A first run, without the collections, showed the heap's lows rising by about 47 bytes a frame: that was the measurement, whose counter of `requestAnimationFrame` kept every frame's times for the clicks (`window.glutterFrames`); the page of `glutter-web perf` now empties it at each report. On WebGPU (`GLUTTER_WEB_SOAK_RENDERER=webgpu`, five minutes) the heap goes from 3.6 to 5.0 MB and back, its lows flat: the handles that the garbage collector of Go frees.
+
+How to measure:
+
+```
+# cad orbiting and game3d (release builds); -renderer webgpu for WebGPU; GLUTTER_WEBTEST_FLAGS=--disable-frame-rate-limit for no limit
+.claude/no-nvidia.sh -- go run ./cmd/glutter-web perf -browser chromium -renderer webgl -loads 2 -measure 15s -drag 768,480 ./examples/cad
+.claude/no-nvidia.sh -- go run ./cmd/glutter-web perf -browser chromium -renderer webgl -loads 2 -measure 15s ./examples/game3d
+
+# the million triangles in Chromium and Firefox
+.claude/no-nvidia.sh -- go test -tags 'glutter_browser debug_mode' -run BenchMillionTriangles -v ./internal/gpu/gles ./internal/gpu/webgpu
+
+# the soak: ten minutes of game3d on WebGL 2 in Chromium
+GLUTTER_WEB_SOAK=1 .claude/no-nvidia.sh -- go test -tags 'glutter_browser debug_mode' -timeout 25m -run SoakGame3D -v ./examples
+```
+
 ## The software renderer on Linux (step 32.3)
 
 The goal of M32: on a machine with no GPU an idle app whose only change is a blinking text caret must cost at least several times less CPU with `soft` than with `gles` (Mesa's llvmpipe), which is what the Emetos report found slow (SPEC §9.6, "Decided in step 32.3"). The app is `examples/editor` (a release build), whose caret blinks twice a second; each case runs 4 seconds to settle and 20 seconds of measurement, three times. The CPU time is the user and system time of the whole process (every thread, llvmpipe's included) from `/proc/<pid>/stat`, so it is what `top` shows. The display is a headless Sway (pixman, 1280x800, the window 820x460) or Xvfb, and the GL is llvmpipe (LLVM 23.1.2, 256 bits) on both: the machine has 16 threads, so a virtual machine with a few CPUs pays more for `gles`, not less. The machine is the Ryzen 9 6900HX of "Games", through `.claude/no-nvidia.sh`, 2026-11-08.

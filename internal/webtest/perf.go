@@ -51,6 +51,13 @@ type PerfOptions struct {
 	Clicks [][2]float64
 	// ClickGap is the time between two clicks; a second and a half when zero.
 	ClickGap time.Duration
+	// Drag, when it is not the zero point, keeps a drag going through the settling and the measurement: after the
+	// start the primary button is pressed near that position (CSS pixels from the top left of the view) and the
+	// pointer goes round a circle of 80 pixels about it, a move every 4 ms as a mouse reports (so that a move is
+	// waiting at each frame of the browser, whatever its rate), without a release. A view
+	// that answers a drag at every move (the orbit of examples/cad) then draws at every frame, so that its steady
+	// frame rate can be measured (step 67.11).
+	Drag [2]float64
 	// Blank measures a page that has no app at all, for the CPU time that the browser itself
 	// takes (the baseline that the idle CPU of an app is read against): there are no loads and no
 	// frames.
@@ -93,6 +100,16 @@ type PerfResult struct {
 	Slow []PerfSlow
 	// Clicks are the responses to the clicks of PerfOptions.Clicks, in order.
 	Clicks []PerfClick
+	// JSHeapStart and JSHeapEnd are the bytes of the page's JavaScript heap (Chromium's
+	// performance.memory.usedJSHeapSize) at the first and the last report in the window; -1 where the
+	// browser does not tell (Firefox). JSHeap is every report of it in the window, two seconds apart: the heap rises
+	// and falls with the collections, so a leak shows in its lows. A browser started with --js-flags=--expose-gc
+	// (webtest.ExtraFlagsEnv) collects the page's garbage before each report, which makes each one the live heap.
+	JSHeapStart, JSHeapEnd int64
+	JSHeap                 []int64
+	// GoHeapStartMB and GoSysStartMB are the memory of the Go runtime in the first statistics line of the
+	// window (the last is in Frames); -1 before one.
+	GoHeapStartMB, GoSysStartMB int
 }
 
 // PerfSlow is a "slow frame" line of the engine.
@@ -175,7 +192,7 @@ func Perf(ctx context.Context, o PerfOptions) (PerfResult, error) {
 		q.Set("GLUTTER_FRAME_STATS", "1")
 		q.Set("glutter_report", web.ResultsPath)
 		q.Set("glutter_log_every", "1000")
-		page = PerfFramePage(PerfAppPath+"?"+q.Encode(), width, height, loads, o.Clicks, clickGap)
+		page = PerfFramePage(PerfAppPath+"?"+q.Encode(), width, height, loads, o.Clicks, clickGap, o.Drag)
 	}
 	srv.AddPage(FramePath, page)
 	proc, err := Launch(o.Browser, srv.URL+FramePath, LaunchOptions{
@@ -191,6 +208,7 @@ func Perf(ctx context.Context, o PerfOptions) (PerfResult, error) {
 
 	var res PerfResult
 	res.RAFCalls, res.TimerCalls = -1, -1
+	res.JSHeapStart, res.JSHeapEnd, res.GoHeapStartMB, res.GoSysStartMB = -1, -1, -1, -1
 	if !o.Blank {
 		if err := awaitStarts(ctx, srv, proc, &res); err != nil {
 			return res, err
@@ -298,12 +316,22 @@ func (c *perfCollector) take(r Result) {
 	switch r.Kind {
 	case "log":
 		c.res.addLog(r.Log)
+		if len(c.res.Frames) > 0 && c.res.GoHeapStartMB < 0 {
+			c.res.GoHeapStartMB, c.res.GoSysStartMB = c.res.Frames[0].GoHeapMB, c.res.Frames[0].GoSysMB
+		}
 	case "raf":
 		if d, ok := rafData(r); ok {
 			if c.raf0 < 0 {
 				c.raf0, c.timer0 = d.Count, d.Timers
 			}
 			c.raf1, c.timer1 = d.Count, d.Timers
+			if d.JSHeap >= 0 {
+				if c.res.JSHeapStart < 0 {
+					c.res.JSHeapStart = d.JSHeap
+				}
+				c.res.JSHeapEnd = d.JSHeap
+				c.res.JSHeap = append(c.res.JSHeap, d.JSHeap)
+			}
 			for _, v := range d.Intervals {
 				c.res.Intervals = append(c.res.Intervals, time.Duration(v*float64(time.Millisecond)))
 			}
@@ -389,18 +417,29 @@ func awaitClicks(ctx context.Context, srv *Server, proc *Process, res *PerfResul
 // window.glutterTimings, which the loader sets, and posts {kind: "starts", data: [...]} when all
 // have; then, when there are clicks, it dispatches them at the canvas of the app, gap apart, and posts
 // {kind: "clicks", data: [...]} with the frames that followed each (window.glutterFrames, which the counter
-// of InjectRAFCounter keeps: the start and end of each requestAnimationFrame callback); else it posts {kind: "raf", data: {count, timers}} every two seconds.
+// of InjectRAFCounter keeps: the start and end of each requestAnimationFrame callback); else it posts {kind: "raf", data: {count, timers,
+// intervals, jsHeap}} every two seconds (emptying window.glutterFrames, which only the clicks read, so that the measurement does
+// not grow the page's heap), and, when drag is not the zero point, keeps a drag of the primary button going round it
+// (PerfOptions.Drag).
 //
 // Flutter: no counterpart
-func PerfFramePage(src string, width, height, loads int, clicks [][2]float64, gap time.Duration) []byte {
+func PerfFramePage(src string, width, height, loads int, clicks [][2]float64, gap time.Duration, drag [2]float64) []byte {
 	srcJSON, _ := json.Marshal(src) // a string always marshals
 	safe := strings.NewReplacer("<", "\\u003c", ">", "\\u003e", "&", "\\u0026").Replace(string(srcJSON))
 	const script = `
-var f=document.getElementById("app"),src=%SRC%,loads=%LOADS%,clicks=%CLICKS%,gap=%GAP%,n=0,starts=[];
+var f=document.getElementById("app"),src=%SRC%,loads=%LOADS%,clicks=%CLICKS%,gap=%GAP%,drag=%DRAG%,n=0,starts=[];
+function pointer(w,r,type,c,buttons,pressure){return new w.PointerEvent(type,{bubbles:true,cancelable:true,composed:true,clientX:r.left+c[0],clientY:r.top+c[1],
+  pointerType:"mouse",pointerId:1,isPrimary:true,button:0,buttons:buttons,pressure:pressure});}
+function runDrag(){
+  var w=f.contentWindow,cv=w.document.querySelector("canvas[data-glutter-view]"),r=cv.getBoundingClientRect(),a=0;
+  function at(){return [drag[0]+80*Math.cos(a),drag[1]+80*Math.sin(a)];}
+  cv.dispatchEvent(pointer(w,r,"pointermove",at(),0,0));
+  cv.dispatchEvent(pointer(w,r,"pointerdown",at(),1,0.5));
+  setInterval(function(){a+=0.015;cv.dispatchEvent(pointer(w,r,"pointermove",at(),1,0.5));},4);
+}
 function runClicks(){
   var w=f.contentWindow,cv=w.document.querySelector("canvas[data-glutter-view]"),r=cv.getBoundingClientRect(),i=0,out=[];
-  function ev(type,c,buttons,pressure){return new w.PointerEvent(type,{bubbles:true,cancelable:true,composed:true,clientX:r.left+c[0],clientY:r.top+c[1],
-    pointerType:"mouse",pointerId:1,isPrimary:true,button:0,buttons:buttons,pressure:pressure});}
+  function ev(type,c,buttons,pressure){return pointer(w,r,type,c,buttons,pressure);}
   function next(){
     if(i>=clicks.length){post("clicks",out);return;}
     var c=clicks[i++];
@@ -428,7 +467,9 @@ function start(){f.src=src+"&load="+n;var t=setInterval(function(){
   if(n<loads){setTimeout(start,500);return;}
   post("starts",starts);
   if(clicks.length){setTimeout(runClicks,1500);return;}
-  setInterval(function(){var c=-1,t=-1,v=[];try{c=f.contentWindow.glutterRafCount();t=f.contentWindow.glutterTimerCount();v=f.contentWindow.glutterIntervals();}catch(e){}post("raf",{count:c,timers:t,intervals:v});},2000);
+  if(drag){setTimeout(runDrag,500);}
+  setInterval(function(){var c=-1,t=-1,v=[],m=-1;try{c=f.contentWindow.glutterRafCount();t=f.contentWindow.glutterTimerCount();v=f.contentWindow.glutterIntervals();
+    f.contentWindow.glutterFrames.length=0;if(f.contentWindow.gc)f.contentWindow.gc();var pm=f.contentWindow.performance.memory;if(pm)m=pm.usedJSHeapSize;}catch(e){}post("raf",{count:c,timers:t,intervals:v,jsHeap:m});},2000);
 },20);}
 start();
 `
@@ -436,7 +477,12 @@ start();
 	if clicks == nil {
 		clicksJSON = []byte("[]")
 	}
-	body := strings.NewReplacer("%SRC%", safe, "%LOADS%", strconv.Itoa(loads), "%CLICKS%", string(clicksJSON),
+	dragJSON := "null"
+	if drag != ([2]float64{}) {
+		b, _ := json.Marshal(drag) // numbers always marshal
+		dragJSON = string(b)
+	}
+	body := strings.NewReplacer("%SRC%", safe, "%LOADS%", strconv.Itoa(loads), "%CLICKS%", string(clicksJSON), "%DRAG%", dragJSON,
 		"%GAP%", strconv.Itoa(int(gap.Milliseconds())), "%RESULTS%", web.ResultsPath).Replace(script)
 	return []byte("<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>glutter perf</title>\n" +
 		"<style>html,body{margin:0;background:#808080}iframe{border:0;display:block;width:" + strconv.Itoa(width) + "px;height:" +
@@ -527,7 +573,9 @@ func rafData(r Result) (d struct {
 	Count     int       `json:"count"`
 	Timers    int       `json:"timers"`
 	Intervals []float64 `json:"intervals"`
+	JSHeap    int64     `json:"jsHeap"`
 }, ok bool) {
+	d.JSHeap = -1
 	if err := json.Unmarshal(r.Data, &d); err != nil || d.Count < 0 {
 		return d, false
 	}
@@ -673,6 +721,14 @@ func (r PerfResult) Summary() string {
 		line("raster_max_ms", ms(rasterMax))
 		line("go_heap_mb", heap)
 		line("go_sys_mb", sys)
+	}
+	if r.GoHeapStartMB >= 0 {
+		line("go_heap_start_mb", r.GoHeapStartMB)
+		line("go_sys_start_mb", r.GoSysStartMB)
+	}
+	if r.JSHeapStart >= 0 {
+		line("js_heap_start_mb", float64(r.JSHeapStart)/(1<<20))
+		line("js_heap_end_mb", float64(r.JSHeapEnd)/(1<<20))
 	}
 	return b.String()
 }

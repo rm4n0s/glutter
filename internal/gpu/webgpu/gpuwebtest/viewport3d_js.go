@@ -28,6 +28,9 @@ type viewport3DResult struct {
 	// Picks are the picks of internal/scenetest (SPEC §27.8), each with what was wrong with it, or nothing.
 	Picks      []viewport3DPick `json:"picks"`
 	Validation []string         `json:"validation"`
+	// Bench is the measurement of the million triangles of SPEC §27.10, with the query parameter bench, in place of the
+	// scenes and the picks (step 67.11).
+	Bench *scenetest.BenchReport `json:"bench,omitempty"`
 }
 
 // viewport3DPick is the result of one pick check: its name, what was wrong ("" for nothing) and the error that kept it from running.
@@ -96,6 +99,16 @@ func viewport3D() viewport3DResult {
 	}
 	if named, ok := dev.(interface{ Description() string }); ok {
 		res.Renderer = named.Description()
+	}
+	if param("bench") != "" {
+		scene, cam := scenetest.TerraceScene(scenetest.BenchWidth, scenetest.BenchHeight)
+		rep := scenetest.RunBench(d, func() {
+			runPosted()
+			app.RunPosted()
+		}, scene, cam, 300)
+		res.Bench = &rep
+		res.Validation = prov.ValidationErrors()
+		return res
 	}
 	wait := func(done func() bool) {
 		for i := 0; i < 600; i++ {

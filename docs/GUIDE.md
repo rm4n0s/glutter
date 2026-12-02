@@ -1035,6 +1035,14 @@ func main() {}
 - **In tests.** `go run github.com/rm4n0s/glutter/cmd/glutter-gen gpushaders -check ./shaders` writes nothing and fails
   with `GPUShadersOutOfDate` when the checked-in files differ from a new generation, which keeps a forgotten
   `go generate` out of the repository.
+- **A shader that runs on WebGL 2 too** (from 1.18). The generator also writes the GLSL ES 3.00 of each vertex and
+  fragment entry point (`EntryPoint.GLSL`), which the WebGL 2 device compiles; an entry point that GLSL cannot express has
+  none, and `EntryPoint.GLSLUnsupported` says why (its pipeline is then `GPUFeatureUnavailable` there). To keep an entry
+  point on both: read no storage buffer (put an array in a `texture_2d<f32>` and read it with `textureLoad`, as the skins of
+  `viewport3d` do in `skin_texture.wgsl.inc`), read each texture with one sampler only (or with `textureLoad` and none),
+  and do not read `@builtin(sample_index)` or `@builtin(sample_mask)` or use `@interpolate(..., sample)`. A compute entry
+  point never runs there: give the device without compute a render pass that draws the same result (`viewport3d` makes its
+  environment so, in `env_render.wgsl`). `//#include` lets the two paths share their math.
 
 ## 17. Drawing with the GPU
 
@@ -1105,9 +1113,10 @@ func onDevice(b *widgets.WidgetsBinding, shader *gpu.Shader) {
 func main() {}
 ```
 
-- **Getting the device.** `gpu.DeviceOf(bc)` returns it, or `GPUUnavailable` when the app runs on the OpenGL ES,
-  WebGL or software renderer (an app that needs a GPU says so; one that can do without draws another way), or
-  `GPUDeviceNotReady` before the first frame, when the renderer has not opened its device. `gpu.OnDevice` is the
+- **Getting the device.** `gpu.DeviceOf(bc)` returns it, or `GPUUnavailable` when the app runs on the OpenGL ES renderer
+  of Linux and Android or on a software renderer (an app that needs a GPU says so; one that can do without draws another
+  way), or `GPUDeviceNotReady` before the first frame, when the renderer has not opened its device. From 1.18 the web's
+  WebGL 2 renderer gives a device too, with fewer features (below). `gpu.OnDevice` is the
   way that never meets the second: it calls your function from the event loop, with the device, and again with the
   next one after a loss.
 - **Limits and features.** `d.Limits()` has the design limits that every backend honours (a texture of 8192, four
@@ -1121,6 +1130,20 @@ func main() {}
   `GPUFeatureUnavailable` with the metadata `feature`; a compute pass or an indirect draw on such a device panics in
   debug builds. Test both paths with `gluttertest.Opts{GPU: true, GPUCompatibility: true}`, whose recording device has
   the features and the rules of the WebGL device.
+- **The rules of a compatibility device.** Where `Features().Compatibility` is true (the WebGL 2 device), six rules hold
+  as well, and package `gpu` checks each there, so the recording device of `GPUCompatibility` finds a break on any
+  machine:
+  1. a texture view that a shader reads has all the layers of its texture and its dimension (no 2D view of one layer of
+     an array or of one face of a cube; a range of mip levels is fine, and a render attachment is any one level and layer);
+  2. a draw binds a texture with one range of mip levels;
+  3. a multisampled texture is rendered to and resolved, never read by a shader;
+  4. a shader module reads a texture with one sampler only;
+  5. a texture is copied only into a read-back buffer (usage `CopySrc|CopyDst` and nothing else), which is read with
+     `Buffer.Read` and not copied onward in the same submission;
+  6. a shader reads no `sample_index` or `sample_mask` and interpolates nothing per sample.
+
+  The limits are the context's and may be below the others' (`Limits()`: WebGL 2 promises textures of 2,048 texels and
+  uniform blocks of 16,384 bytes), so size a shadow map or a uniform block from `Limits()`, not from a constant.
 - **Errors you return, mistakes you panic on.** A description that cannot be made is a returned error with the field
   in its metadata (`GPUInvalidDescriptor`, `GPULimitExceeded`). A mistake while recording (a draw with no pipeline, a
   bind group of another layout, a draw past the end of a buffer, a pass not ended) panics with `GPUEncodingInvalid` in
@@ -1187,7 +1210,8 @@ func main() { _ = newView() }
   takes all the room it is given. A resize makes new targets, so do not keep `f.Color` between frames.
 - **Resources.** Make yours in `OnInit` and release them in `OnDispose`. `OnInit` runs again with the new device
   after a loss, and `OnDispose` runs for the old one first. The app ending runs it too.
-- **Without a GPU.** On the OpenGL ES, WebGL and software renderers the view shows `Fallback`. (On a Linux machine
+- **Without a GPU.** On the OpenGL ES renderer of Linux and Android and on the software renderers the view shows
+  `Fallback`; on the web's WebGL 2 renderer it draws from 1.18 (before, it showed `Fallback` there too). (On a Linux machine
   without a GPU, `auto` draws the whole app with `soft` from 1.12 (`GLUTTER_RENDERER=soft` asks for it): on the CPU
   into the window's shared memory, redrawing only what changed, which is much cheaper than OpenGL on llvmpipe.
   `GLUTTER_RENDERER=vulkan` on lavapipe still runs a GPU view.)
@@ -1379,6 +1403,12 @@ func main() {
 - **Your own view.** `viewport3d.NewRenderer(scene, camera)` is what the view uses: call `Init(device)` and `Dispose()`
   from the `OnInit` and `OnDispose` of your own `gpu.View` (with a `Depth32Float` depth target) and `Draw(frame)` from
   its paint function, to draw a scene and your own shaders in one view. `Renderer.Stats()` says what the last frame drew.
+- **On WebGL 2** (from 1.18) the view draws everything it draws elsewhere, the same scene with no change in the app: the
+  environment of the PBR materials is made with render passes instead of compute passes, the joints and the morph
+  targets of skinned meshes are read from float textures instead of storage buffers, the shadow map is at most the
+  device's largest texture (2,048 texels there), and a browser that has no multisampled float target draws the PBR items
+  into a target of one sample. `examples/cad` and `examples/game3d` run there; a page in Firefox on Linux, or in Chrome
+  without WebGPU, is such a page.
 
 **Section planes, picking and selection.** A scene has up to six section planes (`Scene.SetSectionPlanes`), in world
 coordinates in `float64`; each cuts away what its normal points to, in the faces, the lines and the points. Where a closed

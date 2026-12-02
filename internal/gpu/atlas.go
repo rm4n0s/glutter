@@ -8,7 +8,11 @@ import (
 
 // atlasClasses are the sizes of the square slots a page is cut into. A tile goes
 // in the smallest slot that holds it.
-var atlasClasses = []int{32, 64, 128, 256}
+var atlasClasses = [...]int{32, 64, 128, 256}
+
+// maxEmptyTiles is how many empty tiles an atlas keeps from one frame to the next: an empty tile has no slot, so
+// nothing else bounds them. The least recently used that no draw of the frame needs go first (step 67.11).
+const maxEmptyTiles = 16384
 
 // TagAtlasFull is the tag of the error that Atlas.Put returns when every slot of the atlas is in
 // use in the frame and the atlas is as large as a frame may make it. A renderer compares with
@@ -52,6 +56,7 @@ type AtlasEntry[K comparable] struct {
 
 	class    int // the slot size
 	slot     int // the index of the slot on its page
+	queue    int // the index of the list of Atlas.lru the entry is on
 	lastUsed uint64
 	elem     *list.Element
 }
@@ -104,10 +109,13 @@ type Atlas[K comparable] struct {
 	pages      []*atlasPage // by index; nil where a page was freed
 	live       int          // the pages that are not nil
 	entries    map[K]*AtlasEntry[K]
-	lru        *list.List // front is the most recently used
-	frame      uint64
-	evicted    int
-	freed      int
+	// lru are the entries by when they were last used, front first: one list for each class of atlasClasses, and
+	// the last for the empty tiles, so that the tile to evict is at the back of a list (step 67.11; it was one list
+	// that the search for a slot walked, empty tiles and tiles of the other classes too).
+	lru     []*list.List
+	frame   uint64
+	evicted int
+	freed   int
 }
 
 // NewAtlas makes an atlas that keeps at most maxPages pages of pageSize pixels
@@ -115,7 +123,24 @@ type Atlas[K comparable] struct {
 //
 // Flutter: no counterpart
 func NewAtlas[K comparable](pageSize, maxPages int) *Atlas[K] {
-	return &Atlas[K]{pageSize: pageSize, maxPages: maxPages, frameLimit: maxPages, entries: map[K]*AtlasEntry[K]{}, lru: list.New()}
+	lru := make([]*list.List, len(atlasClasses)+1)
+	for i := range lru {
+		lru[i] = list.New()
+	}
+	return &Atlas[K]{pageSize: pageSize, maxPages: maxPages, frameLimit: maxPages, entries: map[K]*AtlasEntry[K]{}, lru: lru}
+}
+
+// emptyQueue is the index of the list of the empty tiles in Atlas.lru.
+const emptyQueue = len(atlasClasses)
+
+// queueOf is the index of the list of a class in Atlas.lru.
+func queueOf(class int) int {
+	for i, c := range atlasClasses {
+		if c == class {
+			return i
+		}
+	}
+	return len(atlasClasses) - 1
 }
 
 // SetFrameLimit sets the number of pages that the tiles of one frame may make
@@ -163,7 +188,7 @@ func (a *Atlas[K]) EndFrame() []int {
 	}
 	for _, e := range a.entries {
 		if !e.Empty && gone[e.Page] {
-			a.lru.Remove(e.elem)
+			a.lru[e.queue].Remove(e.elem)
 			delete(a.entries, e.Key)
 			a.evicted++
 		}
@@ -190,7 +215,7 @@ func (a *Atlas[K]) touch(e *AtlasEntry[K]) {
 	if !e.Empty {
 		a.pages[e.Page].lastUsed = a.frame
 	}
-	a.lru.MoveToFront(e.elem)
+	a.lru[e.queue].MoveToFront(e.elem)
 }
 
 // Put stores a tile of w x h pixels under key and returns it; the caller uploads
@@ -210,7 +235,8 @@ func (a *Atlas[K]) Put(key K, w, h int) (*AtlasEntry[K], error) {
 	}
 	e := &AtlasEntry[K]{Key: key, W: w, H: h, lastUsed: a.frame}
 	if w == 0 || h == 0 {
-		e.Empty, e.W, e.H = true, 0, 0
+		e.Empty, e.W, e.H, e.queue = true, 0, 0, emptyQueue
+		a.trimEmpty()
 	} else {
 		class := atlasClasses[len(atlasClasses)-1]
 		for _, c := range atlasClasses {
@@ -223,14 +249,27 @@ func (a *Atlas[K]) Put(key K, w, h int) (*AtlasEntry[K], error) {
 			return nil, err
 		}
 	}
-	e.elem = a.lru.PushFront(e)
+	e.elem = a.lru[e.queue].PushFront(e)
 	a.entries[key] = e
 	return e, nil
 }
 
+// trimEmpty evicts the least recently used empty tiles that no draw of this frame needs while the atlas has
+// maxEmptyTiles of them or more, to make room for one more.
+func (a *Atlas[K]) trimEmpty() {
+	l := a.lru[emptyQueue]
+	for l.Len() >= maxEmptyTiles {
+		old := l.Back().Value.(*AtlasEntry[K])
+		if old.lastUsed == a.frame {
+			return // every empty tile is the frame's
+		}
+		a.evict(old)
+	}
+}
+
 // allocate gives the entry a slot of the class.
 func (a *Atlas[K]) allocate(e *AtlasEntry[K], class int) error {
-	e.class = class
+	e.class, e.queue = class, queueOf(class)
 	// A free slot on a page of the class.
 	for i, p := range a.pages {
 		if p != nil && p.class == class && len(p.free) > 0 {
@@ -244,10 +283,9 @@ func (a *Atlas[K]) allocate(e *AtlasEntry[K], class int) error {
 		a.take(e, i, a.pages[i])
 		return nil
 	}
-	// The least recently used tile of the class that no draw of this frame needs.
-	for el := a.lru.Back(); el != nil; el = el.Prev() {
-		old := el.Value.(*AtlasEntry[K])
-		if old.class == class && !old.Empty && old.lastUsed != a.frame {
+	// The least recently used tile of the class, if no draw of this frame needs it (then none of the class is free).
+	if el := a.lru[e.queue].Back(); el != nil {
+		if old := el.Value.(*AtlasEntry[K]); old.lastUsed != a.frame {
 			a.evict(old)
 			a.take(e, old.Page, a.pages[old.Page])
 			return nil
@@ -315,7 +353,7 @@ func (a *Atlas[K]) evict(e *AtlasEntry[K]) {
 			p.used--
 		}
 	}
-	a.lru.Remove(e.elem)
+	a.lru[e.queue].Remove(e.elem)
 	delete(a.entries, e.Key)
 	a.evicted++
 }
@@ -369,7 +407,9 @@ func (a *Atlas[K]) Clear() {
 	a.pages = nil
 	a.live = 0
 	a.entries = map[K]*AtlasEntry[K]{}
-	a.lru.Init()
+	for _, l := range a.lru {
+		l.Init()
+	}
 }
 
 // The tags of the errors that this file makes (rm4n0s/errors, R5).
