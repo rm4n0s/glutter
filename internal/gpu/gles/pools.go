@@ -137,13 +137,19 @@ func (d *Device) ReleaseTexture(t *Texture) {
 
 // deleteTexture frees the GL texture. Any binding of it is cleared in the cache.
 func (d *Device) deleteTexture(t *Texture) {
+	d.forgetTexture(t.id)
+	d.gl.deleteTexture(t.id)
+	d.live.textures--
+}
+
+// forgetTexture clears the bindings of a GL texture that is deleted from the cache: GL unbinds it, and a texture
+// made later may get its name.
+func (d *Device) forgetTexture(id uint32) {
 	for i := range d.state.texture {
-		if d.state.texture[i] == t.id {
+		if d.state.texture[i] == id {
 			d.state.texture[i] = 0
 		}
 	}
-	d.gl.deleteTexture(t.id)
-	d.live.textures--
 }
 
 // SetTextureParams sets the filters and the wrapping of a texture, skipping what

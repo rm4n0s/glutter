@@ -4,7 +4,7 @@
 
 layout(location = 0) in vec4 aQuad;   // left, top, right, bottom in pixels
 layout(location = 1) in vec4 aInv0;   // pixels to texels: a, b, c, d
-layout(location = 2) in vec4 aInv1;   // e, f, flags, unused
+layout(location = 2) in vec4 aInv1;   // e, f, flags, 1 for linear texels (encoded to sRGB)
 layout(location = 3) in vec4 aColor;  // premultiplied multiplier: the paint's alpha
 layout(location = 4) in vec4 aClip;   // left, top, right, bottom in pixels
 layout(location = 5) in vec4 aBox;    // the rectangle drawn: texels, or pixels with the box flag

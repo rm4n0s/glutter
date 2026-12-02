@@ -146,12 +146,14 @@ type lossyEGL struct {
 	lossState
 	loads []*fakeGL
 	sizes [][2]int
+	// extensions are those of each GL it loads.
+	extensions []string
 }
 
 func (e *lossyEGL) setSurfaceSize(_ uintptr, w, h int) { e.sizes = append(e.sizes, [2]int{w, h}) }
 
 func (e *lossyEGL) load(eglAPI) (glAPI, error) {
-	gl := &fakeGL{versionString: "WebGL 2.0 (OpenGL ES 3.0 Chromium)"}
+	gl := &fakeGL{versionString: "WebGL 2.0 (OpenGL ES 3.0 Chromium)", extensionList: e.extensions}
 	e.loads = append(e.loads, gl)
 	return gl, nil
 }

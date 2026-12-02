@@ -27,6 +27,8 @@ type gpuTexture struct {
 	// fbos are the framebuffers the texture is attached to, which go with it (gpupass.go).
 	fbos      []fboKey
 	destroyed bool
+	// layer is the 2D renderer's handle of the GL texture when a texture layer draws it (texture_layer.go).
+	layer *Texture
 }
 
 var _ explicit.Texture = (*gpuTexture)(nil)
@@ -98,6 +100,8 @@ func (t *gpuTexture) Destroy() {
 		t.d.dropFramebuffers(t)
 		t.d.st.forgetTexture(t.id)
 	}
+	t.d.dev.forgetTexture(t.id) // a texture layer bound it through the 2D device
+	t.layer = nil
 	if t.target == glRenderbuffer {
 		t.d.gl.deleteRenderbuffer(t.id)
 	} else {

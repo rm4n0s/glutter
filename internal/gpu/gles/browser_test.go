@@ -495,3 +495,127 @@ func TestBrowserGPUDeviceLost(t *testing.T) {
 		}
 	})
 }
+
+// TestBrowserGPUPackageOnWebGL runs package gpu over the GPU device that the gles renderer opens at its first frame, in
+// each browser, as TestBrowserGPUPackage does over WebGPU: a triangle read back, the loss of the context under it,
+// the calls on the lost device, the device that the renderer opens after the restoration, and a leak at the end
+// (SPEC §27.13; step 67.6).
+func TestBrowserGPUPackageOnWebGL(t *testing.T) {
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Error     string   `json:"error"`
+			Events    []string `json:"events"`
+			Triangle  [4]int   `json:"triangle"`
+			OnLost    int      `json:"onLost"`
+			AfterLoss []string `json:"afterLoss"`
+			NewDevice [4]int   `json:"newDevice"`
+			Leaked    bool     `json:"leaked"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"gpuapi"}}, 2*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%+v", res)
+		if res.Error != "" {
+			t.Fatal(res.Error)
+		}
+		want := [4]int{64, 128, 191, 255}
+		for name, got := range map[string][4]int{"the triangle": res.Triangle, "the triangle on the new device": res.NewDevice} {
+			for i := range want {
+				if d := got[i] - want[i]; d < -1 || d > 1 {
+					t.Errorf("%s left the pixel %v, want %v", name, got, want)
+					break
+				}
+			}
+		}
+		if !slices.Equal(res.Events, []string{"opened", "lost", "opened", "closed"}) && !slices.Equal(res.Events, []string{"opened", "lost", "opened"}) {
+			t.Errorf("the renderer's device events = %v, want opened, lost, opened", res.Events)
+		}
+		if res.OnLost != 1 {
+			t.Errorf("OnLost ran %d times, want once", res.OnLost)
+		}
+		if len(res.AfterLoss) != 2 || res.AfterLoss[0] != "GPUDeviceLost" || res.AfterLoss[1] != "GPUDeviceLost" {
+			t.Errorf("the calls on the lost device returned %v, want GPUDeviceLost twice", res.AfterLoss)
+		}
+		if !res.Leaked {
+			t.Error("the buffer that was not released was not logged when the app ended")
+		}
+	})
+}
+
+// TestBrowserTextureLayerOnWebGL draws the texture layers of step 30.5 (a rotated, clipped, half transparent layer
+// of an 8-bit, a BGRA and a half-float texture of the renderer's GPU device) with the gles renderer in each browser,
+// and compares each frame with the software renderer's image of the same pixels, with the tolerance of the Vulkan
+// test (SPEC §27.13, "The texture layer in gles"; step 67.6).
+func TestBrowserTextureLayerOnWebGL(t *testing.T) {
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Error string `json:"error"`
+			Cases []struct {
+				Name    string    `json:"name"`
+				Error   string    `json:"error"`
+				Diff    diffStats `json:"diff"`
+				Drawn   int       `json:"drawn"`
+				Skipped int       `json:"skipped"`
+				Middle  [4]int    `json:"middle"`
+			} `json:"cases"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"texture"}}, 2*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.Error != "" {
+			t.Fatal(res.Error)
+		}
+		cases := gputest.TextureCases()
+		if len(res.Cases) != len(cases) {
+			t.Fatalf("%d cases, want %d", len(res.Cases), len(cases))
+		}
+		for i, c := range res.Cases {
+			if c.Error != "" {
+				t.Errorf("%s: %s", c.Name, c.Error)
+				continue
+			}
+			if c.Skipped != 0 || c.Drawn == 0 {
+				t.Errorf("%s: drawn %d, skipped %d", c.Name, c.Drawn, c.Skipped)
+			}
+			if c.Middle[0] == 0xFF && c.Middle[1] == 0xFF && c.Middle[2] == 0xFF {
+				t.Errorf("%s: the middle of the texture layer shows the background", c.Name)
+			}
+			if c.Diff.Max > 2 {
+				t.Errorf("%s: a pixel differs from the software image by %d levels, want at most 2", c.Name, c.Diff.Max)
+			}
+			cases[i].Tolerance.Check(t, c.Name, gputest.Diff{Pixels: c.Diff.Pixels, Over8: c.Diff.Over8, Over32: c.Diff.Over32, Over96: c.Diff.Over96, Max: c.Diff.Max})
+		}
+	})
+}
+
+// TestBrowserAViewDrawsAgainAfterTheContextIsRestored runs an app with a gpu.View through the engine on WebGL 2 in each
+// browser, and loses and restores the context of its canvas: the view runs OnDispose and OnInit again, and draws on
+// the device that the renderer opened over the restored context (step 67.6).
+func TestBrowserAViewDrawsAgainAfterTheContextIsRestored(t *testing.T) {
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Error                         string `json:"error"`
+			WebGL2                        bool   `json:"webgl2"`
+			InitsBefore, InitsAfter       int
+			DisposesBefore, DisposesAfter int
+			PaintsBefore, PaintsWhileOff  int
+			PaintsAfter, NewDevicePaints  int
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"viewrestore"}}, time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%+v", res)
+		if res.Error != "" || !res.WebGL2 {
+			t.Fatalf("the app did not run on WebGL 2: %+v", res)
+		}
+		if res.InitsBefore != 1 || res.DisposesBefore != 0 || res.PaintsBefore == 0 {
+			t.Errorf("before the loss: OnInit %d, OnDispose %d, paints %d; want 1, 0 and some", res.InitsBefore, res.DisposesBefore, res.PaintsBefore)
+		}
+		if res.InitsAfter != 2 || res.DisposesAfter != 1 {
+			t.Errorf("after the restoration: OnInit %d, OnDispose %d; want 2 and 1", res.InitsAfter, res.DisposesAfter)
+		}
+		if res.NewDevicePaints == 0 || res.PaintsAfter <= res.PaintsWhileOff {
+			t.Errorf("the view did not draw on the new device: %d paints on it, %d while lost, %d after", res.NewDevicePaints, res.PaintsWhileOff, res.PaintsAfter)
+		}
+	})
+}

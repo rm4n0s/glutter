@@ -303,7 +303,12 @@ type drawScene struct {
 func newDrawScene(t testing.TB) *drawScene {
 	t.Helper()
 	g := &fakeGL{}
-	d := newTestGPUDevice(t, g)
+	return newDrawSceneOn(t, newTestGPUDevice(t, g), g)
+}
+
+// newDrawSceneOn is newDrawScene over a device that exists (a renderer's).
+func newDrawSceneOn(t testing.TB, d *GPUDevice, g *fakeGL) *drawScene {
+	t.Helper()
 	s := &drawScene{d: d, g: g}
 	s.p = mustPipeline(t, d, explicit.PipelineDesc{VertexBuffers: vertexLayouts, ColorTargets: []explicit.ColorTargetState{{Format: explicit.TextureFormatRGBA8Unorm}}})
 	s.target = mustTexture(t, d, rgbaTarget)

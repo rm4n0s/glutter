@@ -313,7 +313,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		appID: wcfg.AppID, decorations: wcfg.Decorations, runStart: runStart, padMode: padMode, frameStats: getenv(FrameStatsEnv) == "1"}
 	cfg.renewSurface, cfg.redraw, cfg.pixelTarget = h.renewSurface, h.redrawWindow, h.pixelTargetOf
 	cfg.post, cfg.captured = conn.Post, h.onCapture
-	h.gpu.log, h.gpu.renderer = log, h.chosenRenderer
+	h.gpu.log, h.gpu.renderer, h.gpu.state = log, h.chosenRenderer, h.rendererDeviceState
 	h.gpu.textures = explicit.NewTextureRegistry()
 	cfg.gpuEvent, cfg.gpuTextures = h.gpu.notify, h.gpu.textures
 	h.first = h.addWindow(win)
@@ -1426,7 +1426,7 @@ func (h *handler) draw(w *window, scene *ui.Scene) error {
 		h.noteFrame()
 		if !h.texturesLogged && scene.HasTexture() && !h.gpu.hasDevice() {
 			h.texturesLogged = true
-			h.log.Info("a texture layer draws nothing: the renderer has no GPU textures; they need the Vulkan, WebGPU or Direct3D 12 renderer")
+			h.log.Info("a texture layer draws nothing: the renderer has no GPU textures; they need the Vulkan, WebGPU, Direct3D 12 or Metal renderer, or WebGL 2 with float color targets")
 		}
 	}
 	if err != nil {

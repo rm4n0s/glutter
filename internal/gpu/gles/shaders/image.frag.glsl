@@ -102,6 +102,12 @@ void main() {
 	} else {
 		color = textureLod(uImage, uv / vec2(base), vImg.x);
 	}
+	if (vInv1.w > 0.5) {
+		// Linear premultiplied texels (a texture layer of an RGBA16Float texture): the surface holds sRGB-encoded
+		// values.
+		vec4 c = unpremul(color);
+		color = premul(vec4(linearToSrgb(c.rgb), c.a));
+	}
 	color *= vColor;
 	int mode = int(vImg.z + 0.5);
 	if (vImg.z >= 0.0) {

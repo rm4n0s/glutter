@@ -42,10 +42,16 @@ func run() error {
 		postResult(scenes())
 	case "gpuloss":
 		postResult(gpuLoss())
+	case "gpuapi":
+		postResult(gpuAPI())
+	case "texture":
+		postResult(textureLayer())
 	case "choose", "restore":
 		return engineApp(mode)
+	case "viewrestore":
+		return viewRestoreApp()
 	default:
-		return errors.New(tagGLWebTestModeUnknown, "the query parameter mode is not parity, issue, unavailable, loss, glsl, resources, scenes, gpuloss, choose or restore", "mode", mode)
+		return errors.New(tagGLWebTestModeUnknown, "the query parameter mode is not parity, issue, unavailable, loss, glsl, resources, scenes, gpuloss, gpuapi, texture, choose, restore or viewrestore", "mode", mode)
 	}
 	// The result is posted by an asynchronous call: the program stays until the test has it, so
 	// that its ending is not taken for the program's failure.
@@ -356,7 +362,12 @@ func observeEngine(mode string) chooseResult {
 	time.Sleep(400 * time.Millisecond)
 	res.FramesWhileOff = frames()
 	ext.Call("restoreContext")
-	time.Sleep(1500 * time.Millisecond)
+	// The restoration is a task of the browser's GPU process, which a loaded machine runs late: the frame it asks
+	// for is waited for up to 5 seconds.
+	for i := 0; i < 50 && frames() <= res.FramesWhileOff; i++ {
+		time.Sleep(100 * time.Millisecond)
+	}
+	time.Sleep(200 * time.Millisecond)
 	res.FramesAfter = frames()
 	return res
 }

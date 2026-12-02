@@ -29,6 +29,7 @@ func (r *Renderer) drawScene(scene *ui.Scene, w, h int, useCache bool) error {
 	fo := gpu.FlattenOpts{Bounds: ui.NewRectFromLTWH(0, 0, float64(w), float64(h))}
 	b := &r.builder
 	b.reset(w, h, r.skip, r.res)
+	b.gpuDev, b.textures, b.log = r.gpuDev, r.textures, r.log
 	var cache *layerCache
 	if useCache && r.cache != nil {
 		cache = r.cache

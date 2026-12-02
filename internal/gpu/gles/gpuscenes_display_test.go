@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/rm4n0s/glutter/internal/gpu"
+	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/explicit/devicetest"
 	"github.com/rm4n0s/glutter/internal/gpu/gles"
+	"github.com/rm4n0s/glutter/ui"
 )
 
 // TestDisplayGPUDeviceScenes runs the scenes that every backend runs (SPEC §27.12) on the GPU device over
@@ -54,4 +56,36 @@ func TestDisplayGPUDeviceScenes(t *testing.T) {
 		})
 	}
 	t.Logf("skipped: %s", strings.Join(skipped, "; "))
+}
+
+// TestDisplayGLESHasNoGPUDevice: on the Linux desktop the gles renderer opens no GPU device (only the web's webgl
+// renderer asks for one, step 67.6), so package gpu sees none, and a texture layer is still skipped.
+func TestDisplayGLESHasNoGPUDevice(t *testing.T) {
+	gles.OnDisplay(t, func(h gpu.SurfaceHandle, w, ht int) error {
+		events := 0
+		r := gles.NewRenderer(gles.RendererOpts{SkipUnsupported: true, OnDevice: func(explicit.DeviceEvent) { events++ }})
+		defer func() { _ = r.Close() }()
+		if got := r.GPUDeviceState(); got != explicit.HostUnavailable {
+			t.Errorf("state before the first frame = %v, want HostUnavailable", got)
+		}
+		s, err := r.Attach(h)
+		if err != nil {
+			return err
+		}
+		b := ui.NewSceneBuilder()
+		b.AddTexture(1, ui.AddTextureOpts{Width: 20, Height: 20})
+		if err := r.Render(s, b.Build(), ui.Size{Width: float64(w), Height: float64(ht)}, 1); err != nil {
+			return err
+		}
+		if got := r.GPUDeviceState(); got != explicit.HostUnavailable {
+			t.Errorf("state after the first frame = %v, want HostUnavailable", got)
+		}
+		if st := r.LastFrame(); st.Commands != 1 || st.Skipped != 1 {
+			t.Errorf("the texture layer: %+v, want it skipped", st)
+		}
+		if events != 0 {
+			t.Errorf("the renderer sent %d device events", events)
+		}
+		return nil
+	})
 }

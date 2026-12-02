@@ -2,10 +2,12 @@ package gles
 
 import (
 	"image"
+	"log/slog"
 	"time"
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/gpu"
+	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/ui"
 )
 
@@ -47,6 +49,20 @@ type RendererOpts struct {
 	// software renderer, which redraws only what changed (SPEC §9.6, step 32.3). A renderer that was
 	// asked for by name does not set it.
 	RejectSoftware bool
+	// GPUDevice makes the renderer open a GPUDevice over its context at its first frame, for package gpu
+	// (SPEC §27.13): the web's webgl renderer sets it. A context without EXT_color_buffer_float gets none.
+	GPUDevice bool
+	// OnDevice is told when the renderer opens its GPUDevice, loses it with the context and closes it, on
+	// the UI thread, as explicit.RendererOpts.OnDevice is.
+	OnDevice func(explicit.DeviceEvent)
+	// Textures are the textures that texture layers show (SPEC §27.4); a texture layer draws one of the
+	// renderer's GPUDevice. Nil when the app has none.
+	Textures *explicit.TextureRegistry
+	// Soon runs fn on the UI thread a little later; it is given to the GPUDevice (GPUDeviceOpts.Soon).
+	Soon func(fn func())
+	// Log is where the renderer says what it found out about its GPUDevice and its texture layers;
+	// slog.Default() when nil.
+	Log *slog.Logger
 }
 
 // Renderer is the GPU renderer: a gpu.Renderer that draws with OpenGL ES 3.0.
@@ -71,6 +87,15 @@ type Renderer struct {
 	damage     bool          // RendererOpts.Damage
 	reject     bool          // RendererOpts.RejectSoftware
 	closed     bool
+	// The GPUDevice of package gpu (RendererOpts.GPUDevice): wantDevice is the option, gpuDev the device
+	// while it is open, and noDevice says that the context has none (no float color targets).
+	wantDevice bool
+	noDevice   bool
+	gpuDev     *GPUDevice
+	onDevice   func(explicit.DeviceEvent)
+	textures   *explicit.TextureRegistry
+	soon       func(fn func())
+	log        *slog.Logger
 	// beforePresent, when set, runs after a frame is drawn and before it is
 	// presented, while its pixels can still be read back (tests).
 	beforePresent func(w, h int) error
@@ -110,7 +135,16 @@ func newRenderer(open func(gpu.SurfaceHandle) (*Context, *Surface, error), opts 
 		after = opts[0].RasterCacheAfter
 		cache = newLayerCache(after)
 	}
+	var o RendererOpts
+	if len(opts) == 1 {
+		o = opts[0]
+	}
+	log := o.Log
+	if log == nil {
+		log = slog.Default()
+	}
 	return &Renderer{
+		wantDevice: o.GPUDevice, onDevice: o.OnDevice, textures: o.Textures, soon: o.Soon, log: log,
 		cache:      cache,
 		cacheAfter: after,
 		damage:     len(opts) == 1 && opts[0].Damage,
@@ -199,6 +233,7 @@ func (r *Renderer) Attach(h gpu.SurfaceHandle) (gpu.Surface, error) {
 		}
 	}
 	gs := &glSurface{r: r, surface: s, tracker: gpu.NewDamageTracker()}
+	gs.tracker.TextureVersion = r.textureVersion
 	r.surfaces[gs] = struct{}{}
 	return gs, nil
 }
@@ -237,7 +272,8 @@ func (r *Renderer) render(s gpu.Surface, scene *ui.Scene, size ui.Size, capture 
 	}
 	if r.ctx.Lost() {
 		// The browser took the context: there is nothing to draw with and nothing to show.
-		// The frame after its restoration is drawn whole.
+		// The frame after its restoration is drawn whole, and the GPU device went with it.
+		r.loseDevice()
 		gs.tracker.Invalidate()
 		if capture {
 			return nil, errors.New(tagWebGLContextLost, "the WebGL context is lost; the next frame is drawn when the browser restores it")
@@ -249,6 +285,14 @@ func (r *Renderer) render(s gpu.Surface, scene *ui.Scene, size ui.Size, capture 
 	}
 	if err := r.ctx.MakeCurrent(gs.surface); err != nil {
 		return nil, err
+	}
+	if err := r.openDevice(); err != nil {
+		return nil, err
+	}
+	if r.gpuDev != nil {
+		// The reads and OnComplete functions whose fences are signaled; what they do to GL is done
+		// before the frame sets its state.
+		r.gpuDev.Poll()
 	}
 	r.ctx.ResizeSurface(gs.surface, w, h)
 	d := r.ctx.dev
@@ -301,8 +345,13 @@ func (r *Renderer) render(s gpu.Surface, scene *ui.Scene, size ui.Size, capture 
 // recover makes the renderer's resources again after the browser restored a lost context
 // (see Context.rebuild): the caches of paths, clip masks and images, and the raster cache, were
 // made with objects that are gone, so they are dropped without being released, and every
-// surface reports its next frame as changed whole. It does nothing when no context was lost.
+// surface reports its next frame as changed whole. The GPU device was lost with the context: the
+// next frame opens another. It does nothing when no context was lost.
 func (r *Renderer) recover() error {
+	if lossy, ok := r.ctx.egl.(lossy); ok && lossy.needsRebuild() {
+		// A context lost and restored between two frames: the device is told before anything is made again.
+		r.loseDevice()
+	}
 	rebuilt, err := r.ctx.rebuild()
 	if err != nil || !rebuilt {
 		return err
@@ -363,6 +412,7 @@ func (r *Renderer) Snapshot(scene *ui.Scene, size ui.Size) (*image.RGBA, error) 
 		return nil, errors.New(tagRendererSizeInvalid, "the size to render must be positive", "width", size.Width, "height", size.Height)
 	}
 	if r.ctx.Lost() {
+		r.loseDevice()
 		return nil, errors.New(tagWebGLContextLost, "the WebGL context is lost; the next frame is drawn when the browser restores it")
 	}
 	if err := r.recover(); err != nil {
@@ -427,6 +477,7 @@ func (r *Renderer) Close() error {
 		return nil
 	}
 	r.closed = true
+	r.releaseDevice(explicit.DeviceClosed, nil)
 	for s := range r.surfaces {
 		s.surface.Destroy()
 	}

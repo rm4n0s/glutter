@@ -7,8 +7,9 @@
 //
 // Run it with: go run ./examples/gpu-triangle
 //
-// It needs a GPU renderer (Vulkan on Linux and Android, Direct3D 12 on Windows, WebGPU on the web). With the OpenGL ES,
-// WebGL or software renderer the view shows its fallback, a line of text.
+// It needs a renderer with a GPU device: Vulkan on Linux and Android, Direct3D 12 on Windows, Metal on macOS and iOS,
+// and WebGPU or WebGL 2 on the web. With the OpenGL ES or software renderer the view shows its fallback, a line of
+// text.
 //
 // On Windows: go run ./cmd/glutter-windows run ./examples/gpu-triangle. On the web: go run ./cmd/glutter-web serve
 // ./examples/gpu-triangle. On Android: go run ./cmd/glutter-android run ./examples/gpu-triangle.
@@ -16,8 +17,9 @@
 // In debug builds the L key locks the pointer (the mouse look of a game; SPEC §27.6): the cursor is hidden and the
 // mouse turns the cube. L, Alt+Tab or the end of the lock (Escape on the web) gives the pointer back.
 //
-// Environment: GLUTTER_BACKEND=x11|wayland (Linux) or win32 (Windows), GLUTTER_RENDERER=vulkan|d3d12|webgpu,
-// GLUTTER_SCREENSHOT=<file.png>, GLUTTER_SCREENSHOT_AFTER=<duration>.
+// Environment: GLUTTER_BACKEND=x11|wayland (Linux) or win32 (Windows), GLUTTER_RENDERER=vulkan|d3d12|webgpu|webgl,
+// GLUTTER_SCREENSHOT=<file.png>, GLUTTER_SCREENSHOT_AFTER=<duration>. In debug builds GLUTTER_DEV_TRIANGLE=still stops
+// the turn, so that two renderers draw the same frame (the browser tests compare WebGPU with WebGL 2).
 package main
 
 //go:generate go run github.com/rm4n0s/glutter/cmd/glutter-gen gpushaders ./shaders
@@ -26,6 +28,7 @@ import (
 	"encoding/binary"
 	"log"
 	"math"
+	"os"
 	"time"
 
 	"github.com/rm4n0s/glutter/examples/gpu-triangle/shaders"
@@ -86,6 +89,7 @@ type cubePageState struct {
 func (s *cubePageState) InitState() {
 	s.speed = 1
 	s.multisampling = true
+	s.cube.still = foundation.DebugMode && os.Getenv("GLUTTER_DEV_TRIANGLE") == "still"
 	// A lock that ends by itself (the window lost the focus, Escape on the web) needs no work here: the mouse
 	// look stops with Locked.
 	s.lockHandle = m.PointerLockOf(s.Context()).AddListener(func() {})
@@ -129,7 +133,7 @@ func (s *cubePageState) Build(bc m.BuildContext) m.Widget {
 		OnDispose:      s.cube.dispose,
 		SemanticsLabel: "A lit cube that turns",
 		Fallback: m.NewCenter(m.NewPadding(m.NewEdgeInsetsAll(24), m.NewText(
-			"This app needs a GPU renderer: Vulkan, Direct3D 12 or WebGPU.", m.TextOpts{TextAlign: m.TextAlignCenter}))),
+			"This app needs a GPU renderer: Vulkan, Direct3D 12, Metal, WebGPU or WebGL 2.", m.TextOpts{TextAlign: m.TextAlignCenter}))),
 	})
 	textTheme := m.ThemeOf(bc).TextTheme
 	page := m.NewScaffold(m.ScaffoldOpts{
@@ -172,6 +176,8 @@ type cube struct {
 	yaw, pitch float64
 	last       time.Duration
 	speed      func() float64
+	// still stops the turn (GLUTTER_DEV_TRIANGLE=still in a debug build).
+	still bool
 }
 
 type variant struct {
@@ -281,7 +287,9 @@ func (c *cube) paint(f *gpu.ViewFrame) {
 	if c.speed != nil {
 		speed = c.speed()
 	}
-	c.angle += dt.Seconds() * speed * 2 * math.Pi / 6
+	if !c.still {
+		c.angle += dt.Seconds() * speed * 2 * math.Pi / 6
+	}
 	c.dev.Queue().WriteBuffer(c.uniforms, 0, sceneUniforms(c.angle+c.yaw, c.pitch, float64(f.Width)/float64(f.Height)))
 
 	color := gpu.RenderPassColorAttachment{View: f.Color.View(), ClearValue: gpu.Color{R: 0.07, G: 0.09, B: 0.11, A: 1}}

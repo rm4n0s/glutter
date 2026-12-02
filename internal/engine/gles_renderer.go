@@ -6,8 +6,10 @@ import (
 	"image"
 	"log/slog"
 	"os"
+	"time"
 
 	"github.com/rm4n0s/glutter/internal/gpu"
+	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/gles"
 	"github.com/rm4n0s/glutter/ui"
 )
@@ -41,6 +43,28 @@ type glesRenderer struct {
 	// reattached is whether the first frame on a surface made for the existing context is still to
 	// come: its log line says what the frame had to make again (SPEC §24.4).
 	reattached bool
+	// The GPU device of package gpu, which only "webgl" opens (SPEC §27.13): gpuEvent and gpuTextures are
+	// the engine's (Config.gpuEvent, Config.gpuTextures), and post hands a function to the UI thread
+	// (Config.post), for the device's Soon.
+	gpuEvent    func(explicit.DeviceEvent)
+	gpuTextures *explicit.TextureRegistry
+	post        func(func())
+}
+
+// soonDelay is how long the GPU device's Soon waits before it posts its function: a fence of the GPU is
+// signaled within a frame or two.
+const soonDelay = 4 * time.Millisecond
+
+// DeviceState says whether the renderer has a GPU device for package gpu: only "webgl" does, from its first
+// frame (HostPending before it), unless the context has no float color targets.
+func (r *glesRenderer) DeviceState() explicit.HostState {
+	switch {
+	case r.name != "webgl":
+		return explicit.HostUnavailable
+	case r.renderer == nil:
+		return explicit.HostPending
+	}
+	return r.renderer.GPUDeviceState()
 }
 
 // StartupReport says how the start went (the context, the shader programs), for the log.
@@ -77,8 +101,9 @@ func newGLRenderer(name string, newGL func(...gles.RendererOpts) *gles.Renderer,
 		programs: programs,
 		name:     name, newGL: newGL, redraw: cfg.redraw,
 		log: log, skip: cfg.SkipUnsupported, surfaces: map[gpu.SurfaceHandle]gpu.Surface{},
-		cache:  !cfg.DisableRasterCache && getenv(RasterCacheEnv) != "0",
-		damage: damage && !cfg.DisableDamage && getenv(DamageEnv) != "0",
+		cache:    !cfg.DisableRasterCache && getenv(RasterCacheEnv) != "0",
+		damage:   damage && !cfg.DisableDamage && getenv(DamageEnv) != "0",
+		gpuEvent: cfg.gpuEvent, gpuTextures: cfg.gpuTextures, post: cfg.post,
 	}
 }
 
@@ -94,6 +119,13 @@ func (r *glesRenderer) Draw(h gpu.SurfaceHandle, width, height int, scene *ui.Sc
 		opts.ProgramCache = r.programs
 		if r.redraw != nil {
 			opts.OnContextRestored = func() { r.redraw(h) }
+		}
+		if r.name == "webgl" {
+			opts.GPUDevice, opts.OnDevice, opts.Textures, opts.Log = true, r.gpuEvent, r.gpuTextures, r.log
+			if post := r.post; post != nil {
+				// A timer's goroutine never runs fn: only the UI thread touches GL.
+				opts.Soon = func(fn func()) { time.AfterFunc(soonDelay, func() { post(fn) }) }
+			}
 		}
 		r.renderer = r.newGL(opts)
 	}

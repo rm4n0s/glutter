@@ -3,10 +3,12 @@ package gles
 import (
 	"fmt"
 	"image"
+	"log/slog"
 	"math"
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/gpu"
+	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/ui"
 )
 
@@ -103,6 +105,12 @@ type frameBuilder struct {
 	// depth is the number in use.
 	contexts []*shapeContext
 	depth    int
+	// gpuDev is the renderer's GPUDevice, whose textures texture layers draw from textures (texture_layer.go);
+	// nil without one. log says once for each id that a texture layer draws nothing (missing).
+	gpuDev   *GPUDevice
+	textures *explicit.TextureRegistry
+	log      *slog.Logger
+	missing  map[int64]bool
 }
 
 // reset makes the builder ready for a frame of w x h pixels, keeping the memory of the frame
@@ -245,11 +253,7 @@ func (b *frameBuilder) command(c gpu.Command) error {
 		}
 		return nil
 	case gpu.CommandTexture:
-		// The OpenGL ES renderer has no GPU textures of the app: the layer draws nothing (SPEC §27.4); the engine
-		// logs it once.
-		b.stats.Commands++
-		b.stats.Skipped++
-		return nil
+		return b.textureCommand(c)
 	}
 	b.stats.Commands++
 	switch {

@@ -20,6 +20,9 @@ type gpuHub struct {
 	next     int
 	// renderer says whether the renderer in use has a device at all (see hasDevice).
 	renderer func() (chosen bool, name string)
+	// state is what the renderer in use says of its device, when it says (deviceStater); ok is false
+	// before the chooser settled or for a renderer that does not say.
+	state func() (s explicit.HostState, ok bool)
 	// textures are the textures the windows show (SPEC §27.4); the explicit renderers draw from it.
 	textures *explicit.TextureRegistry
 }
@@ -29,12 +32,25 @@ type gpuWatcher struct {
 	fn func(explicit.DeviceEvent)
 }
 
-// explicitRenderers are the renderers whose device package gpu can use.
+// explicitRenderers are the renderers whose device package gpu can use, of those that do not say it themselves
+// (deviceStater).
 var explicitRenderers = []string{"vulkan", "webgpu", "d3d12", "metal"}
 
-// hasDevice says whether the renderer that is in use is one with a device: false when the engine chose GLES,
-// WebGL or the software renderer.
+// deviceStater is a renderer that says whether it has a device (the gles renderer: WebGL 2 has one, OpenGL ES on
+// Linux and Android has none).
+type deviceStater interface {
+	DeviceState() explicit.HostState
+}
+
+// hasDevice says whether the renderer that is in use is one with a device: false when the engine chose GLES, a
+// WebGL 2 context without float color targets, or the software renderer. A renderer that says it (deviceStater)
+// has a device unless it says HostUnavailable; for the others the list of names decides.
 func (g *gpuHub) hasDevice() bool {
+	if g.state != nil {
+		if s, ok := g.state(); ok {
+			return s != explicit.HostUnavailable
+		}
+	}
 	if g.renderer == nil {
 		return true
 	}
@@ -91,6 +107,18 @@ func (h *handler) GPULogger() *slog.Logger { return h.log }
 func (h *handler) GPUTextures() *explicit.TextureRegistry { return h.gpu.textures }
 
 var _ explicit.DeviceHost = (*handler)(nil)
+
+// rendererDeviceState is what the renderer the chooser settled on says of its device, when it is a deviceStater.
+func (h *handler) rendererDeviceState() (explicit.HostState, bool) {
+	c, ok := h.r.(*chooser)
+	if !ok || c.cur == nil {
+		return explicit.HostPending, false
+	}
+	if s, ok := c.cur.(deviceStater); ok {
+		return s.DeviceState(), true
+	}
+	return explicit.HostPending, false
+}
 
 // chosenRenderer says which renderer the chooser settled on: chosen is false before the first frame, and
 // name is the renderer's name ("vulkan", "gles", ...). A renderer that is not the chooser (a test's) is

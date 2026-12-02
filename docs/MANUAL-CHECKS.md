@@ -1392,3 +1392,14 @@ Answers:
 - The app: _(not yet recorded)_
 - Windows PC: _(not yet recorded)_
 - Mac (step 66.1): _(not yet recorded)_
+
+## 67.6 The GPU cube on WebGL 2
+
+Step 67.6 (Glutter 1.18) gives the web's WebGL 2 renderer the GPU device of package `gpu`: `examples/gpu-triangle` draws its lit cube when the browser has no WebGPU. In the headless Chromium and Firefox of the Linux machine the WebGL 2 frame of the still cube matched the WebGPU frame (Chromium to the pixel, Firefox with 2 pixels more than 32 levels apart), and a lost and restored context made the view draw again. What only the owner's browser shows (from Glutter's module root):
+
+1. `go run ./cmd/glutter-web serve ./examples/gpu-triangle`, and open the address it prints in Firefox (no WebGPU on Linux), or in Chrome with `?GLUTTER_RENDERER=webgl` added to the address. The cube turns smoothly, with smooth edges; the slider changes its speed and the switch turns the multisampling off and on.
+2. Resize the browser window, slowly and fast, and make it small and large: the view never shows a stretched or empty cube, and the cube stays in the middle of the view.
+
+Answers:
+- Firefox: _(not yet recorded)_
+- Chrome with WebGL 2: _(not yet recorded)_
