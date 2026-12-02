@@ -108,15 +108,21 @@ func TestNewEnvironmentChecksItsCube(t *testing.T) {
 	})
 }
 
-// TestTheEnvironmentIsMadeOnceAndAgainWhenItChanges checks the compute passes of the environment: the default one is made by a pass
-// for the sky and one for the prefiltering, the app's cube by the second only, none of them is made again by a frame that changes
-// nothing, and a change of the environment makes the new one.
+// TestTheEnvironmentIsMadeOnceAndAgainWhenItChanges checks the passes of the environment: on the full device the default one is
+// made by a compute pass for the sky and one for the prefiltering, the app's cube by the second only; on the compatibility
+// device by render passes, six for each level (step 67.8). None of them is made again by a frame that changes nothing, and a
+// change of the environment makes the new one.
 func TestTheEnvironmentIsMadeOnceAndAgainWhenItChanges(t *testing.T) {
 	eachDevice(t, func(t *testing.T, compat bool) {
 		scene := viewport3d.NewScene()
 		scene.Add(viewport3d.NewItem(scenetest.Sphere(0.5, 12, 6), viewport3d.NewPBRMaterial()))
 		rig := newDrawRig(t, compat, scene, frontCamera())
 		computes := func(calls []string) int { return countPrefix(calls, "BeginComputePass(") }
+		wantApp, wantDefault := 1, 2
+		if compat {
+			computes = func(calls []string) int { return countPrefix(calls, "SetPipeline(shader=env_render)") }
+			wantApp, wantDefault = 6*6, 12*6 // the specular levels and the irradiance; and the levels of the sky
+		}
 		cube, err := rig.frame.Device.NewTexture(gpu.TextureDesc{Kind: gpu.TextureKindCube, Size: gpu.Extent3D{Width: 8, Height: 8, DepthOrArrayLayers: 6}, MipLevelCount: 4,
 			Format: gpu.TextureFormatRGBA16Float, Usage: gpu.TextureUsageTextureBinding})
 		if err != nil {
@@ -127,15 +133,15 @@ func TestTheEnvironmentIsMadeOnceAndAgainWhenItChanges(t *testing.T) {
 			t.Errorf("a frame that changes nothing made %d compute passes", n)
 		}
 		scene.SetStyle(viewport3d.SceneStyle{Environment: viewport3d.NewEnvironment(cube)})
-		if n := computes(rig.redraw()); n != 1 {
-			t.Errorf("the app's environment was made by %d compute passes, want 1", n)
+		if n := computes(rig.redraw()); n != wantApp {
+			t.Errorf("the app's environment was made by %d passes, want %d", n, wantApp)
 		}
 		if n := computes(rig.redraw()); n != 0 {
 			t.Errorf("the next frame made %d compute passes", n)
 		}
 		scene.SetStyle(viewport3d.SceneStyle{})
-		if n := computes(rig.redraw()); n != 2 {
-			t.Errorf("the default environment was made by %d compute passes, want 2", n)
+		if n := computes(rig.redraw()); n != wantDefault {
+			t.Errorf("the default environment was made by %d passes, want %d", n, wantDefault)
 		}
 		// A style that changes only the exposure does not make it again.
 		scene.SetStyle(viewport3d.SceneStyle{Exposure: foundation.Some(2.0)})

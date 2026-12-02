@@ -9,9 +9,10 @@ import (
 )
 
 // Environment is the light that comes from all around a scene, for the image-based lighting of PBRMaterial (SPEC §28.5): a
-// cube map of the sky. The renderer prefilters it with compute passes, once, into a cube of the specular reflections (one mip
-// level for each roughness) and a cube of the diffuse irradiance. A scene with no Environment has the neutral studio that the
-// renderer makes itself (a gradient, a large soft box and a fill light).
+// cube map of the sky. The renderer prefilters it once, with compute passes (render passes on a device without compute, such
+// as WebGL 2), into a cube of the specular reflections (one mip level for each roughness) and a cube of the diffuse
+// irradiance. A scene with no Environment has the neutral studio that the renderer makes itself (a gradient, a large soft box
+// and a fill light).
 //
 // Flutter: no counterpart
 type Environment struct {
@@ -82,7 +83,8 @@ type envDispatch struct {
 }
 
 // ensureEnvironment makes the cubes of the environment (the first time, and when the scene's environment changes), with the
-// compute passes in the encoder. It returns false when they could not be made.
+// compute passes in the encoder, or with render passes on a device without compute (step 67.8). It returns false when they
+// could not be made.
 func (r *Renderer) ensureEnvironment(enc *gpu.CommandEncoder, env *Environment) bool {
 	e := &r.pbr.env
 	if e.done && e.src == env {
@@ -91,7 +93,11 @@ func (r *Renderer) ensureEnvironment(enc *gpu.CommandEncoder, env *Environment) 
 	if e.done || e.spec != nil {
 		e.release(r)
 	}
-	if err := r.buildEnvironment(enc, env); err != nil {
+	build := r.buildEnvironment
+	if !r.compute || r.forceEnvRender {
+		build = r.buildEnvironmentRender
+	}
+	if err := build(enc, env); err != nil {
 		slog.Error("viewport3d: the environment could not be made", "err", err)
 		e.release(r)
 		return false

@@ -44,10 +44,11 @@ func needsStorage(name string) (step string, ok bool) {
 	return "", false
 }
 
-// storageTests are the tests (and cases) that draw a PBR material: steps 67.8 and 67.9 remove them.
+// storageTests are the tests (and cases) that draw a PBR material: step 67.9 removes them. (The two of the environment, which
+// step 67.8 makes with render passes, draw PBR items too, and the pipeline of those fails first.)
 var storageTests = []struct{ test, sub, step string }{
-	{"TestTheEnvironmentIsMadeOnceAndAgainWhenItChanges", "", "67.8"},
-	{"TestLeaksPBREnvironment", "", "67.8"},
+	{"TestTheEnvironmentIsMadeOnceAndAgainWhenItChanges", "", "67.9"},
+	{"TestLeaksPBREnvironment", "", "67.9"},
 	{"TestASteadyFrameAllocatesNothing", "PBR items, shaded with edges", "67.9"},
 	{"TestASteadyFrameAllocatesNothing", "PBR items with a shadow, and a Phong item that casts one", "67.9"},
 	{"TestASteadyFrameAllocatesNothing", "a skinned item, one with morph targets, a transparent one, and the sections", "67.9"},

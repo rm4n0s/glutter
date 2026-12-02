@@ -18,7 +18,12 @@ var Env = &gpu.Shader{
 	WGSL: `// The environment of viewport3d's image-based lighting (SPEC §28.5), made by compute passes: the neutral default sky, the
 // prefiltered specular levels (GGX, importance sampled; one level for each roughness) and the diffuse irradiance. Each entry
 // point writes one level of a cube, as a texture array of six layers (a storage binding cannot take a cube), which the renderer
-// copies into the cube that the material samples.
+// copies into the cube that the material samples. The colors are computed by env_common.wgsl.inc, which env_render.wgsl (the
+// render passes of a device without compute) shares.
+
+// What the two versions of the environment passes share (env.wgsl, compute; env_render.wgsl, render passes for a device
+// without compute; step 67.8): the parameters, the source cube and its sampler, the table of the faces, and the color of a
+// texel of the sky, of a prefiltered specular level and of the irradiance for its direction.
 //
 // A texel of a face is a direction by the table of faces of OpenGL, Vulkan, Direct3D and WebGPU, which the hardware uses to
 // sample a cube: +x, -x, +y, -y, +z, -z are the layers 0 to 5.
@@ -26,14 +31,14 @@ var Env = &gpu.Shader{
 struct Params {
 	// size: x the size of the level that is written, y the roughness, z the number of samples, w the size of the source's first level.
 	size: vec4<f32>,
-	// options: x 1 when the source is 8 bit sRGB, y the strength of the sky.
+	// options: x 1 when the source is 8 bit sRGB, y the strength of the sky, z the face that a render pass draws (the compute
+	// version writes the six faces at once and ignores it).
 	options: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
 @group(0) @binding(1) var src: texture_cube<f32>;
 @group(0) @binding(2) var samp: sampler;
-@group(0) @binding(3) var dst: texture_storage_2d_array<rgba16float, write>;
 
 const PI: f32 = 3.14159265358979;
 
@@ -97,27 +102,10 @@ fn sky(d: vec3<f32>) -> vec3<f32> {
 	return (c + vec3<f32>(1.0, 0.97, 0.92) * key * 6.0 + vec3<f32>(0.75, 0.85, 1.0) * fill * 0.8) * params.options.y;
 }
 
-// cs_sky writes the default sky.
-@compute @workgroup_size(8, 8, 1)
-fn cs_sky(@builtin(global_invocation_id) id: vec3<u32>) {
-	let size = u32(params.size.x);
-	if (id.x >= size || id.y >= size) {
-		return;
-	}
-	let d = face_direction(id.z, i32(id.x), i32(id.y), params.size.x);
-	textureStore(dst, vec2<i32>(i32(id.x), i32(id.y)), i32(id.z), vec4<f32>(sky(d), 1.0));
-}
-
-// cs_specular prefilters the source for the roughness of the params: GGX importance sampling with the view and the normal
-// both along the direction of the texel, and the level of the source taken from the solid angle of a sample (Krivanek and
-// Colbert, "Real-time Shading with Filtered Importance Sampling").
-@compute @workgroup_size(8, 8, 1)
-fn cs_specular(@builtin(global_invocation_id) id: vec3<u32>) {
-	let size = u32(params.size.x);
-	if (id.x >= size || id.y >= size) {
-		return;
-	}
-	let n = face_direction(id.z, i32(id.x), i32(id.y), params.size.x);
+// specular_color prefilters the source in the direction n for the roughness of the params: GGX importance sampling with the
+// view and the normal both along n, and the level of the source taken from the solid angle of a sample (Krivanek and Colbert,
+// "Real-time Shading with Filtered Importance Sampling").
+fn specular_color(n: vec3<f32>) -> vec3<f32> {
 	let roughness = params.size.y;
 	let count = u32(params.size.z);
 	let a = roughness * roughness;
@@ -131,8 +119,7 @@ fn cs_specular(@builtin(global_invocation_id) id: vec3<u32>) {
 	let texel_solid_angle = 4.0 * PI / (6.0 * params.size.w * params.size.w);
 	if (a2 < 1.0e-6) {
 		// A mirror: the source as it is.
-		textureStore(dst, vec2<i32>(i32(id.x), i32(id.y)), i32(id.z), vec4<f32>(source(n, 0.0), 1.0));
-		return;
+		return source(n, 0.0);
 	}
 	var color = vec3<f32>(0.0);
 	var weight = 0.0;
@@ -154,17 +141,11 @@ fn cs_specular(@builtin(global_invocation_id) id: vec3<u32>) {
 			weight = weight + nl;
 		}
 	}
-	textureStore(dst, vec2<i32>(i32(id.x), i32(id.y)), i32(id.z), vec4<f32>(color / max(weight, 1.0e-4), 1.0));
+	return color / max(weight, 1.0e-4);
 }
 
-// cs_irradiance convolves the source with the cosine over the hemisphere of each texel: the irradiance divided by pi.
-@compute @workgroup_size(8, 8, 1)
-fn cs_irradiance(@builtin(global_invocation_id) id: vec3<u32>) {
-	let size = u32(params.size.x);
-	if (id.x >= size || id.y >= size) {
-		return;
-	}
-	let n = face_direction(id.z, i32(id.x), i32(id.y), params.size.x);
+// irradiance_color convolves the source with the cosine over the hemisphere around n: the irradiance divided by pi.
+fn irradiance_color(n: vec3<f32>) -> vec3<f32> {
 	var up = vec3<f32>(0.0, 1.0, 0.0);
 	if (abs(n.y) > 0.999) {
 		up = vec3<f32>(1.0, 0.0, 0.0);
@@ -187,7 +168,42 @@ fn cs_irradiance(@builtin(global_invocation_id) id: vec3<u32>) {
 			total = total + w;
 		}
 	}
-	textureStore(dst, vec2<i32>(i32(id.x), i32(id.y)), i32(id.z), vec4<f32>(sum / total, 1.0));
+	return sum / total;
+}
+
+@group(0) @binding(3) var dst: texture_storage_2d_array<rgba16float, write>;
+
+// cs_sky writes the default sky.
+@compute @workgroup_size(8, 8, 1)
+fn cs_sky(@builtin(global_invocation_id) id: vec3<u32>) {
+	let size = u32(params.size.x);
+	if (id.x >= size || id.y >= size) {
+		return;
+	}
+	let d = face_direction(id.z, i32(id.x), i32(id.y), params.size.x);
+	textureStore(dst, vec2<i32>(i32(id.x), i32(id.y)), i32(id.z), vec4<f32>(sky(d), 1.0));
+}
+
+// cs_specular writes a prefiltered specular level (specular_color).
+@compute @workgroup_size(8, 8, 1)
+fn cs_specular(@builtin(global_invocation_id) id: vec3<u32>) {
+	let size = u32(params.size.x);
+	if (id.x >= size || id.y >= size) {
+		return;
+	}
+	let n = face_direction(id.z, i32(id.x), i32(id.y), params.size.x);
+	textureStore(dst, vec2<i32>(i32(id.x), i32(id.y)), i32(id.z), vec4<f32>(specular_color(n), 1.0));
+}
+
+// cs_irradiance writes the irradiance (irradiance_color).
+@compute @workgroup_size(8, 8, 1)
+fn cs_irradiance(@builtin(global_invocation_id) id: vec3<u32>) {
+	let size = u32(params.size.x);
+	if (id.x >= size || id.y >= size) {
+		return;
+	}
+	let n = face_direction(id.z, i32(id.x), i32(id.y), params.size.x);
+	textureStore(dst, vec2<i32>(i32(id.x), i32(id.y)), i32(id.z), vec4<f32>(irradiance_color(n), 1.0));
 }
 `,
 	SPIRV: spirvEnv,
@@ -262,11 +278,11 @@ float3 source(float3 d_1, float lod)
     return _e15;
 }
 
-float2 hammersley(uint i_2, uint n)
+float2 hammersley(uint i, uint n)
 {
     uint bits = (uint)0;
 
-    bits = i_2;
+    bits = i;
     uint _e3 = bits;
     uint _e6 = bits;
     bits = ((_e3 << 16u) | (_e6 >> 16u));
@@ -283,7 +299,7 @@ float2 hammersley(uint i_2, uint n)
     uint _e48 = bits;
     bits = (((_e43 & 16711935u) << 8u) | ((_e48 & 4278255360u) >> 8u));
     uint _e57 = bits;
-    return float2((float(i_2) / float(n)), (float(_e57) * 2.3283064e-10));
+    return float2((float(i) / float(n)), (float(_e57) * 2.3283064e-10));
 }
 
 float3 sky(float3 d_2)
@@ -308,6 +324,149 @@ float3 sky(float3 d_2)
 
 uint naga_f2u32(float value) {
     return uint(clamp(value, 0.0, 4294967000.0));
+}
+
+float3 specular_color(float3 n_1)
+{
+    float3 up = float3(0.0, 1.0, 0.0);
+    float3 color = (0.0).xxx;
+    float weight = 0.0;
+    uint i_1 = 0u;
+
+    float roughness = params.size.y;
+    float _e8 = params.size.z;
+    uint count = naga_f2u32(_e8);
+    float a = (roughness * roughness);
+    float a2_ = (a * a);
+    if ((abs(n_1.y) > 0.999)) {
+        up = float3(1.0, 0.0, 0.0);
+    }
+    float3 _e25 = up;
+    float3 tx = normalize(cross(_e25, n_1));
+    float3 ty = cross(n_1, tx);
+    float _e33 = params.size.w;
+    float _e39 = params.size.w;
+    float texel_solid_angle = (12.566371 / ((6.0 * _e33) * _e39));
+    if ((a2_ < 1e-6)) {
+        const float3 _e45 = source(n_1, 0.0);
+        return _e45;
+    }
+    uint2 loop_bound = uint2(4294967295u, 4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (all(loop_bound == uint2(0u, 0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            uint _e129 = i_1;
+            i_1 = (_e129 + 1u);
+        }
+        loop_init = false;
+        uint _e53 = i_1;
+        if ((_e53 < count)) {
+        } else {
+            break;
+        }
+        {
+            uint _e55 = i_1;
+            const float2 _e56 = hammersley(_e55, count);
+            float phi = (6.2831855 * _e56.x);
+            float cos_t = sqrt(((1.0 - _e56.y) / (1.0 + ((a2_ - 1.0) * _e56.y))));
+            float sin_t = sqrt(max((1.0 - (cos_t * cos_t)), 0.0));
+            float3 h = (((tx * (sin_t * cos(phi))) + (ty * (sin_t * sin(phi)))) + (n_1 * cos_t));
+            float3 l = (((2.0 * dot(n_1, h)) * h) - n_1);
+            float nl = dot(n_1, l);
+            if ((nl > 0.0)) {
+                float nh = max(dot(n_1, h), 0.0);
+                float d_3 = (((nh * nh) * (a2_ - 1.0)) + 1.0);
+                float pdf = ((a2_ / ((PI * d_3) * d_3)) / 4.0);
+                float sample_solid_angle = (1.0 / ((float(count) * pdf) + 0.0001));
+                float lod_1 = max(((0.5 * log2((sample_solid_angle / texel_solid_angle))) + 1.0), 0.0);
+                float3 _e123 = color;
+                const float3 _e124 = source(l, lod_1);
+                color = (_e123 + (_e124 * nl));
+                float _e127 = weight;
+                weight = (_e127 + nl);
+            }
+        }
+    }
+    float3 _e132 = color;
+    float _e133 = weight;
+    return (_e132 / (max(_e133, 0.0001)).xxx);
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / (rhs == 0u ? 1u : rhs);
+}
+
+float3 irradiance_color(float3 n_2)
+{
+    float3 up_1 = float3(0.0, 1.0, 0.0);
+    float3 sum = (0.0).xxx;
+    float total = 0.0;
+    uint i_2 = 0u;
+    uint j = (uint)0;
+
+    if ((abs(n_2.y) > 0.999)) {
+        up_1 = float3(1.0, 0.0, 0.0);
+    }
+    float3 _e14 = up_1;
+    float3 tx_1 = normalize(cross(_e14, n_2));
+    float3 ty_1 = cross(n_2, tx_1);
+    float _e21 = params.size.z;
+    uint steps = naga_f2u32(_e21);
+    float dphi = (6.2831855 / float(steps));
+    float dtheta = (1.5707964 / float(naga_div(steps, 2u)));
+    uint2 loop_bound_1 = uint2(4294967295u, 4294967295u);
+    bool loop_init_1 = true;
+    while(true) {
+        if (all(loop_bound_1 == uint2(0u, 0u))) { break; }
+        loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
+        if (!loop_init_1) {
+            uint _e81 = i_2;
+            i_2 = (_e81 + 1u);
+        }
+        loop_init_1 = false;
+        uint _e38 = i_2;
+        if ((_e38 < steps)) {
+        } else {
+            break;
+        }
+        {
+            uint _e40 = i_2;
+            float phi_1 = ((float(_e40) + 0.5) * dphi);
+            j = 0u;
+            uint2 loop_bound_2 = uint2(4294967295u, 4294967295u);
+            bool loop_init_2 = true;
+            while(true) {
+                if (all(loop_bound_2 == uint2(0u, 0u))) { break; }
+                loop_bound_2 -= uint2(loop_bound_2.y == 0u, 1u);
+                if (!loop_init_2) {
+                    uint _e78 = j;
+                    j = (_e78 + 1u);
+                }
+                loop_init_2 = false;
+                uint _e47 = j;
+                if ((_e47 < naga_div(steps, 2u))) {
+                } else {
+                    break;
+                }
+                {
+                    uint _e51 = j;
+                    float theta = ((float(_e51) + 0.5) * dtheta);
+                    float3 d_4 = (((tx_1 * (sin(theta) * cos(phi_1))) + (ty_1 * (sin(theta) * sin(phi_1)))) + (n_2 * cos(theta)));
+                    float w = (cos(theta) * sin(theta));
+                    float3 _e71 = sum;
+                    const float3 _e73 = source(d_4, 3.0);
+                    sum = (_e71 + (_e73 * w));
+                    float _e76 = total;
+                    total = (_e76 + w);
+                }
+            }
+        }
+    }
+    float3 _e84 = sum;
+    float _e85 = total;
+    return (_e84 / (_e85).xxx);
 }
 
 [numthreads(8, 8, 1)]
@@ -337,10 +496,6 @@ void cs_sky(uint3 id : SV_DispatchThreadID)
 void cs_specular(uint3 id_1 : SV_DispatchThreadID)
 {
     bool local_1 = (bool)0;
-    float3 up = float3(0.0, 1.0, 0.0);
-    float3 color = (0.0).xxx;
-    float weight = 0.0;
-    uint i = 0u;
 
     float _e4 = params.size.x;
     uint size_2 = naga_f2u32(_e4);
@@ -355,82 +510,15 @@ void cs_specular(uint3 id_1 : SV_DispatchThreadID)
     }
     float _e23 = params.size.x;
     const float3 _e24 = face_direction(id_1.z, int(id_1.x), int(id_1.y), _e23);
-    float roughness = params.size.y;
-    float _e32 = params.size.z;
-    uint count = naga_f2u32(_e32);
-    float a = (roughness * roughness);
-    float a2_ = (a * a);
-    if ((abs(_e24.y) > 0.999)) {
-        up = float3(1.0, 0.0, 0.0);
-    }
-    float3 _e49 = up;
-    float3 tx = normalize(cross(_e49, _e24));
-    float3 ty = cross(_e24, tx);
-    float _e57 = params.size.w;
-    float _e63 = params.size.w;
-    float texel_solid_angle = (12.566371 / ((6.0 * _e57) * _e63));
-    if ((a2_ < 1e-6)) {
-        const float3 _e77 = source(_e24, 0.0);
-        dst_[int3(int2(int(id_1.x), int(id_1.y)), int(id_1.z))] = float4(_e77, 1.0);
-        return;
-    }
-    uint2 loop_bound = uint2(4294967295u, 4294967295u);
-    bool loop_init = true;
-    while(true) {
-        if (all(loop_bound == uint2(0u, 0u))) { break; }
-        loop_bound -= uint2(loop_bound.y == 0u, 1u);
-        if (!loop_init) {
-            uint _e163 = i;
-            i = (_e163 + 1u);
-        }
-        loop_init = false;
-        uint _e87 = i;
-        if ((_e87 < count)) {
-        } else {
-            break;
-        }
-        {
-            uint _e89 = i;
-            const float2 _e90 = hammersley(_e89, count);
-            float phi = (6.2831855 * _e90.x);
-            float cos_t = sqrt(((1.0 - _e90.y) / (1.0 + ((a2_ - 1.0) * _e90.y))));
-            float sin_t = sqrt(max((1.0 - (cos_t * cos_t)), 0.0));
-            float3 h = (((tx * (sin_t * cos(phi))) + (ty * (sin_t * sin(phi)))) + (_e24 * cos_t));
-            float3 l = (((2.0 * dot(_e24, h)) * h) - _e24);
-            float nl = dot(_e24, l);
-            if ((nl > 0.0)) {
-                float nh = max(dot(_e24, h), 0.0);
-                float d_3 = (((nh * nh) * (a2_ - 1.0)) + 1.0);
-                float pdf = ((a2_ / ((PI * d_3) * d_3)) / 4.0);
-                float sample_solid_angle = (1.0 / ((float(count) * pdf) + 0.0001));
-                float lod_1 = max(((0.5 * log2((sample_solid_angle / texel_solid_angle))) + 1.0), 0.0);
-                float3 _e157 = color;
-                const float3 _e158 = source(l, lod_1);
-                color = (_e157 + (_e158 * nl));
-                float _e161 = weight;
-                weight = (_e161 + nl);
-            }
-        }
-    }
-    float3 _e174 = color;
-    float _e175 = weight;
-    dst_[int3(int2(int(id_1.x), int(id_1.y)), int(id_1.z))] = float4((_e174 / (max(_e175, 0.0001)).xxx), 1.0);
+    const float3 _e33 = specular_color(_e24);
+    dst_[int3(int2(int(id_1.x), int(id_1.y)), int(id_1.z))] = float4(_e33, 1.0);
     return;
-}
-
-uint naga_div(uint lhs, uint rhs) {
-    return lhs / (rhs == 0u ? 1u : rhs);
 }
 
 [numthreads(8, 8, 1)]
 void cs_irradiance(uint3 id_2 : SV_DispatchThreadID)
 {
     bool local_2 = (bool)0;
-    float3 up_1 = float3(0.0, 1.0, 0.0);
-    float3 sum = (0.0).xxx;
-    float total = 0.0;
-    uint i_1 = 0u;
-    uint j = (uint)0;
 
     float _e4 = params.size.x;
     uint size_3 = naga_f2u32(_e4);
@@ -445,67 +533,8 @@ void cs_irradiance(uint3 id_2 : SV_DispatchThreadID)
     }
     float _e23 = params.size.x;
     const float3 _e24 = face_direction(id_2.z, int(id_2.x), int(id_2.y), _e23);
-    if ((abs(_e24.y) > 0.999)) {
-        up_1 = float3(1.0, 0.0, 0.0);
-    }
-    float3 _e38 = up_1;
-    float3 tx_1 = normalize(cross(_e38, _e24));
-    float3 ty_1 = cross(_e24, tx_1);
-    float _e45 = params.size.z;
-    uint steps = naga_f2u32(_e45);
-    float dphi = (6.2831855 / float(steps));
-    float dtheta = (1.5707964 / float(naga_div(steps, 2u)));
-    uint2 loop_bound_1 = uint2(4294967295u, 4294967295u);
-    bool loop_init_1 = true;
-    while(true) {
-        if (all(loop_bound_1 == uint2(0u, 0u))) { break; }
-        loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
-        if (!loop_init_1) {
-            uint _e105 = i_1;
-            i_1 = (_e105 + 1u);
-        }
-        loop_init_1 = false;
-        uint _e62 = i_1;
-        if ((_e62 < steps)) {
-        } else {
-            break;
-        }
-        {
-            uint _e64 = i_1;
-            float phi_1 = ((float(_e64) + 0.5) * dphi);
-            j = 0u;
-            uint2 loop_bound_2 = uint2(4294967295u, 4294967295u);
-            bool loop_init_2 = true;
-            while(true) {
-                if (all(loop_bound_2 == uint2(0u, 0u))) { break; }
-                loop_bound_2 -= uint2(loop_bound_2.y == 0u, 1u);
-                if (!loop_init_2) {
-                    uint _e102 = j;
-                    j = (_e102 + 1u);
-                }
-                loop_init_2 = false;
-                uint _e71 = j;
-                if ((_e71 < naga_div(steps, 2u))) {
-                } else {
-                    break;
-                }
-                {
-                    uint _e75 = j;
-                    float theta = ((float(_e75) + 0.5) * dtheta);
-                    float3 d_4 = (((tx_1 * (sin(theta) * cos(phi_1))) + (ty_1 * (sin(theta) * sin(phi_1)))) + (_e24 * cos(theta)));
-                    float w = (cos(theta) * sin(theta));
-                    float3 _e95 = sum;
-                    const float3 _e97 = source(d_4, 3.0);
-                    sum = (_e95 + (_e97 * w));
-                    float _e100 = total;
-                    total = (_e100 + w);
-                }
-            }
-        }
-    }
-    float3 _e116 = sum;
-    float _e117 = total;
-    dst_[int3(int2(int(id_2.x), int(id_2.y)), int(id_2.z))] = float4((_e116 / (_e117).xxx), 1.0);
+    const float3 _e33 = irradiance_color(_e24);
+    dst_[int3(int2(int(id_2.x), int(id_2.y)), int(id_2.z))] = float4(_e33, 1.0);
     return;
 }
 `,
@@ -589,11 +618,11 @@ metal::float3 source(
 }
 
 metal::float2 hammersley(
-    uint i_2,
+    uint i,
     uint n
 ) {
     uint bits = {};
-    bits = i_2;
+    bits = i;
     uint _e3 = bits;
     uint _e6 = bits;
     bits = (_e3 << 16u) | (_e6 >> 16u);
@@ -610,7 +639,7 @@ metal::float2 hammersley(
     uint _e48 = bits;
     bits = ((_e43 & 16711935u) << 8u) | ((_e48 & 4278255360u) >> 8u);
     uint _e57 = bits;
-    return metal::float2(static_cast<float>(i_2) / static_cast<float>(n), static_cast<float>(_e57) * 0.00000000023283064);
+    return metal::float2(static_cast<float>(i) / static_cast<float>(n), static_cast<float>(_e57) * 0.00000000023283064);
 }
 
 metal::float3 sky(
@@ -633,10 +662,159 @@ metal::float3 sky(
     float _e64 = params.options.y;
     return ((_e44 + ((metal::float3(1.0, 0.97, 0.92) * key) * 6.0)) + ((metal::float3(0.75, 0.85, 1.0) * fill) * 0.8)) * _e64;
 }
+
 uint naga_f2u32(float value) {
     return static_cast<uint>(metal::clamp(value, 0.0, 4294967000.0));
 }
 
+metal::float3 specular_color(
+    metal::float3 n_1,
+    constant Params& params,
+    metal::texturecube<float, metal::access::sample> src,
+    metal::sampler samp
+) {
+    metal::float3 up = metal::float3(0.0, 1.0, 0.0);
+    metal::float3 color = metal::float3(0.0);
+    float weight = 0.0;
+    uint i_1 = 0u;
+    float roughness = params.size.y;
+    float _e8 = params.size.z;
+    uint count = naga_f2u32(_e8);
+    float a = roughness * roughness;
+    float a2_ = a * a;
+    if (metal::abs(n_1.y) > 0.999) {
+        up = metal::float3(1.0, 0.0, 0.0);
+    }
+    metal::float3 _e25 = up;
+    metal::float3 tx = metal::normalize(metal::cross(_e25, n_1));
+    metal::float3 ty = metal::cross(n_1, tx);
+    float _e33 = params.size.w;
+    float _e39 = params.size.w;
+    float texel_solid_angle = 12.566371 / ((6.0 * _e33) * _e39);
+    if (a2_ < 0.000001) {
+        metal::float3 _e45 = source(n_1, 0.0, params, src, samp);
+        return _e45;
+    }
+    uint2 loop_bound = uint2(4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (metal::all(loop_bound == uint2(0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            uint _e129 = i_1;
+            i_1 = _e129 + 1u;
+        }
+        loop_init = false;
+        uint _e53 = i_1;
+        if (_e53 < count) {
+        } else {
+            break;
+        }
+        {
+            uint _e55 = i_1;
+            metal::float2 _e56 = hammersley(_e55, count);
+            float phi = 6.2831855 * _e56.x;
+            float cos_t = metal::sqrt((1.0 - _e56.y) / (1.0 + ((a2_ - 1.0) * _e56.y)));
+            float sin_t = metal::sqrt(metal::max(1.0 - (cos_t * cos_t), 0.0));
+            metal::float3 h = ((tx * (sin_t * metal::cos(phi))) + (ty * (sin_t * metal::sin(phi)))) + (n_1 * cos_t);
+            metal::float3 l = ((2.0 * metal::dot(n_1, h)) * h) - n_1;
+            float nl = metal::dot(n_1, l);
+            if (nl > 0.0) {
+                float nh = metal::max(metal::dot(n_1, h), 0.0);
+                float d_3 = ((nh * nh) * (a2_ - 1.0)) + 1.0;
+                float pdf = (a2_ / ((PI * d_3) * d_3)) / 4.0;
+                float sample_solid_angle = 1.0 / ((static_cast<float>(count) * pdf) + 0.0001);
+                float lod_1 = metal::max((0.5 * metal::log2(sample_solid_angle / texel_solid_angle)) + 1.0, 0.0);
+                metal::float3 _e123 = color;
+                metal::float3 _e124 = source(l, lod_1, params, src, samp);
+                color = _e123 + (_e124 * nl);
+                float _e127 = weight;
+                weight = _e127 + nl;
+            }
+        }
+    }
+    metal::float3 _e132 = color;
+    float _e133 = weight;
+    return _e132 / metal::float3(metal::max(_e133, 0.0001));
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / metal::select(rhs, 1u, rhs == 0u);
+}
+
+metal::float3 irradiance_color(
+    metal::float3 n_2,
+    constant Params& params,
+    metal::texturecube<float, metal::access::sample> src,
+    metal::sampler samp
+) {
+    metal::float3 up_1 = metal::float3(0.0, 1.0, 0.0);
+    metal::float3 sum = metal::float3(0.0);
+    float total = 0.0;
+    uint i_2 = 0u;
+    uint j = {};
+    if (metal::abs(n_2.y) > 0.999) {
+        up_1 = metal::float3(1.0, 0.0, 0.0);
+    }
+    metal::float3 _e14 = up_1;
+    metal::float3 tx_1 = metal::normalize(metal::cross(_e14, n_2));
+    metal::float3 ty_1 = metal::cross(n_2, tx_1);
+    float _e21 = params.size.z;
+    uint steps = naga_f2u32(_e21);
+    float dphi = 6.2831855 / static_cast<float>(steps);
+    float dtheta = 1.5707964 / static_cast<float>(naga_div(steps, 2u));
+    uint2 loop_bound_1 = uint2(4294967295u);
+    bool loop_init_1 = true;
+    while(true) {
+        if (metal::all(loop_bound_1 == uint2(0u))) { break; }
+        loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
+        if (!loop_init_1) {
+            uint _e81 = i_2;
+            i_2 = _e81 + 1u;
+        }
+        loop_init_1 = false;
+        uint _e38 = i_2;
+        if (_e38 < steps) {
+        } else {
+            break;
+        }
+        {
+            uint _e40 = i_2;
+            float phi_1 = (static_cast<float>(_e40) + 0.5) * dphi;
+            j = 0u;
+            uint2 loop_bound_2 = uint2(4294967295u);
+            bool loop_init_2 = true;
+            while(true) {
+                if (metal::all(loop_bound_2 == uint2(0u))) { break; }
+                loop_bound_2 -= uint2(loop_bound_2.y == 0u, 1u);
+                if (!loop_init_2) {
+                    uint _e78 = j;
+                    j = _e78 + 1u;
+                }
+                loop_init_2 = false;
+                uint _e47 = j;
+                if (_e47 < naga_div(steps, 2u)) {
+                } else {
+                    break;
+                }
+                {
+                    uint _e51 = j;
+                    float theta = (static_cast<float>(_e51) + 0.5) * dtheta;
+                    metal::float3 d_4 = ((tx_1 * (metal::sin(theta) * metal::cos(phi_1))) + (ty_1 * (metal::sin(theta) * metal::sin(phi_1)))) + (n_2 * metal::cos(theta));
+                    float w = metal::cos(theta) * metal::sin(theta);
+                    metal::float3 _e71 = sum;
+                    metal::float3 _e73 = source(d_4, 3.0, params, src, samp);
+                    sum = _e71 + (_e73 * w);
+                    float _e76 = total;
+                    total = _e76 + w;
+                }
+            }
+        }
+    }
+    metal::float3 _e84 = sum;
+    float _e85 = total;
+    return _e84 / metal::float3(_e85);
+}
 
 struct cs_skyInput {
 };
@@ -675,10 +853,6 @@ struct cs_specularInput {
 , metal::texture2d_array<float, metal::access::write> dst [[texture(1)]]
 ) {
     bool local_1 = {};
-    metal::float3 up = metal::float3(0.0, 1.0, 0.0);
-    metal::float3 color = metal::float3(0.0);
-    float weight = 0.0;
-    uint i = 0u;
     float _e4 = params.size.x;
     uint size_2 = naga_f2u32(_e4);
     if (!((id_1.x >= size_2))) {
@@ -692,71 +866,9 @@ struct cs_specularInput {
     }
     float _e23 = params.size.x;
     metal::float3 _e24 = face_direction(id_1.z, static_cast<int>(id_1.x), static_cast<int>(id_1.y), _e23);
-    float roughness = params.size.y;
-    float _e32 = params.size.z;
-    uint count = naga_f2u32(_e32);
-    float a = roughness * roughness;
-    float a2_ = a * a;
-    if (metal::abs(_e24.y) > 0.999) {
-        up = metal::float3(1.0, 0.0, 0.0);
-    }
-    metal::float3 _e49 = up;
-    metal::float3 tx = metal::normalize(metal::cross(_e49, _e24));
-    metal::float3 ty = metal::cross(_e24, tx);
-    float _e57 = params.size.w;
-    float _e63 = params.size.w;
-    float texel_solid_angle = 12.566371 / ((6.0 * _e57) * _e63);
-    if (a2_ < 0.000001) {
-        metal::float3 _e77 = source(_e24, 0.0, params, src, samp);
-        dst.write(metal::float4(_e77, 1.0), metal::uint2(metal::int2(static_cast<int>(id_1.x), static_cast<int>(id_1.y))), static_cast<int>(id_1.z));
-        return;
-    }
-    uint2 loop_bound = uint2(4294967295u);
-    bool loop_init = true;
-    while(true) {
-        if (metal::all(loop_bound == uint2(0u))) { break; }
-        loop_bound -= uint2(loop_bound.y == 0u, 1u);
-        if (!loop_init) {
-            uint _e163 = i;
-            i = _e163 + 1u;
-        }
-        loop_init = false;
-        uint _e87 = i;
-        if (_e87 < count) {
-        } else {
-            break;
-        }
-        {
-            uint _e89 = i;
-            metal::float2 _e90 = hammersley(_e89, count);
-            float phi = 6.2831855 * _e90.x;
-            float cos_t = metal::sqrt((1.0 - _e90.y) / (1.0 + ((a2_ - 1.0) * _e90.y)));
-            float sin_t = metal::sqrt(metal::max(1.0 - (cos_t * cos_t), 0.0));
-            metal::float3 h = ((tx * (sin_t * metal::cos(phi))) + (ty * (sin_t * metal::sin(phi)))) + (_e24 * cos_t);
-            metal::float3 l = ((2.0 * metal::dot(_e24, h)) * h) - _e24;
-            float nl = metal::dot(_e24, l);
-            if (nl > 0.0) {
-                float nh = metal::max(metal::dot(_e24, h), 0.0);
-                float d_3 = ((nh * nh) * (a2_ - 1.0)) + 1.0;
-                float pdf = (a2_ / ((PI * d_3) * d_3)) / 4.0;
-                float sample_solid_angle = 1.0 / ((static_cast<float>(count) * pdf) + 0.0001);
-                float lod_1 = metal::max((0.5 * metal::log2(sample_solid_angle / texel_solid_angle)) + 1.0, 0.0);
-                metal::float3 _e157 = color;
-                metal::float3 _e158 = source(l, lod_1, params, src, samp);
-                color = _e157 + (_e158 * nl);
-                float _e161 = weight;
-                weight = _e161 + nl;
-            }
-        }
-    }
-    metal::float3 _e174 = color;
-    float _e175 = weight;
-    dst.write(metal::float4(_e174 / metal::float3(metal::max(_e175, 0.0001)), 1.0), metal::uint2(metal::int2(static_cast<int>(id_1.x), static_cast<int>(id_1.y))), static_cast<int>(id_1.z));
+    metal::float3 _e33 = specular_color(_e24, params, src, samp);
+    dst.write(metal::float4(_e33, 1.0), metal::uint2(metal::int2(static_cast<int>(id_1.x), static_cast<int>(id_1.y))), static_cast<int>(id_1.z));
     return;
-}
-
-uint naga_div(uint lhs, uint rhs) {
-    return lhs / metal::select(rhs, 1u, rhs == 0u);
 }
 
 
@@ -770,11 +882,6 @@ struct cs_irradianceInput {
 , metal::texture2d_array<float, metal::access::write> dst [[texture(1)]]
 ) {
     bool local_2 = {};
-    metal::float3 up_1 = metal::float3(0.0, 1.0, 0.0);
-    metal::float3 sum = metal::float3(0.0);
-    float total = 0.0;
-    uint i_1 = 0u;
-    uint j = {};
     float _e4 = params.size.x;
     uint size_3 = naga_f2u32(_e4);
     if (!((id_2.x >= size_3))) {
@@ -788,67 +895,8 @@ struct cs_irradianceInput {
     }
     float _e23 = params.size.x;
     metal::float3 _e24 = face_direction(id_2.z, static_cast<int>(id_2.x), static_cast<int>(id_2.y), _e23);
-    if (metal::abs(_e24.y) > 0.999) {
-        up_1 = metal::float3(1.0, 0.0, 0.0);
-    }
-    metal::float3 _e38 = up_1;
-    metal::float3 tx_1 = metal::normalize(metal::cross(_e38, _e24));
-    metal::float3 ty_1 = metal::cross(_e24, tx_1);
-    float _e45 = params.size.z;
-    uint steps = naga_f2u32(_e45);
-    float dphi = 6.2831855 / static_cast<float>(steps);
-    float dtheta = 1.5707964 / static_cast<float>(naga_div(steps, 2u));
-    uint2 loop_bound_1 = uint2(4294967295u);
-    bool loop_init_1 = true;
-    while(true) {
-        if (metal::all(loop_bound_1 == uint2(0u))) { break; }
-        loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
-        if (!loop_init_1) {
-            uint _e105 = i_1;
-            i_1 = _e105 + 1u;
-        }
-        loop_init_1 = false;
-        uint _e62 = i_1;
-        if (_e62 < steps) {
-        } else {
-            break;
-        }
-        {
-            uint _e64 = i_1;
-            float phi_1 = (static_cast<float>(_e64) + 0.5) * dphi;
-            j = 0u;
-            uint2 loop_bound_2 = uint2(4294967295u);
-            bool loop_init_2 = true;
-            while(true) {
-                if (metal::all(loop_bound_2 == uint2(0u))) { break; }
-                loop_bound_2 -= uint2(loop_bound_2.y == 0u, 1u);
-                if (!loop_init_2) {
-                    uint _e102 = j;
-                    j = _e102 + 1u;
-                }
-                loop_init_2 = false;
-                uint _e71 = j;
-                if (_e71 < naga_div(steps, 2u)) {
-                } else {
-                    break;
-                }
-                {
-                    uint _e75 = j;
-                    float theta = (static_cast<float>(_e75) + 0.5) * dtheta;
-                    metal::float3 d_4 = ((tx_1 * (metal::sin(theta) * metal::cos(phi_1))) + (ty_1 * (metal::sin(theta) * metal::sin(phi_1)))) + (_e24 * metal::cos(theta));
-                    float w = metal::cos(theta) * metal::sin(theta);
-                    metal::float3 _e95 = sum;
-                    metal::float3 _e97 = source(d_4, 3.0, params, src, samp);
-                    sum = _e95 + (_e97 * w);
-                    float _e100 = total;
-                    total = _e100 + w;
-                }
-            }
-        }
-    }
-    metal::float3 _e116 = sum;
-    float _e117 = total;
-    dst.write(metal::float4(_e116 / metal::float3(_e117), 1.0), metal::uint2(metal::int2(static_cast<int>(id_2.x), static_cast<int>(id_2.y))), static_cast<int>(id_2.z));
+    metal::float3 _e33 = irradiance_color(_e24, params, src, samp);
+    dst.write(metal::float4(_e33, 1.0), metal::uint2(metal::int2(static_cast<int>(id_2.x), static_cast<int>(id_2.y))), static_cast<int>(id_2.z));
     return;
 }
 `,
@@ -873,6 +921,1313 @@ struct cs_irradianceInput {
 				{Name: "src", Group: 0, Binding: 1, Kind: gpu.BindingSampledTexture, Dimension: gpu.TextureDimCube, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 1}, MetalIndex: 0},
 				{Name: "samp", Group: 0, Binding: 2, Kind: gpu.BindingSampler, Register: gpu.ShaderRegister{Class: "s", Space: 0, Index: 2}, MetalIndex: 0},
 				{Name: "dst", Group: 0, Binding: 3, Kind: gpu.BindingStorageTexture, Dimension: gpu.TextureDim2DArray, StorageFormat: "rgba16float", Register: gpu.ShaderRegister{Class: "u", Space: 0, Index: 3}, MetalIndex: 1},
+			},
+		},
+	},
+}
+
+//go:embed env_render.spv
+var spirvEnvRender []byte
+
+// EnvRender is env_render.wgsl.
+var EnvRender = &gpu.Shader{
+	Name: "env_render",
+	WGSL: `// The environment passes of a device without compute (WebGL 2; SPEC §27.13, step 67.8): the colors of env.wgsl, drawn by
+// render passes instead of written by compute passes. Each pass draws one full-screen triangle into one layer (a face) of the
+// array texture of a level; the face is params.options.z. Row 0 of a target is its top row on every device (SPEC §27.13), so
+// the texel (x, y) of a fragment is the texel (x, y) that the compute version writes.
+
+// What the two versions of the environment passes share (env.wgsl, compute; env_render.wgsl, render passes for a device
+// without compute; step 67.8): the parameters, the source cube and its sampler, the table of the faces, and the color of a
+// texel of the sky, of a prefiltered specular level and of the irradiance for its direction.
+//
+// A texel of a face is a direction by the table of faces of OpenGL, Vulkan, Direct3D and WebGPU, which the hardware uses to
+// sample a cube: +x, -x, +y, -y, +z, -z are the layers 0 to 5.
+
+struct Params {
+	// size: x the size of the level that is written, y the roughness, z the number of samples, w the size of the source's first level.
+	size: vec4<f32>,
+	// options: x 1 when the source is 8 bit sRGB, y the strength of the sky, z the face that a render pass draws (the compute
+	// version writes the six faces at once and ignores it).
+	options: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> params: Params;
+@group(0) @binding(1) var src: texture_cube<f32>;
+@group(0) @binding(2) var samp: sampler;
+
+const PI: f32 = 3.14159265358979;
+
+// face_direction is the direction of the texel (x, y) of a face of a cube of the given size. (The texel comes as i32: Wine's
+// d3dcompiler_47 turns f32 of a component of the thread's id, a u32, into a wrong value, and f32 of an i32 into the right one.)
+fn face_direction(face: u32, x: i32, y: i32, size: f32) -> vec3<f32> {
+	let u = 2.0 * (f32(x) + 0.5) / size - 1.0;
+	let v = 2.0 * (f32(y) + 0.5) / size - 1.0;
+	var d = vec3<f32>(0.0);
+	switch face {
+		case 0u: { d = vec3<f32>(1.0, -v, -u); }
+		case 1u: { d = vec3<f32>(-1.0, -v, u); }
+		case 2u: { d = vec3<f32>(u, 1.0, v); }
+		case 3u: { d = vec3<f32>(u, -1.0, -v); }
+		case 4u: { d = vec3<f32>(u, -v, 1.0); }
+		default: { d = vec3<f32>(-u, -v, -1.0); }
+	}
+	return normalize(d);
+}
+
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+	let lo = c / 12.92;
+	let hi = pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+	return select(hi, lo, c <= vec3<f32>(0.04045));
+}
+
+fn source(d: vec3<f32>, lod: f32) -> vec3<f32> {
+	var c = textureSampleLevel(src, samp, d, lod).rgb;
+	if (params.options.x > 0.5) {
+		c = srgb_to_linear(c);
+	}
+	return c;
+}
+
+// radical_inverse is the Van der Corput sequence of i, and hammersley the point i of n of the Hammersley set.
+fn hammersley(i: u32, n: u32) -> vec2<f32> {
+	var bits = i;
+	bits = (bits << 16u) | (bits >> 16u);
+	bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
+	bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
+	bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
+	bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
+	return vec2<f32>(f32(i) / f32(n), f32(bits) * 2.3283064365386963e-10);
+}
+
+// The sky is a neutral studio: a gradient from a dark floor through a bright horizon to a pale zenith, a large soft box that
+// is the key light, and a weaker fill from the other side. It is in linear units (the box is far above 1: the specular
+// highlights of a smooth surface show it).
+fn sky(d: vec3<f32>) -> vec3<f32> {
+	let up = d.y;
+	let floor_color = vec3<f32>(0.10, 0.10, 0.11);
+	let horizon = vec3<f32>(0.62, 0.64, 0.67);
+	let zenith = vec3<f32>(0.75, 0.80, 0.90);
+	var c = mix(horizon, zenith, smoothstep(0.0, 1.0, up));
+	// (smoothstep needs its first edge below its second one: the result is not defined otherwise, and Direct3D gives NaNs.)
+	c = mix(c, floor_color, 1.0 - smoothstep(-0.45, 0.0, up));
+	let key_dir = normalize(vec3<f32>(0.55, 0.75, 0.45));
+	let key = pow(max(dot(d, key_dir), 0.0), 24.0);
+	let fill_dir = normalize(vec3<f32>(-0.7, 0.35, -0.5));
+	let fill = pow(max(dot(d, fill_dir), 0.0), 10.0);
+	return (c + vec3<f32>(1.0, 0.97, 0.92) * key * 6.0 + vec3<f32>(0.75, 0.85, 1.0) * fill * 0.8) * params.options.y;
+}
+
+// specular_color prefilters the source in the direction n for the roughness of the params: GGX importance sampling with the
+// view and the normal both along n, and the level of the source taken from the solid angle of a sample (Krivanek and Colbert,
+// "Real-time Shading with Filtered Importance Sampling").
+fn specular_color(n: vec3<f32>) -> vec3<f32> {
+	let roughness = params.size.y;
+	let count = u32(params.size.z);
+	let a = roughness * roughness;
+	let a2 = a * a;
+	var up = vec3<f32>(0.0, 1.0, 0.0);
+	if (abs(n.y) > 0.999) {
+		up = vec3<f32>(1.0, 0.0, 0.0);
+	}
+	let tx = normalize(cross(up, n));
+	let ty = cross(n, tx);
+	let texel_solid_angle = 4.0 * PI / (6.0 * params.size.w * params.size.w);
+	if (a2 < 1.0e-6) {
+		// A mirror: the source as it is.
+		return source(n, 0.0);
+	}
+	var color = vec3<f32>(0.0);
+	var weight = 0.0;
+	for (var i = 0u; i < count; i = i + 1u) {
+		let xi = hammersley(i, count);
+		let phi = 2.0 * PI * xi.x;
+		let cos_t = sqrt((1.0 - xi.y) / (1.0 + (a2 - 1.0) * xi.y));
+		let sin_t = sqrt(max(1.0 - cos_t * cos_t, 0.0));
+		let h = tx * (sin_t * cos(phi)) + ty * (sin_t * sin(phi)) + n * cos_t;
+		let l = 2.0 * dot(n, h) * h - n;
+		let nl = dot(n, l);
+		if (nl > 0.0) {
+			let nh = max(dot(n, h), 0.0);
+			let d = nh * nh * (a2 - 1.0) + 1.0;
+			let pdf = a2 / (PI * d * d) / 4.0;
+			let sample_solid_angle = 1.0 / (f32(count) * pdf + 1.0e-4);
+			let lod = max(0.5 * log2(sample_solid_angle / texel_solid_angle) + 1.0, 0.0);
+			color = color + source(l, lod) * nl;
+			weight = weight + nl;
+		}
+	}
+	return color / max(weight, 1.0e-4);
+}
+
+// irradiance_color convolves the source with the cosine over the hemisphere around n: the irradiance divided by pi.
+fn irradiance_color(n: vec3<f32>) -> vec3<f32> {
+	var up = vec3<f32>(0.0, 1.0, 0.0);
+	if (abs(n.y) > 0.999) {
+		up = vec3<f32>(1.0, 0.0, 0.0);
+	}
+	let tx = normalize(cross(up, n));
+	let ty = cross(n, tx);
+	let steps = u32(params.size.z);
+	let dphi = 2.0 * PI / f32(steps);
+	let dtheta = 0.5 * PI / f32(steps / 2u);
+	var sum = vec3<f32>(0.0);
+	var total = 0.0;
+	for (var i = 0u; i < steps; i = i + 1u) {
+		let phi = (f32(i) + 0.5) * dphi;
+		for (var j = 0u; j < steps / 2u; j = j + 1u) {
+			let theta = (f32(j) + 0.5) * dtheta;
+			let d = tx * (sin(theta) * cos(phi)) + ty * (sin(theta) * sin(phi)) + n * cos(theta);
+			let w = cos(theta) * sin(theta);
+			// The irradiance is smooth: the source is read from a coarse level.
+			sum = sum + source(d, 3.0) * w;
+			total = total + w;
+		}
+	}
+	return sum / total;
+}
+
+// vs_main passes on the corners of the triangle that covers the target: (-1, -1), (3, -1) and (-1, 3), from a vertex buffer
+// (a shader never reads the vertex index on every device, SPEC §27.1).
+@vertex
+fn vs_main(@location(0) corner: vec2<f32>) -> @builtin(position) vec4<f32> {
+	return vec4<f32>(corner, 0.0, 1.0);
+}
+
+// texel_direction is the direction of the texel under the fragment, on the face of the pass.
+fn texel_direction(p: vec4<f32>) -> vec3<f32> {
+	return face_direction(u32(params.options.z), i32(p.x), i32(p.y), params.size.x);
+}
+
+// fs_sky draws the default sky.
+@fragment
+fn fs_sky(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+	return vec4<f32>(sky(texel_direction(p)), 1.0);
+}
+
+// fs_specular draws a prefiltered specular level.
+@fragment
+fn fs_specular(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+	return vec4<f32>(specular_color(texel_direction(p)), 1.0);
+}
+
+// fs_irradiance draws the irradiance.
+@fragment
+fn fs_irradiance(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
+	return vec4<f32>(irradiance_color(texel_direction(p)), 1.0);
+}
+`,
+	SPIRV: spirvEnvRender,
+	HLSL: `struct Params {
+    float4 size;
+    float4 options;
+};
+
+static const float PI = 3.1415927;
+
+cbuffer params : register(b0, space0) { Params params; }
+TextureCube<float4> src : register(t1, space0);
+SamplerState samp : register(s2, space0);
+
+struct FragmentInput_fs_sky {
+    float4 p_4 : SV_Position;
+};
+
+struct FragmentInput_fs_specular {
+    float4 p_5 : SV_Position;
+};
+
+struct FragmentInput_fs_irradiance {
+    float4 p_6 : SV_Position;
+};
+
+float3 face_direction(uint face, int x, int y, float size)
+{
+    float3 d = (0.0).xxx;
+
+    float u = (((2.0 * (float(x) + 0.5)) / size) - 1.0);
+    float v = (((2.0 * (float(y) + 0.5)) / size) - 1.0);
+    switch(face) {
+        case 0u: {
+            d = float3(1.0, -(v), -(u));
+            break;
+        }
+        case 1u: {
+            d = float3(-1.0, -(v), u);
+            break;
+        }
+        case 2u: {
+            d = float3(u, 1.0, v);
+            break;
+        }
+        case 3u: {
+            d = float3(u, -1.0, -(v));
+            break;
+        }
+        case 4u: {
+            d = float3(u, -(v), 1.0);
+            break;
+        }
+        default: {
+            d = float3(-(u), -(v), -1.0);
+            break;
+        }
+    }
+    float3 _e42 = d;
+    return normalize(_e42);
+}
+
+float3 srgb_to_linear(float3 c)
+{
+    float3 lo = (c / (12.92).xxx);
+    float3 hi = pow(((c + (0.055).xxx) / (1.055).xxx), (2.4).xxx);
+    return ((c <= (0.04045).xxx) ? lo : hi);
+}
+
+float3 source(float3 d_1, float lod)
+{
+    float3 c_1 = (float3)0;
+
+    float4 _e4 = src.SampleLevel(samp, d_1, lod);
+    c_1 = _e4.xyz;
+    float _e10 = params.options.x;
+    if ((_e10 > 0.5)) {
+        float3 _e13 = c_1;
+        const float3 _e14 = srgb_to_linear(_e13);
+        c_1 = _e14;
+    }
+    float3 _e15 = c_1;
+    return _e15;
+}
+
+float2 hammersley(uint i, uint n)
+{
+    uint bits = (uint)0;
+
+    bits = i;
+    uint _e3 = bits;
+    uint _e6 = bits;
+    bits = ((_e3 << 16u) | (_e6 >> 16u));
+    uint _e10 = bits;
+    uint _e15 = bits;
+    bits = (((_e10 & 1431655765u) << 1u) | ((_e15 & 2863311530u) >> 1u));
+    uint _e21 = bits;
+    uint _e26 = bits;
+    bits = (((_e21 & 858993459u) << 2u) | ((_e26 & 3435973836u) >> 2u));
+    uint _e32 = bits;
+    uint _e37 = bits;
+    bits = (((_e32 & 252645135u) << 4u) | ((_e37 & 4042322160u) >> 4u));
+    uint _e43 = bits;
+    uint _e48 = bits;
+    bits = (((_e43 & 16711935u) << 8u) | ((_e48 & 4278255360u) >> 8u));
+    uint _e57 = bits;
+    return float2((float(i) / float(n)), (float(_e57) * 2.3283064e-10));
+}
+
+float3 sky(float3 d_2)
+{
+    float3 c_2 = (float3)0;
+
+    float up_2 = d_2.y;
+    float3 floor_color = float3(0.1, 0.1, 0.11);
+    float3 horizon = float3(0.62, 0.64, 0.67);
+    float3 zenith = float3(0.75, 0.8, 0.9);
+    c_2 = lerp(horizon, zenith, smoothstep(0.0, 1.0, up_2));
+    float3 _e19 = c_2;
+    c_2 = lerp(_e19, floor_color, (1.0 - smoothstep(-0.45, 0.0, up_2)));
+    float3 key_dir = float3(0.5323273, 0.7259008, 0.4355405);
+    float key = pow(max(dot(d_2, key_dir), 0.0), 24.0);
+    float3 fill_dir = float3(-0.7537347, 0.37686735, -0.53838193);
+    float fill = pow(max(dot(d_2, fill_dir), 0.0), 10.0);
+    float3 _e44 = c_2;
+    float _e64 = params.options.y;
+    return (((_e44 + ((float3(1.0, 0.97, 0.92) * key) * 6.0)) + ((float3(0.75, 0.85, 1.0) * fill) * 0.8)) * _e64);
+}
+
+uint naga_f2u32(float value) {
+    return uint(clamp(value, 0.0, 4294967000.0));
+}
+
+float3 specular_color(float3 n_1)
+{
+    float3 up = float3(0.0, 1.0, 0.0);
+    float3 color = (0.0).xxx;
+    float weight = 0.0;
+    uint i_1 = 0u;
+
+    float roughness = params.size.y;
+    float _e8 = params.size.z;
+    uint count = naga_f2u32(_e8);
+    float a = (roughness * roughness);
+    float a2_ = (a * a);
+    if ((abs(n_1.y) > 0.999)) {
+        up = float3(1.0, 0.0, 0.0);
+    }
+    float3 _e25 = up;
+    float3 tx = normalize(cross(_e25, n_1));
+    float3 ty = cross(n_1, tx);
+    float _e33 = params.size.w;
+    float _e39 = params.size.w;
+    float texel_solid_angle = (12.566371 / ((6.0 * _e33) * _e39));
+    if ((a2_ < 1e-6)) {
+        const float3 _e45 = source(n_1, 0.0);
+        return _e45;
+    }
+    uint2 loop_bound = uint2(4294967295u, 4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (all(loop_bound == uint2(0u, 0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            uint _e129 = i_1;
+            i_1 = (_e129 + 1u);
+        }
+        loop_init = false;
+        uint _e53 = i_1;
+        if ((_e53 < count)) {
+        } else {
+            break;
+        }
+        {
+            uint _e55 = i_1;
+            const float2 _e56 = hammersley(_e55, count);
+            float phi = (6.2831855 * _e56.x);
+            float cos_t = sqrt(((1.0 - _e56.y) / (1.0 + ((a2_ - 1.0) * _e56.y))));
+            float sin_t = sqrt(max((1.0 - (cos_t * cos_t)), 0.0));
+            float3 h = (((tx * (sin_t * cos(phi))) + (ty * (sin_t * sin(phi)))) + (n_1 * cos_t));
+            float3 l = (((2.0 * dot(n_1, h)) * h) - n_1);
+            float nl = dot(n_1, l);
+            if ((nl > 0.0)) {
+                float nh = max(dot(n_1, h), 0.0);
+                float d_3 = (((nh * nh) * (a2_ - 1.0)) + 1.0);
+                float pdf = ((a2_ / ((PI * d_3) * d_3)) / 4.0);
+                float sample_solid_angle = (1.0 / ((float(count) * pdf) + 0.0001));
+                float lod_1 = max(((0.5 * log2((sample_solid_angle / texel_solid_angle))) + 1.0), 0.0);
+                float3 _e123 = color;
+                const float3 _e124 = source(l, lod_1);
+                color = (_e123 + (_e124 * nl));
+                float _e127 = weight;
+                weight = (_e127 + nl);
+            }
+        }
+    }
+    float3 _e132 = color;
+    float _e133 = weight;
+    return (_e132 / (max(_e133, 0.0001)).xxx);
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / (rhs == 0u ? 1u : rhs);
+}
+
+float3 irradiance_color(float3 n_2)
+{
+    float3 up_1 = float3(0.0, 1.0, 0.0);
+    float3 sum = (0.0).xxx;
+    float total = 0.0;
+    uint i_2 = 0u;
+    uint j = (uint)0;
+
+    if ((abs(n_2.y) > 0.999)) {
+        up_1 = float3(1.0, 0.0, 0.0);
+    }
+    float3 _e14 = up_1;
+    float3 tx_1 = normalize(cross(_e14, n_2));
+    float3 ty_1 = cross(n_2, tx_1);
+    float _e21 = params.size.z;
+    uint steps = naga_f2u32(_e21);
+    float dphi = (6.2831855 / float(steps));
+    float dtheta = (1.5707964 / float(naga_div(steps, 2u)));
+    uint2 loop_bound_1 = uint2(4294967295u, 4294967295u);
+    bool loop_init_1 = true;
+    while(true) {
+        if (all(loop_bound_1 == uint2(0u, 0u))) { break; }
+        loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
+        if (!loop_init_1) {
+            uint _e81 = i_2;
+            i_2 = (_e81 + 1u);
+        }
+        loop_init_1 = false;
+        uint _e38 = i_2;
+        if ((_e38 < steps)) {
+        } else {
+            break;
+        }
+        {
+            uint _e40 = i_2;
+            float phi_1 = ((float(_e40) + 0.5) * dphi);
+            j = 0u;
+            uint2 loop_bound_2 = uint2(4294967295u, 4294967295u);
+            bool loop_init_2 = true;
+            while(true) {
+                if (all(loop_bound_2 == uint2(0u, 0u))) { break; }
+                loop_bound_2 -= uint2(loop_bound_2.y == 0u, 1u);
+                if (!loop_init_2) {
+                    uint _e78 = j;
+                    j = (_e78 + 1u);
+                }
+                loop_init_2 = false;
+                uint _e47 = j;
+                if ((_e47 < naga_div(steps, 2u))) {
+                } else {
+                    break;
+                }
+                {
+                    uint _e51 = j;
+                    float theta = ((float(_e51) + 0.5) * dtheta);
+                    float3 d_4 = (((tx_1 * (sin(theta) * cos(phi_1))) + (ty_1 * (sin(theta) * sin(phi_1)))) + (n_2 * cos(theta)));
+                    float w = (cos(theta) * sin(theta));
+                    float3 _e71 = sum;
+                    const float3 _e73 = source(d_4, 3.0);
+                    sum = (_e71 + (_e73 * w));
+                    float _e76 = total;
+                    total = (_e76 + w);
+                }
+            }
+        }
+    }
+    float3 _e84 = sum;
+    float _e85 = total;
+    return (_e84 / (_e85).xxx);
+}
+
+int naga_f2i32(float value) {
+    return int(clamp(value, -2147483600.0, 2147483500.0));
+}
+
+float3 texel_direction(float4 p_3)
+{
+    float _e4 = params.options.z;
+    float _e13 = params.size.x;
+    const float3 _e14 = face_direction(naga_f2u32(_e4), naga_f2i32(p_3.x), naga_f2i32(p_3.y), _e13);
+    return _e14;
+}
+
+float4 vs_main(float2 corner : LOC0) : SV_Position
+{
+    return float4(corner, 0.0, 1.0);
+}
+
+float4 fs_sky(FragmentInput_fs_sky fragmentinput_fs_sky) : SV_Target0
+{
+    float4 p = fragmentinput_fs_sky.p_4;
+    const float3 _e1 = texel_direction(p);
+    const float3 _e2 = sky(_e1);
+    return float4(_e2, 1.0);
+}
+
+float4 fs_specular(FragmentInput_fs_specular fragmentinput_fs_specular) : SV_Target0
+{
+    float4 p_1 = fragmentinput_fs_specular.p_5;
+    const float3 _e1 = texel_direction(p_1);
+    const float3 _e2 = specular_color(_e1);
+    return float4(_e2, 1.0);
+}
+
+float4 fs_irradiance(FragmentInput_fs_irradiance fragmentinput_fs_irradiance) : SV_Target0
+{
+    float4 p_2 = fragmentinput_fs_irradiance.p_6;
+    const float3 _e1 = texel_direction(p_2);
+    const float3 _e2 = irradiance_color(_e1);
+    return float4(_e2, 1.0);
+}
+`,
+	MSL: `// language: metal2.4
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using metal::uint;
+
+struct Params {
+    metal::float4 size;
+    metal::float4 options;
+};
+constant float PI = 3.1415927;
+
+metal::float3 face_direction(
+    uint face,
+    int x,
+    int y,
+    float size
+) {
+    metal::float3 d = metal::float3(0.0);
+    float u = ((2.0 * (static_cast<float>(x) + 0.5)) / size) - 1.0;
+    float v = ((2.0 * (static_cast<float>(y) + 0.5)) / size) - 1.0;
+    switch(face) {
+        case 0u: {
+            d = metal::float3(1.0, -(v), -(u));
+            break;
+        }
+        case 1u: {
+            d = metal::float3(-1.0, -(v), u);
+            break;
+        }
+        case 2u: {
+            d = metal::float3(u, 1.0, v);
+            break;
+        }
+        case 3u: {
+            d = metal::float3(u, -1.0, -(v));
+            break;
+        }
+        case 4u: {
+            d = metal::float3(u, -(v), 1.0);
+            break;
+        }
+        default: {
+            d = metal::float3(-(u), -(v), -1.0);
+            break;
+        }
+    }
+    metal::float3 _e42 = d;
+    return metal::normalize(_e42);
+}
+
+metal::float3 srgb_to_linear(
+    metal::float3 c
+) {
+    metal::float3 lo = c / metal::float3(12.92);
+    metal::float3 hi = metal::pow((c + metal::float3(0.055)) / metal::float3(1.055), metal::float3(2.4));
+    return metal::select(hi, lo, c <= metal::float3(0.04045));
+}
+
+metal::float3 source(
+    metal::float3 d_1,
+    float lod,
+    constant Params& params,
+    metal::texturecube<float, metal::access::sample> src,
+    metal::sampler samp
+) {
+    metal::float3 c_1 = {};
+    metal::float4 _e4 = src.sample(samp, d_1, metal::level(lod));
+    c_1 = _e4.xyz;
+    float _e10 = params.options.x;
+    if (_e10 > 0.5) {
+        metal::float3 _e13 = c_1;
+        metal::float3 _e14 = srgb_to_linear(_e13);
+        c_1 = _e14;
+    }
+    metal::float3 _e15 = c_1;
+    return _e15;
+}
+
+metal::float2 hammersley(
+    uint i,
+    uint n
+) {
+    uint bits = {};
+    bits = i;
+    uint _e3 = bits;
+    uint _e6 = bits;
+    bits = (_e3 << 16u) | (_e6 >> 16u);
+    uint _e10 = bits;
+    uint _e15 = bits;
+    bits = ((_e10 & 1431655765u) << 1u) | ((_e15 & 2863311530u) >> 1u);
+    uint _e21 = bits;
+    uint _e26 = bits;
+    bits = ((_e21 & 858993459u) << 2u) | ((_e26 & 3435973836u) >> 2u);
+    uint _e32 = bits;
+    uint _e37 = bits;
+    bits = ((_e32 & 252645135u) << 4u) | ((_e37 & 4042322160u) >> 4u);
+    uint _e43 = bits;
+    uint _e48 = bits;
+    bits = ((_e43 & 16711935u) << 8u) | ((_e48 & 4278255360u) >> 8u);
+    uint _e57 = bits;
+    return metal::float2(static_cast<float>(i) / static_cast<float>(n), static_cast<float>(_e57) * 0.00000000023283064);
+}
+
+metal::float3 sky(
+    metal::float3 d_2,
+    constant Params& params
+) {
+    metal::float3 c_2 = {};
+    float up_2 = d_2.y;
+    metal::float3 floor_color = metal::float3(0.1, 0.1, 0.11);
+    metal::float3 horizon = metal::float3(0.62, 0.64, 0.67);
+    metal::float3 zenith = metal::float3(0.75, 0.8, 0.9);
+    c_2 = metal::mix(horizon, zenith, metal::smoothstep(0.0, 1.0, up_2));
+    metal::float3 _e19 = c_2;
+    c_2 = metal::mix(_e19, floor_color, 1.0 - metal::smoothstep(-0.45, 0.0, up_2));
+    metal::float3 key_dir = metal::float3(0.5323273, 0.7259008, 0.4355405);
+    float key = metal::pow(metal::max(metal::dot(d_2, key_dir), 0.0), 24.0);
+    metal::float3 fill_dir = metal::float3(-0.7537347, 0.37686735, -0.53838193);
+    float fill = metal::pow(metal::max(metal::dot(d_2, fill_dir), 0.0), 10.0);
+    metal::float3 _e44 = c_2;
+    float _e64 = params.options.y;
+    return ((_e44 + ((metal::float3(1.0, 0.97, 0.92) * key) * 6.0)) + ((metal::float3(0.75, 0.85, 1.0) * fill) * 0.8)) * _e64;
+}
+
+uint naga_f2u32(float value) {
+    return static_cast<uint>(metal::clamp(value, 0.0, 4294967000.0));
+}
+
+metal::float3 specular_color(
+    metal::float3 n_1,
+    constant Params& params,
+    metal::texturecube<float, metal::access::sample> src,
+    metal::sampler samp
+) {
+    metal::float3 up = metal::float3(0.0, 1.0, 0.0);
+    metal::float3 color = metal::float3(0.0);
+    float weight = 0.0;
+    uint i_1 = 0u;
+    float roughness = params.size.y;
+    float _e8 = params.size.z;
+    uint count = naga_f2u32(_e8);
+    float a = roughness * roughness;
+    float a2_ = a * a;
+    if (metal::abs(n_1.y) > 0.999) {
+        up = metal::float3(1.0, 0.0, 0.0);
+    }
+    metal::float3 _e25 = up;
+    metal::float3 tx = metal::normalize(metal::cross(_e25, n_1));
+    metal::float3 ty = metal::cross(n_1, tx);
+    float _e33 = params.size.w;
+    float _e39 = params.size.w;
+    float texel_solid_angle = 12.566371 / ((6.0 * _e33) * _e39);
+    if (a2_ < 0.000001) {
+        metal::float3 _e45 = source(n_1, 0.0, params, src, samp);
+        return _e45;
+    }
+    uint2 loop_bound = uint2(4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (metal::all(loop_bound == uint2(0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            uint _e129 = i_1;
+            i_1 = _e129 + 1u;
+        }
+        loop_init = false;
+        uint _e53 = i_1;
+        if (_e53 < count) {
+        } else {
+            break;
+        }
+        {
+            uint _e55 = i_1;
+            metal::float2 _e56 = hammersley(_e55, count);
+            float phi = 6.2831855 * _e56.x;
+            float cos_t = metal::sqrt((1.0 - _e56.y) / (1.0 + ((a2_ - 1.0) * _e56.y)));
+            float sin_t = metal::sqrt(metal::max(1.0 - (cos_t * cos_t), 0.0));
+            metal::float3 h = ((tx * (sin_t * metal::cos(phi))) + (ty * (sin_t * metal::sin(phi)))) + (n_1 * cos_t);
+            metal::float3 l = ((2.0 * metal::dot(n_1, h)) * h) - n_1;
+            float nl = metal::dot(n_1, l);
+            if (nl > 0.0) {
+                float nh = metal::max(metal::dot(n_1, h), 0.0);
+                float d_3 = ((nh * nh) * (a2_ - 1.0)) + 1.0;
+                float pdf = (a2_ / ((PI * d_3) * d_3)) / 4.0;
+                float sample_solid_angle = 1.0 / ((static_cast<float>(count) * pdf) + 0.0001);
+                float lod_1 = metal::max((0.5 * metal::log2(sample_solid_angle / texel_solid_angle)) + 1.0, 0.0);
+                metal::float3 _e123 = color;
+                metal::float3 _e124 = source(l, lod_1, params, src, samp);
+                color = _e123 + (_e124 * nl);
+                float _e127 = weight;
+                weight = _e127 + nl;
+            }
+        }
+    }
+    metal::float3 _e132 = color;
+    float _e133 = weight;
+    return _e132 / metal::float3(metal::max(_e133, 0.0001));
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / metal::select(rhs, 1u, rhs == 0u);
+}
+
+metal::float3 irradiance_color(
+    metal::float3 n_2,
+    constant Params& params,
+    metal::texturecube<float, metal::access::sample> src,
+    metal::sampler samp
+) {
+    metal::float3 up_1 = metal::float3(0.0, 1.0, 0.0);
+    metal::float3 sum = metal::float3(0.0);
+    float total = 0.0;
+    uint i_2 = 0u;
+    uint j = {};
+    if (metal::abs(n_2.y) > 0.999) {
+        up_1 = metal::float3(1.0, 0.0, 0.0);
+    }
+    metal::float3 _e14 = up_1;
+    metal::float3 tx_1 = metal::normalize(metal::cross(_e14, n_2));
+    metal::float3 ty_1 = metal::cross(n_2, tx_1);
+    float _e21 = params.size.z;
+    uint steps = naga_f2u32(_e21);
+    float dphi = 6.2831855 / static_cast<float>(steps);
+    float dtheta = 1.5707964 / static_cast<float>(naga_div(steps, 2u));
+    uint2 loop_bound_1 = uint2(4294967295u);
+    bool loop_init_1 = true;
+    while(true) {
+        if (metal::all(loop_bound_1 == uint2(0u))) { break; }
+        loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
+        if (!loop_init_1) {
+            uint _e81 = i_2;
+            i_2 = _e81 + 1u;
+        }
+        loop_init_1 = false;
+        uint _e38 = i_2;
+        if (_e38 < steps) {
+        } else {
+            break;
+        }
+        {
+            uint _e40 = i_2;
+            float phi_1 = (static_cast<float>(_e40) + 0.5) * dphi;
+            j = 0u;
+            uint2 loop_bound_2 = uint2(4294967295u);
+            bool loop_init_2 = true;
+            while(true) {
+                if (metal::all(loop_bound_2 == uint2(0u))) { break; }
+                loop_bound_2 -= uint2(loop_bound_2.y == 0u, 1u);
+                if (!loop_init_2) {
+                    uint _e78 = j;
+                    j = _e78 + 1u;
+                }
+                loop_init_2 = false;
+                uint _e47 = j;
+                if (_e47 < naga_div(steps, 2u)) {
+                } else {
+                    break;
+                }
+                {
+                    uint _e51 = j;
+                    float theta = (static_cast<float>(_e51) + 0.5) * dtheta;
+                    metal::float3 d_4 = ((tx_1 * (metal::sin(theta) * metal::cos(phi_1))) + (ty_1 * (metal::sin(theta) * metal::sin(phi_1)))) + (n_2 * metal::cos(theta));
+                    float w = metal::cos(theta) * metal::sin(theta);
+                    metal::float3 _e71 = sum;
+                    metal::float3 _e73 = source(d_4, 3.0, params, src, samp);
+                    sum = _e71 + (_e73 * w);
+                    float _e76 = total;
+                    total = _e76 + w;
+                }
+            }
+        }
+    }
+    metal::float3 _e84 = sum;
+    float _e85 = total;
+    return _e84 / metal::float3(_e85);
+}
+
+int naga_f2i32(float value) {
+    return static_cast<int>(metal::clamp(value, -2147483600.0, 2147483500.0));
+}
+
+metal::float3 texel_direction(
+    metal::float4 p_3,
+    constant Params& params
+) {
+    float _e4 = params.options.z;
+    float _e13 = params.size.x;
+    metal::float3 _e14 = face_direction(naga_f2u32(_e4), naga_f2i32(p_3.x), naga_f2i32(p_3.y), _e13);
+    return _e14;
+}
+
+struct vs_mainInput {
+    metal::float2 corner [[attribute(0)]];
+};
+struct vs_mainOutput {
+    metal::float4 member [[position]];
+};
+vertex vs_mainOutput vs_main(
+  vs_mainInput varyings [[stage_in]]
+) {
+    const auto corner = varyings.corner;
+    return vs_mainOutput { metal::float4(corner, 0.0, 1.0) };
+}
+
+
+struct fs_skyInput {
+};
+struct fs_skyOutput {
+    metal::float4 member_1 [[color(0)]];
+};
+fragment fs_skyOutput fs_sky(
+  metal::float4 p [[position]]
+, constant Params& params [[buffer(0)]]
+) {
+    metal::float3 _e1 = texel_direction(p, params);
+    metal::float3 _e2 = sky(_e1, params);
+    return fs_skyOutput { metal::float4(_e2, 1.0) };
+}
+
+
+struct fs_specularInput {
+};
+struct fs_specularOutput {
+    metal::float4 member_2 [[color(0)]];
+};
+fragment fs_specularOutput fs_specular(
+  metal::float4 p_1 [[position]]
+, constant Params& params [[buffer(0)]]
+, metal::texturecube<float, metal::access::sample> src [[texture(0)]]
+, metal::sampler samp [[sampler(0)]]
+) {
+    metal::float3 _e1 = texel_direction(p_1, params);
+    metal::float3 _e2 = specular_color(_e1, params, src, samp);
+    return fs_specularOutput { metal::float4(_e2, 1.0) };
+}
+
+
+struct fs_irradianceInput {
+};
+struct fs_irradianceOutput {
+    metal::float4 member_3 [[color(0)]];
+};
+fragment fs_irradianceOutput fs_irradiance(
+  metal::float4 p_2 [[position]]
+, constant Params& params [[buffer(0)]]
+, metal::texturecube<float, metal::access::sample> src [[texture(0)]]
+, metal::sampler samp [[sampler(0)]]
+) {
+    metal::float3 _e1 = texel_direction(p_2, params);
+    metal::float3 _e2 = irradiance_color(_e1, params, src, samp);
+    return fs_irradianceOutput { metal::float4(_e2, 1.0) };
+}
+`,
+	Entries: []gpu.EntryPoint{
+		{Name: "vs_main", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+const float PI = 3.1415927;
+
+layout(location = 0) in vec2 _p2vs_location0;
+
+void main() {
+    vec2 corner = _p2vs_location0;
+    gl_Position = vec4(corner, 0.0, 1.0);
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`,
+			Inputs: []gpu.VertexInput{
+				{Name: "corner", Location: 0, Type: gpu.ShaderTypeFloat32x2},
+			},
+			Bindings: []gpu.ShaderBinding{},
+		},
+		{Name: "fs_sky", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Params {
+    vec4 size;
+    vec4 options;
+};
+const float PI = 3.1415927;
+
+layout(std140) uniform Params_block_0Fragment { Params _group_0_binding_0_fs; };
+
+layout(location = 0) out vec4 _fs2p_location0;
+
+vec3 face_direction(uint face, int x, int y, float size) {
+    vec3 d = vec3(0.0);
+    float u = (((2.0 * (float(x) + 0.5)) / size) - 1.0);
+    float v = (((2.0 * (float(y) + 0.5)) / size) - 1.0);
+    switch(face) {
+        case 0u: {
+            d = vec3(1.0, -(v), -(u));
+            break;
+        }
+        case 1u: {
+            d = vec3(-1.0, -(v), u);
+            break;
+        }
+        case 2u: {
+            d = vec3(u, 1.0, v);
+            break;
+        }
+        case 3u: {
+            d = vec3(u, -1.0, -(v));
+            break;
+        }
+        case 4u: {
+            d = vec3(u, -(v), 1.0);
+            break;
+        }
+        default: {
+            d = vec3(-(u), -(v), -1.0);
+            break;
+        }
+    }
+    vec3 _e42 = d;
+    return normalize(_e42);
+}
+
+vec3 sky(vec3 d_1) {
+    vec3 c = vec3(0.0);
+    float up = d_1.y;
+    vec3 floor_color = vec3(0.1, 0.1, 0.11);
+    vec3 horizon = vec3(0.62, 0.64, 0.67);
+    vec3 zenith = vec3(0.75, 0.8, 0.9);
+    c = mix(horizon, zenith, smoothstep(0.0, 1.0, up));
+    vec3 _e19 = c;
+    c = mix(_e19, floor_color, (1.0 - smoothstep(-0.45, 0.0, up)));
+    vec3 key_dir = vec3(0.5323273, 0.7259008, 0.4355405);
+    float key = pow(max(dot(d_1, key_dir), 0.0), 24.0);
+    vec3 fill_dir = vec3(-0.7537347, 0.37686735, -0.53838193);
+    float fill = pow(max(dot(d_1, fill_dir), 0.0), 10.0);
+    vec3 _e44 = c;
+    float _e64 = _group_0_binding_0_fs.options.y;
+    return (((_e44 + ((vec3(1.0, 0.97, 0.92) * key) * 6.0)) + ((vec3(0.75, 0.85, 1.0) * fill) * 0.8)) * _e64);
+}
+
+vec3 texel_direction(vec4 p_1) {
+    float _e4 = _group_0_binding_0_fs.options.z;
+    float _e13 = _group_0_binding_0_fs.size.x;
+    vec3 _e14 = face_direction(uint(_e4), int(p_1.x), int(p_1.y), _e13);
+    return _e14;
+}
+
+void main() {
+    vec4 p = gl_FragCoord;
+    vec3 _e1 = texel_direction(p);
+    vec3 _e2 = sky(_e1);
+    _fs2p_location0 = vec4(_e2, 1.0);
+    return;
+}
+
+`,
+			Bindings: []gpu.ShaderBinding{
+				{Name: "params", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 32, GLName: "Params_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+			},
+		},
+		{Name: "fs_specular", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Params {
+    vec4 size;
+    vec4 options;
+};
+const float PI = 3.1415927;
+
+layout(std140) uniform Params_block_0Fragment { Params _group_0_binding_0_fs; };
+
+uniform highp samplerCube _group_0_binding_1_fs;
+
+layout(location = 0) out vec4 _fs2p_location0;
+
+vec3 face_direction(uint face, int x, int y, float size) {
+    vec3 d = vec3(0.0);
+    float u = (((2.0 * (float(x) + 0.5)) / size) - 1.0);
+    float v = (((2.0 * (float(y) + 0.5)) / size) - 1.0);
+    switch(face) {
+        case 0u: {
+            d = vec3(1.0, -(v), -(u));
+            break;
+        }
+        case 1u: {
+            d = vec3(-1.0, -(v), u);
+            break;
+        }
+        case 2u: {
+            d = vec3(u, 1.0, v);
+            break;
+        }
+        case 3u: {
+            d = vec3(u, -1.0, -(v));
+            break;
+        }
+        case 4u: {
+            d = vec3(u, -(v), 1.0);
+            break;
+        }
+        default: {
+            d = vec3(-(u), -(v), -1.0);
+            break;
+        }
+    }
+    vec3 _e42 = d;
+    return normalize(_e42);
+}
+
+vec3 srgb_to_linear(vec3 c) {
+    vec3 lo = (c / vec3(12.92));
+    vec3 hi = pow(((c + vec3(0.055)) / vec3(1.055)), vec3(2.4));
+    return mix(hi, lo, lessThanEqual(c, vec3(0.04045)));
+}
+
+vec3 source(vec3 d_1, float lod) {
+    vec3 c_1 = vec3(0.0);
+    vec4 _e4 = textureLod(_group_0_binding_1_fs, vec3(d_1), lod);
+    c_1 = _e4.xyz;
+    float _e10 = _group_0_binding_0_fs.options.x;
+    if ((_e10 > 0.5)) {
+        vec3 _e13 = c_1;
+        vec3 _e14 = srgb_to_linear(_e13);
+        c_1 = _e14;
+    }
+    vec3 _e15 = c_1;
+    return _e15;
+}
+
+vec2 hammersley(uint i, uint n) {
+    uint bits = 0u;
+    bits = i;
+    uint _e3 = bits;
+    uint _e6 = bits;
+    bits = ((_e3 << 16u) | (_e6 >> 16u));
+    uint _e10 = bits;
+    uint _e15 = bits;
+    bits = (((_e10 & 1431655765u) << 1u) | ((_e15 & 2863311530u) >> 1u));
+    uint _e21 = bits;
+    uint _e26 = bits;
+    bits = (((_e21 & 858993459u) << 2u) | ((_e26 & 3435973836u) >> 2u));
+    uint _e32 = bits;
+    uint _e37 = bits;
+    bits = (((_e32 & 252645135u) << 4u) | ((_e37 & 4042322160u) >> 4u));
+    uint _e43 = bits;
+    uint _e48 = bits;
+    bits = (((_e43 & 16711935u) << 8u) | ((_e48 & 4278255360u) >> 8u));
+    uint _e57 = bits;
+    return vec2((float(i) / float(n)), (float(_e57) * 2.3283064e-10));
+}
+
+vec3 specular_color(vec3 n_1) {
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 color = vec3(0.0);
+    float weight = 0.0;
+    uint i_1 = 0u;
+    float roughness = _group_0_binding_0_fs.size.y;
+    float _e8 = _group_0_binding_0_fs.size.z;
+    uint count = uint(_e8);
+    float a = (roughness * roughness);
+    float a2_ = (a * a);
+    if ((abs(n_1.y) > 0.999)) {
+        up = vec3(1.0, 0.0, 0.0);
+    }
+    vec3 _e25 = up;
+    vec3 tx = normalize(cross(_e25, n_1));
+    vec3 ty = cross(n_1, tx);
+    float _e33 = _group_0_binding_0_fs.size.w;
+    float _e39 = _group_0_binding_0_fs.size.w;
+    float texel_solid_angle = (12.566371 / ((6.0 * _e33) * _e39));
+    if ((a2_ < 1e-6)) {
+        vec3 _e45 = source(n_1, 0.0);
+        return _e45;
+    }
+    bool loop_init = true;
+    while(true) {
+        if (!loop_init) {
+            uint _e129 = i_1;
+            i_1 = (_e129 + 1u);
+        }
+        loop_init = false;
+        uint _e53 = i_1;
+        if ((_e53 < count)) {
+        } else {
+            break;
+        }
+        {
+            uint _e55 = i_1;
+            vec2 _e56 = hammersley(_e55, count);
+            float phi = (6.2831855 * _e56.x);
+            float cos_t = sqrt(((1.0 - _e56.y) / (1.0 + ((a2_ - 1.0) * _e56.y))));
+            float sin_t = sqrt(max((1.0 - (cos_t * cos_t)), 0.0));
+            vec3 h = (((tx * (sin_t * cos(phi))) + (ty * (sin_t * sin(phi)))) + (n_1 * cos_t));
+            vec3 l = (((2.0 * dot(n_1, h)) * h) - n_1);
+            float nl = dot(n_1, l);
+            if ((nl > 0.0)) {
+                float nh = max(dot(n_1, h), 0.0);
+                float d_2 = (((nh * nh) * (a2_ - 1.0)) + 1.0);
+                float pdf = ((a2_ / ((PI * d_2) * d_2)) / 4.0);
+                float sample_solid_angle = (1.0 / ((float(count) * pdf) + 0.0001));
+                float lod_1 = max(((0.5 * log2((sample_solid_angle / texel_solid_angle))) + 1.0), 0.0);
+                vec3 _e123 = color;
+                vec3 _e124 = source(l, lod_1);
+                color = (_e123 + (_e124 * nl));
+                float _e127 = weight;
+                weight = (_e127 + nl);
+            }
+        }
+    }
+    vec3 _e132 = color;
+    float _e133 = weight;
+    return (_e132 / vec3(max(_e133, 0.0001)));
+}
+
+vec3 texel_direction(vec4 p_1) {
+    float _e4 = _group_0_binding_0_fs.options.z;
+    float _e13 = _group_0_binding_0_fs.size.x;
+    vec3 _e14 = face_direction(uint(_e4), int(p_1.x), int(p_1.y), _e13);
+    return _e14;
+}
+
+void main() {
+    vec4 p = gl_FragCoord;
+    vec3 _e1 = texel_direction(p);
+    vec3 _e2 = specular_color(_e1);
+    _fs2p_location0 = vec4(_e2, 1.0);
+    return;
+}
+
+`,
+			Bindings: []gpu.ShaderBinding{
+				{Name: "params", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 32, GLName: "Params_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "src", Group: 0, Binding: 1, Kind: gpu.BindingSampledTexture, Dimension: gpu.TextureDimCube, GLName: "_group_0_binding_1_fs", GLSampler: &gpu.BindingRef{Group: 0, Binding: 2}, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 1}, MetalIndex: 0},
+				{Name: "samp", Group: 0, Binding: 2, Kind: gpu.BindingSampler, Register: gpu.ShaderRegister{Class: "s", Space: 0, Index: 2}, MetalIndex: 0},
+			},
+		},
+		{Name: "fs_irradiance", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Params {
+    vec4 size;
+    vec4 options;
+};
+const float PI = 3.1415927;
+
+layout(std140) uniform Params_block_0Fragment { Params _group_0_binding_0_fs; };
+
+uniform highp samplerCube _group_0_binding_1_fs;
+
+layout(location = 0) out vec4 _fs2p_location0;
+
+vec3 face_direction(uint face, int x, int y, float size) {
+    vec3 d = vec3(0.0);
+    float u = (((2.0 * (float(x) + 0.5)) / size) - 1.0);
+    float v = (((2.0 * (float(y) + 0.5)) / size) - 1.0);
+    switch(face) {
+        case 0u: {
+            d = vec3(1.0, -(v), -(u));
+            break;
+        }
+        case 1u: {
+            d = vec3(-1.0, -(v), u);
+            break;
+        }
+        case 2u: {
+            d = vec3(u, 1.0, v);
+            break;
+        }
+        case 3u: {
+            d = vec3(u, -1.0, -(v));
+            break;
+        }
+        case 4u: {
+            d = vec3(u, -(v), 1.0);
+            break;
+        }
+        default: {
+            d = vec3(-(u), -(v), -1.0);
+            break;
+        }
+    }
+    vec3 _e42 = d;
+    return normalize(_e42);
+}
+
+vec3 srgb_to_linear(vec3 c) {
+    vec3 lo = (c / vec3(12.92));
+    vec3 hi = pow(((c + vec3(0.055)) / vec3(1.055)), vec3(2.4));
+    return mix(hi, lo, lessThanEqual(c, vec3(0.04045)));
+}
+
+vec3 source(vec3 d_1, float lod) {
+    vec3 c_1 = vec3(0.0);
+    vec4 _e4 = textureLod(_group_0_binding_1_fs, vec3(d_1), lod);
+    c_1 = _e4.xyz;
+    float _e10 = _group_0_binding_0_fs.options.x;
+    if ((_e10 > 0.5)) {
+        vec3 _e13 = c_1;
+        vec3 _e14 = srgb_to_linear(_e13);
+        c_1 = _e14;
+    }
+    vec3 _e15 = c_1;
+    return _e15;
+}
+
+vec3 irradiance_color(vec3 n) {
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    uint i = 0u;
+    uint j = 0u;
+    if ((abs(n.y) > 0.999)) {
+        up = vec3(1.0, 0.0, 0.0);
+    }
+    vec3 _e14 = up;
+    vec3 tx = normalize(cross(_e14, n));
+    vec3 ty = cross(n, tx);
+    float _e21 = _group_0_binding_0_fs.size.z;
+    uint steps = uint(_e21);
+    float dphi = (6.2831855 / float(steps));
+    float dtheta = (1.5707964 / float((steps / 2u)));
+    bool loop_init = true;
+    while(true) {
+        if (!loop_init) {
+            uint _e81 = i;
+            i = (_e81 + 1u);
+        }
+        loop_init = false;
+        uint _e38 = i;
+        if ((_e38 < steps)) {
+        } else {
+            break;
+        }
+        {
+            uint _e40 = i;
+            float phi = ((float(_e40) + 0.5) * dphi);
+            j = 0u;
+            bool loop_init_1 = true;
+            while(true) {
+                if (!loop_init_1) {
+                    uint _e78 = j;
+                    j = (_e78 + 1u);
+                }
+                loop_init_1 = false;
+                uint _e47 = j;
+                if ((_e47 < (steps / 2u))) {
+                } else {
+                    break;
+                }
+                {
+                    uint _e51 = j;
+                    float theta = ((float(_e51) + 0.5) * dtheta);
+                    vec3 d_2 = (((tx * (sin(theta) * cos(phi))) + (ty * (sin(theta) * sin(phi)))) + (n * cos(theta)));
+                    float w = (cos(theta) * sin(theta));
+                    vec3 _e71 = sum;
+                    vec3 _e73 = source(d_2, 3.0);
+                    sum = (_e71 + (_e73 * w));
+                    float _e76 = total;
+                    total = (_e76 + w);
+                }
+            }
+        }
+    }
+    vec3 _e84 = sum;
+    float _e85 = total;
+    return (_e84 / vec3(_e85));
+}
+
+vec3 texel_direction(vec4 p_1) {
+    float _e4 = _group_0_binding_0_fs.options.z;
+    float _e13 = _group_0_binding_0_fs.size.x;
+    vec3 _e14 = face_direction(uint(_e4), int(p_1.x), int(p_1.y), _e13);
+    return _e14;
+}
+
+void main() {
+    vec4 p = gl_FragCoord;
+    vec3 _e1 = texel_direction(p);
+    vec3 _e2 = irradiance_color(_e1);
+    _fs2p_location0 = vec4(_e2, 1.0);
+    return;
+}
+
+`,
+			Bindings: []gpu.ShaderBinding{
+				{Name: "params", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 32, GLName: "Params_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "src", Group: 0, Binding: 1, Kind: gpu.BindingSampledTexture, Dimension: gpu.TextureDimCube, GLName: "_group_0_binding_1_fs", GLSampler: &gpu.BindingRef{Group: 0, Binding: 2}, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 1}, MetalIndex: 0},
+				{Name: "samp", Group: 0, Binding: 2, Kind: gpu.BindingSampler, Register: gpu.ShaderRegister{Class: "s", Space: 0, Index: 2}, MetalIndex: 0},
 			},
 		},
 	},

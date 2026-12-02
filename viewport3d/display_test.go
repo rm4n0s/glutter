@@ -6,8 +6,10 @@ import (
 	"image"
 	"testing"
 
+	"github.com/rm4n0s/glutter/internal/gpu/gputest"
 	"github.com/rm4n0s/glutter/internal/scenetest"
 	"github.com/rm4n0s/glutter/vecmath"
+	"github.com/rm4n0s/glutter/viewport3d"
 )
 
 // These tests draw the scenes of package scenetest on Vulkan with Mesa's lavapipe and the validation layer on (Linux) and on Metal
@@ -19,6 +21,46 @@ import (
 type keepGoing struct{ *testing.T }
 
 func (k keepGoing) Fatalf(format string, args ...any) { k.Helper(); k.Errorf(format, args...) }
+
+// TestTheEnvironmentOfRenderPassesIsTheOneOfComputePasses draws the PBR scenes that need no skin and no morph target twice on
+// the same device, once with the environment made by compute passes and once by the render passes of a device without compute
+// (step 67.8), and compares the pictures within envPathsTolerance: a face of a cube flipped or turned shows as a seam in the
+// reflections.
+func TestTheEnvironmentOfRenderPassesIsTheOneOfComputePasses(t *testing.T) {
+	app, d := deviceApp(t)
+	names := map[string]bool{"pbr-environment": true, "pbr-spheres": true, "pbr-normal-maps": true, "pbr-shadow": true, "pbr-alpha": true, "pbr-samples": true}
+	n := 0
+	for _, c := range scenetest.Cases() {
+		if !names[c.Name] {
+			continue
+		}
+		n++
+		compute, err := scenetest.Render(d, waitFor(app), c)
+		if err != nil {
+			t.Errorf("%s: %v", c.Name, err)
+			continue
+		}
+		render, err := scenetest.RenderAsking(d, waitFor(app), c, func(r *viewport3d.Renderer, _ *viewport3d.Scene, _ *viewport3d.Camera) func() bool {
+			r.ForceEnvironmentRender()
+			return func() bool { return true }
+		})
+		if err != nil {
+			t.Errorf("%s with render passes: %v", c.Name, err)
+			continue
+		}
+		envPathsTolerance.Check(t, c.Name, gputest.DiffRect(render, compute, compute.Bounds()))
+	}
+	if n != len(names) {
+		t.Errorf("%d of the %d scenes were found", n, len(names))
+	}
+}
+
+// envPathsTolerance is how far a PBR scene whose environment was made by render passes may be from the same scene with the
+// environment of compute passes, on one device. Measured on 2026-12-02 on Vulkan with lavapipe: the six pictures are equal to
+// the pixel (the same math, compiled by the same compiler). A face of the render passes that took the wrong record (every pass
+// drawing face 0, tried by hand) made up to 16,282 pixels differ by more than 96 levels. The tolerance leaves room for a
+// device that compiles a fragment shader and a compute shader a little differently.
+var envPathsTolerance = gputest.Tolerance{Over8Permille: 1, Over32Permille: 1, Over96: 0}
 
 func TestScenesAgainstTheirGoldens(t *testing.T) {
 	app, d := deviceApp(t)

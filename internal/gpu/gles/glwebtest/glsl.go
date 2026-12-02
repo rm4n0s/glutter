@@ -12,7 +12,7 @@ import (
 // §27.13): those of viewport3d and of examples/gpu-triangle.
 func glslShaders() []*gpu.Shader {
 	return []*gpu.Shader{
-		v3d.Env, v3d.Grid, v3d.Line, v3d.Mesh, v3d.Pbr, v3d.Pick, v3d.Point, v3d.Section, v3d.Select, v3d.Shadow, v3d.Tonemap,
+		v3d.Env, v3d.EnvRender, v3d.Grid, v3d.Line, v3d.Mesh, v3d.Pbr, v3d.Pick, v3d.Point, v3d.Section, v3d.Select, v3d.Shadow, v3d.Tonemap,
 		cube.Cube,
 	}
 }

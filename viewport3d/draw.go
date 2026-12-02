@@ -59,8 +59,14 @@ type Renderer struct {
 	camera *Camera
 	layers uint32
 
-	dev  *gpu.Device
-	mods struct{ mesh, line, point, section, pick, sel, grid, pbr, shadow, tone, env *gpu.ShaderModule }
+	dev *gpu.Device
+	// compute is whether the device has compute passes (gpu.Features.Compute), read once in Init; forceEnvRender makes the
+	// environment with render passes even then (a test compares the two ways, step 67.8).
+	compute        bool
+	forceEnvRender bool
+	mods           struct {
+		mesh, line, point, section, pick, sel, grid, pbr, shadow, tone, env, envRender *gpu.ShaderModule
+	}
 	// pipes are the pipelines by key; a key whose pipeline failed has nil.
 	pipes        map[pipeKey]*gpu.RenderPipeline
 	corners      *gpu.Buffer
@@ -177,6 +183,7 @@ func (r *Renderer) Init(d *gpu.Device) {
 		r.Dispose()
 	}
 	r.dev = d
+	r.compute = d.Features().Compute
 }
 
 // Dispose releases everything the renderer holds on the GPU: pipelines, buffers, bind groups, and the GPU copies of the meshes
@@ -217,7 +224,7 @@ func (r *Renderer) Dispose() {
 	if r.white != nil {
 		r.white.Release()
 	}
-	for _, m := range []*gpu.ShaderModule{r.mods.mesh, r.mods.line, r.mods.point, r.mods.section, r.mods.pick, r.mods.sel, r.mods.grid, r.mods.pbr, r.mods.shadow, r.mods.tone, r.mods.env} {
+	for _, m := range []*gpu.ShaderModule{r.mods.mesh, r.mods.line, r.mods.point, r.mods.section, r.mods.pick, r.mods.sel, r.mods.grid, r.mods.pbr, r.mods.shadow, r.mods.tone, r.mods.env, r.mods.envRender} {
 		if m != nil {
 			m.Release()
 		}
@@ -225,7 +232,7 @@ func (r *Renderer) Dispose() {
 	r.frameGroup, r.itemGroup, r.sectionGroup, r.uniforms, r.instances, r.corners, r.pointCorners, r.sampler, r.white = nil, nil, nil, nil, nil, nil, nil, nil, nil
 	r.uniformCap, r.instanceCap = 0, 0
 	r.mods.mesh, r.mods.line, r.mods.point, r.mods.section, r.mods.pick, r.mods.sel, r.mods.grid = nil, nil, nil, nil, nil, nil, nil
-	r.mods.pbr, r.mods.shadow, r.mods.tone, r.mods.env = nil, nil, nil, nil
+	r.mods.pbr, r.mods.shadow, r.mods.tone, r.mods.env, r.mods.envRender = nil, nil, nil, nil, nil
 	r.dev = nil
 }
 
