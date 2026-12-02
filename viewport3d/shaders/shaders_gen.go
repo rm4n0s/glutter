@@ -7120,6 +7120,27 @@ var Pbr = &gpu.Shader{
 // The positions are float32 relative to the mesh's origin; the instance's matrix takes them to the view space, whose origin is
 // the eye (D30). Skin matrices are in the mesh's space (the renderer makes them in float64 relative to the item).
 
+// The joint matrices and the morph weights of the frame, and the morph deltas of the mesh: for each vertex and each target, the
+// change of the position and of the normal (xyz of two vec4). The shader reads them through joint_matrix, morph_weight and
+// morph_delta (pbr_tex.wgsl keeps them in textures, for a device without storage buffers).
+@group(2) @binding(5) var<storage, read> joint_matrices: array<mat4x4<f32>>;
+@group(2) @binding(6) var<storage, read> morph_weights: array<f32>;
+@group(3) @binding(0) var<storage, read> morph_deltas: array<vec4<f32>>;
+// How pbr.wgsl and shadow.wgsl read the skins and the morph targets on a device with storage buffers: by index in the
+// arrays that the shader declares (joint_matrices, morph_weights, morph_deltas). skin_texture.wgsl.inc has the same functions
+// over textures (step 67.9).
+fn joint_matrix(i: u32) -> mat4x4<f32> {
+	return joint_matrices[i];
+}
+
+fn morph_weight(i: u32) -> f32 {
+	return morph_weights[i];
+}
+
+fn morph_delta(i: u32) -> vec4<f32> {
+	return morph_deltas[i];
+}
+
 // What the shaders of viewport3d share (SPEC §27.8): the frame's uniform data, the record of an item, and the section planes.
 
 struct Light {
@@ -7235,10 +7256,6 @@ struct PBRFrame {
 @group(2) @binding(2) var env_irr: texture_cube<f32>;
 @group(2) @binding(3) var env_samp: sampler;
 @group(2) @binding(4) var shadow_map: texture_2d<f32>;
-@group(2) @binding(5) var<storage, read> joint_matrices: array<mat4x4<f32>>;
-@group(2) @binding(6) var<storage, read> morph_weights: array<f32>;
-// morph_deltas are, for each vertex and each target, the change of the position and of the normal (xyz of two vec4).
-@group(3) @binding(0) var<storage, read> morph_deltas: array<vec4<f32>>;
 
 // The bits of what a mesh has, in the instance's last number.
 const HAS_NORMAL: u32 = 1u;
@@ -7279,11 +7296,11 @@ fn vs_pbr(@builtin(vertex_index) vertex: u32,
 	if (targets > 0u) {
 		let wbase = u32(extra.y);
 		for (var k = 0u; k < targets; k = k + 1u) {
-			let w = morph_weights[wbase + k];
+			let w = morph_weight(wbase + k);
 			if (w != 0.0) {
 				let i = (vertex * targets + k) * 2u;
-				pos = pos + w * morph_deltas[i].xyz;
-				nrm = nrm + w * morph_deltas[i + 1u].xyz;
+				pos = pos + w * morph_delta(i).xyz;
+				nrm = nrm + w * morph_delta(i + 1u).xyz;
 			}
 		}
 	}
@@ -7291,8 +7308,8 @@ fn vs_pbr(@builtin(vertex_index) vertex: u32,
 	// Skinning: the four joints' matrices, blended by the weights.
 	if ((flags & SKINNED) != 0u) {
 		let jb = u32(extra.x);
-		let skin = joint_matrices[jb + joints.x] * weights.x + joint_matrices[jb + joints.y] * weights.y +
-			joint_matrices[jb + joints.z] * weights.z + joint_matrices[jb + joints.w] * weights.w;
+		let skin = joint_matrix(jb + joints.x) * weights.x + joint_matrix(jb + joints.y) * weights.y +
+			joint_matrix(jb + joints.z) * weights.z + joint_matrix(jb + joints.w) * weights.w;
 		pos = (skin * vec4<f32>(pos, 1.0)).xyz;
 		nrm = (skin * vec4<f32>(nrm, 0.0)).xyz;
 		tan = (skin * vec4<f32>(tan, 0.0)).xyz;
@@ -7596,6 +7613,9 @@ static const uint HAS_UV1_ = 8u;
 static const uint SKINNED = 32u;
 static const float PI = 3.1415927;
 
+ByteAddressBuffer joint_matrices : register(t5, space2);
+ByteAddressBuffer morph_weights : register(t6, space2);
+ByteAddressBuffer morph_deltas : register(t0, space3);
 cbuffer frame : register(b0, space0) { Frame frame; }
 cbuffer material : register(b0, space1) { Material material; }
 Texture2D<float4> tex_base : register(t1, space1);
@@ -7613,9 +7633,6 @@ TextureCube<float4> env_spec : register(t1, space2);
 TextureCube<float4> env_irr : register(t2, space2);
 SamplerState env_samp : register(s3, space2);
 Texture2D<float4> shadow_map : register(t4, space2);
-ByteAddressBuffer joint_matrices : register(t5, space2);
-ByteAddressBuffer morph_weights : register(t6, space2);
-ByteAddressBuffer morph_deltas : register(t0, space3);
 
 struct VertexOutput_vs_pbr {
     float3 view_pos_1 : LOC0;
@@ -7642,13 +7659,31 @@ struct FragmentInput_fs_pbr {
     bool front_1 : SV_IsFrontFace;
 };
 
+float4x4 joint_matrix(uint i_1)
+{
+    float4x4 _e3 = float4x4(asfloat(joint_matrices.Load4(i_1*64+0)), asfloat(joint_matrices.Load4(i_1*64+16)), asfloat(joint_matrices.Load4(i_1*64+32)), asfloat(joint_matrices.Load4(i_1*64+48)));
+    return _e3;
+}
+
+float morph_weight(uint i_2)
+{
+    float _e3 = asfloat(morph_weights.Load(i_2*4));
+    return _e3;
+}
+
+float4 morph_delta(uint i_3)
+{
+    float4 _e3 = asfloat(morph_deltas.Load4(i_3*16));
+    return _e3;
+}
+
 int naga_f2i32(float value) {
     return int(clamp(value, -2147483600.0, 2147483500.0));
 }
 
 bool section_clipped(float3 p_1, int skip)
 {
-    int i_1 = int(0);
+    int i_4 = int(0);
 
     float _e5 = frame.section.x;
     int count = naga_f2i32(_e5);
@@ -7658,25 +7693,25 @@ bool section_clipped(float3 p_1, int skip)
         if (all(loop_bound == uint2(0u, 0u))) { break; }
         loop_bound -= uint2(loop_bound.y == 0u, 1u);
         if (!loop_init) {
-            int _e28 = i_1;
-            i_1 = asint(asuint(_e28) + asuint(int(1)));
+            int _e28 = i_4;
+            i_4 = asint(asuint(_e28) + asuint(int(1)));
         }
         loop_init = false;
-        int _e9 = i_1;
+        int _e9 = i_4;
         if ((_e9 < int(6))) {
         } else {
             break;
         }
         {
-            int _e12 = i_1;
+            int _e12 = i_4;
             if ((_e12 >= count)) {
                 break;
             }
-            int _e14 = i_1;
+            int _e14 = i_4;
             if ((_e14 == skip)) {
                 continue;
             }
-            int _e18 = i_1;
+            int _e18 = i_4;
             float4 plane = frame.planes[_e18];
             if (((dot(plane.xyz, p_1) + plane.w) > 0.0)) {
                 return true;
@@ -7693,11 +7728,11 @@ float3 srgb_to_linear(float3 c_1)
     return ((c_1 <= (0.04045).xxx) ? lo : hi);
 }
 
-float2 slot_uv(int i_2, float2 uv0_1, float2 uv1_1)
+float2 slot_uv(int i_5, float2 uv0_1, float2 uv1_1)
 {
     float2 uv = (float2)0;
 
-    TexSlot s = material.slots[i_2];
+    TexSlot s = material.slots[i_5];
     uv = uv0_1;
     if ((s.a.w > 0.5)) {
         uv = uv1_1;
@@ -7709,9 +7744,9 @@ float2 slot_uv(int i_2, float2 uv0_1, float2 uv1_1)
     return float2((((s.a.x * _e15) + (s.a.y * _e20)) + s.a.z), (((s.b.x * _e29) + (s.b.y * _e34)) + s.b.z));
 }
 
-bool slot_has(int i_3)
+bool slot_has(int i_6)
 {
-    float _e6 = material.slots[i_3].b.w;
+    float _e6 = material.slots[i_6].b.w;
     return (_e6 > 0.5);
 }
 
@@ -7862,8 +7897,8 @@ VertexOutput_vs_pbr vs_pbr(uint vertex : SV_VertexID, float3 p : LOC0, float3 n 
             if (all(loop_bound_3 == uint2(0u, 0u))) { break; }
             loop_bound_3 -= uint2(loop_bound_3.y == 0u, 1u);
             if (!loop_init_3) {
-                uint _e59 = k;
-                k = (_e59 + 1u);
+                uint _e53 = k;
+                k = (_e53 + 1u);
             }
             loop_init_3 = false;
             uint _e29 = k;
@@ -7872,52 +7907,52 @@ VertexOutput_vs_pbr vs_pbr(uint vertex : SV_VertexID, float3 p : LOC0, float3 n 
                 break;
             }
             {
-                uint _e32 = k;
-                float w = asfloat(morph_weights.Load((wbase + _e32)*4));
-                if ((w != 0.0)) {
-                    uint _e39 = k;
-                    uint i_4 = (((vertex * targets) + _e39) * 2u);
-                    float3 _e43 = pos;
-                    float4 _e46 = asfloat(morph_deltas.Load4(i_4*16));
-                    pos = (_e43 + (w * _e46.xyz));
-                    float3 _e50 = nrm;
-                    float4 _e55 = asfloat(morph_deltas.Load4((i_4 + 1u)*16));
-                    nrm = (_e50 + (w * _e55.xyz));
+                uint _e31 = k;
+                const float _e33 = morph_weight((wbase + _e31));
+                if ((_e33 != 0.0)) {
+                    uint _e37 = k;
+                    uint i_7 = (((vertex * targets) + _e37) * 2u);
+                    float3 _e41 = pos;
+                    const float4 _e42 = morph_delta(i_7);
+                    pos = (_e41 + (_e33 * _e42.xyz));
+                    float3 _e46 = nrm;
+                    const float4 _e49 = morph_delta((i_7 + 1u));
+                    nrm = (_e46 + (_e33 * _e49.xyz));
                 }
             }
         }
     }
     if (((flags_2 & SKINNED) != 0u)) {
         uint jb = naga_f2u32(extra.x);
-        float4x4 _e72 = float4x4(asfloat(joint_matrices.Load4((jb + joints.x)*64+0)), asfloat(joint_matrices.Load4((jb + joints.x)*64+16)), asfloat(joint_matrices.Load4((jb + joints.x)*64+32)), asfloat(joint_matrices.Load4((jb + joints.x)*64+48)));
-        float4x4 _e79 = float4x4(asfloat(joint_matrices.Load4((jb + joints.y)*64+0)), asfloat(joint_matrices.Load4((jb + joints.y)*64+16)), asfloat(joint_matrices.Load4((jb + joints.y)*64+32)), asfloat(joint_matrices.Load4((jb + joints.y)*64+48)));
-        float4x4 _e87 = float4x4(asfloat(joint_matrices.Load4((jb + joints.z)*64+0)), asfloat(joint_matrices.Load4((jb + joints.z)*64+16)), asfloat(joint_matrices.Load4((jb + joints.z)*64+32)), asfloat(joint_matrices.Load4((jb + joints.z)*64+48)));
-        float4x4 _e95 = float4x4(asfloat(joint_matrices.Load4((jb + joints.w)*64+0)), asfloat(joint_matrices.Load4((jb + joints.w)*64+16)), asfloat(joint_matrices.Load4((jb + joints.w)*64+32)), asfloat(joint_matrices.Load4((jb + joints.w)*64+48)));
-        float4x4 skin = (((mul(weights.x, _e72) + mul(weights.y, _e79)) + mul(weights.z, _e87)) + mul(weights.w, _e95));
-        float3 _e99 = pos;
-        pos = mul(float4(_e99, 1.0), skin).xyz;
-        float3 _e104 = nrm;
-        nrm = mul(float4(_e104, 0.0), skin).xyz;
-        float3 _e109 = tan_;
-        tan_ = mul(float4(_e109, 0.0), skin).xyz;
+        const float4x4 _e64 = joint_matrix((jb + joints.x));
+        const float4x4 _e69 = joint_matrix((jb + joints.y));
+        const float4x4 _e75 = joint_matrix((jb + joints.z));
+        const float4x4 _e81 = joint_matrix((jb + joints.w));
+        float4x4 skin = (((mul(weights.x, _e64) + mul(weights.y, _e69)) + mul(weights.z, _e75)) + mul(weights.w, _e81));
+        float3 _e85 = pos;
+        pos = mul(float4(_e85, 1.0), skin).xyz;
+        float3 _e90 = nrm;
+        nrm = mul(float4(_e90, 0.0), skin).xyz;
+        float3 _e95 = tan_;
+        tan_ = mul(float4(_e95, 0.0), skin).xyz;
     }
     float4x4 mv = float4x4(m0_, m1_, m2_, m3_);
-    float3 _e115 = pos;
-    float4 vp = mul(float4(_e115, 1.0), mv);
+    float3 _e101 = pos;
+    float4 vp = mul(float4(_e101, 1.0), mv);
     o.view_pos = vp.xyz;
-    float4x4 _e125 = frame.proj;
-    o.clip_ = mul(vp, _e125);
-    float3 _e128 = nrm;
-    o.normal = mul(float4(_e128, 0.0), mv).xyz;
-    float3 _e134 = tan_;
-    o.tangent = float4(mul(float4(_e134, 0.0), mv).xyz, t.w);
+    float4x4 _e111 = frame.proj;
+    o.clip_ = mul(vp, _e111);
+    float3 _e114 = nrm;
+    o.normal = mul(float4(_e114, 0.0), mv).xyz;
+    float3 _e120 = tan_;
+    o.tangent = float4(mul(float4(_e120, 0.0), mv).xyz, t.w);
     o.uv0_ = uv0_;
     o.uv1_ = uv1_;
     o.color = c;
     o.tint = tint;
     o.flags = extra.w;
-    VOut _e147 = o;
-    VOut vout = _e147;
+    VOut _e133 = o;
+    VOut vout = _e133;
     VertexOutput_vs_pbr vout_1 = { vout.view_pos, vout.normal, vout.tangent, vout.uv0_, vout.uv1_, vout.color, vout.tint, vout.flags, vout.clip_ };
     return vout_1;
 }
@@ -8188,23 +8223,26 @@ float4 fs_pbr(FragmentInput_fs_pbr fragmentinput_fs_pbr) : SV_Target0
 using metal::uint;
 
 
+typedef metal::float4x4 type_2[1];
+typedef float type_3[1];
+typedef metal::float4 type_5[1];
 struct Light {
     metal::float4 dir;
     metal::float4 color;
 };
-struct type_3 {
+struct type_7 {
     Light inner[5];
 };
-struct type_4 {
+struct type_8 {
     metal::float4 inner[6];
 };
 struct Frame {
     metal::float4x4 proj;
-    type_3 lights;
+    type_7 lights;
     metal::float4 ambient;
     metal::float4 viewport;
     metal::float4 params;
-    type_4 planes;
+    type_8 planes;
     metal::float4 section;
 };
 struct Item {
@@ -8222,7 +8260,7 @@ struct TexSlot {
     metal::float4 a;
     metal::float4 b;
 };
-struct type_10 {
+struct type_13 {
     TexSlot inner[5];
 };
 struct Material {
@@ -8230,7 +8268,7 @@ struct Material {
     metal::float4 factors;
     metal::float4 emissive;
     metal::float4 flags;
-    type_10 slots;
+    type_13 slots;
 };
 struct PBRFrame {
     metal::float4x4 shadow_vp;
@@ -8239,9 +8277,6 @@ struct PBRFrame {
     metal::float4 shadow;
     metal::float4 env;
 };
-typedef metal::float4x4 type_14[1];
-typedef float type_15[1];
-typedef metal::float4 type_16[1];
 struct VOut {
     metal::float4 clip;
     metal::float3 view_pos;
@@ -8261,6 +8296,30 @@ constant uint HAS_UV1_ = 8u;
 constant uint SKINNED = 32u;
 constant float PI = 3.1415927;
 
+metal::float4x4 joint_matrix(
+    uint i_1,
+    device type_2 const& joint_matrices
+) {
+    metal::float4x4 _e3 = joint_matrices[i_1];
+    return _e3;
+}
+
+float morph_weight(
+    uint i_2,
+    device type_3 const& morph_weights
+) {
+    float _e3 = morph_weights[i_2];
+    return _e3;
+}
+
+metal::float4 morph_delta(
+    uint i_3,
+    device type_5 const& morph_deltas
+) {
+    metal::float4 _e3 = morph_deltas[i_3];
+    return _e3;
+}
+
 int naga_f2i32(float value) {
     return static_cast<int>(metal::clamp(value, -2147483600.0, 2147483500.0));
 }
@@ -8270,7 +8329,7 @@ bool section_clipped(
     int skip,
     constant Frame& frame
 ) {
-    int i_1 = 0;
+    int i_4 = 0;
     float _e5 = frame.section.x;
     int count = naga_f2i32(_e5);
     uint2 loop_bound = uint2(4294967295u);
@@ -8279,25 +8338,25 @@ bool section_clipped(
         if (metal::all(loop_bound == uint2(0u))) { break; }
         loop_bound -= uint2(loop_bound.y == 0u, 1u);
         if (!loop_init) {
-            int _e28 = i_1;
-            i_1 = as_type<int>(as_type<uint>(_e28) + as_type<uint>(1));
+            int _e28 = i_4;
+            i_4 = as_type<int>(as_type<uint>(_e28) + as_type<uint>(1));
         }
         loop_init = false;
-        int _e9 = i_1;
+        int _e9 = i_4;
         if (_e9 < 6) {
         } else {
             break;
         }
         {
-            int _e12 = i_1;
+            int _e12 = i_4;
             if (_e12 >= count) {
                 break;
             }
-            int _e14 = i_1;
+            int _e14 = i_4;
             if (_e14 == skip) {
                 continue;
             }
-            int _e18 = i_1;
+            int _e18 = i_4;
             metal::float4 plane = frame.planes.inner[_e18];
             if ((metal::dot(plane.xyz, p_1) + plane.w) > 0.0) {
                 return true;
@@ -8316,13 +8375,13 @@ metal::float3 srgb_to_linear(
 }
 
 metal::float2 slot_uv(
-    int i_2,
+    int i_5,
     metal::float2 uv0_1,
     metal::float2 uv1_1,
     constant Material& material
 ) {
     metal::float2 uv = {};
-    TexSlot s = material.slots.inner[i_2];
+    TexSlot s = material.slots.inner[i_5];
     uv = uv0_1;
     if (s.a.w > 0.5) {
         uv = uv1_1;
@@ -8335,10 +8394,10 @@ metal::float2 slot_uv(
 }
 
 bool slot_has(
-    int i_3,
+    int i_6,
     constant Material& material
 ) {
-    float _e6 = material.slots.inner[i_3].b.w;
+    float _e6 = material.slots.inner[i_6].b.w;
     return _e6 > 0.5;
 }
 
@@ -8506,10 +8565,10 @@ struct vs_pbrOutput {
 vertex vs_pbrOutput vs_pbr(
   vs_pbrInput varyings [[stage_in]]
 , uint vertex_ [[vertex_id]]
+, device type_2 const& joint_matrices [[buffer(3)]]
+, device type_3 const& morph_weights [[buffer(4)]]
+, device type_5 const& morph_deltas [[buffer(5)]]
 , constant Frame& frame [[buffer(0)]]
-, device type_14 const& joint_matrices [[buffer(3)]]
-, device type_15 const& morph_weights [[buffer(4)]]
-, device type_16 const& morph_deltas [[buffer(5)]]
 ) {
     const auto p = varyings.p;
     const auto n = varyings.n;
@@ -8543,8 +8602,8 @@ vertex vs_pbrOutput vs_pbr(
             if (metal::all(loop_bound_3 == uint2(0u))) { break; }
             loop_bound_3 -= uint2(loop_bound_3.y == 0u, 1u);
             if (!loop_init_3) {
-                uint _e59 = k;
-                k = _e59 + 1u;
+                uint _e53 = k;
+                k = _e53 + 1u;
             }
             loop_init_3 = false;
             uint _e29 = k;
@@ -8553,52 +8612,52 @@ vertex vs_pbrOutput vs_pbr(
                 break;
             }
             {
-                uint _e32 = k;
-                float w = morph_weights[wbase + _e32];
-                if (w != 0.0) {
-                    uint _e39 = k;
-                    uint i_4 = ((vertex_ * targets) + _e39) * 2u;
-                    metal::float3 _e43 = pos;
-                    metal::float4 _e46 = morph_deltas[i_4];
-                    pos = _e43 + (w * _e46.xyz);
-                    metal::float3 _e50 = nrm;
-                    metal::float4 _e55 = morph_deltas[i_4 + 1u];
-                    nrm = _e50 + (w * _e55.xyz);
+                uint _e31 = k;
+                float _e33 = morph_weight(wbase + _e31, morph_weights);
+                if (_e33 != 0.0) {
+                    uint _e37 = k;
+                    uint i_7 = ((vertex_ * targets) + _e37) * 2u;
+                    metal::float3 _e41 = pos;
+                    metal::float4 _e42 = morph_delta(i_7, morph_deltas);
+                    pos = _e41 + (_e33 * _e42.xyz);
+                    metal::float3 _e46 = nrm;
+                    metal::float4 _e49 = morph_delta(i_7 + 1u, morph_deltas);
+                    nrm = _e46 + (_e33 * _e49.xyz);
                 }
             }
         }
     }
     if ((flags & SKINNED) != 0u) {
         uint jb = naga_f2u32(extra.x);
-        metal::float4x4 _e72 = joint_matrices[jb + joints.x];
-        metal::float4x4 _e79 = joint_matrices[jb + joints.y];
-        metal::float4x4 _e87 = joint_matrices[jb + joints.z];
-        metal::float4x4 _e95 = joint_matrices[jb + joints.w];
-        metal::float4x4 skin = (((_e72 * weights.x) + (_e79 * weights.y)) + (_e87 * weights.z)) + (_e95 * weights.w);
-        metal::float3 _e99 = pos;
-        pos = (skin * metal::float4(_e99, 1.0)).xyz;
-        metal::float3 _e104 = nrm;
-        nrm = (skin * metal::float4(_e104, 0.0)).xyz;
-        metal::float3 _e109 = tan;
-        tan = (skin * metal::float4(_e109, 0.0)).xyz;
+        metal::float4x4 _e64 = joint_matrix(jb + joints.x, joint_matrices);
+        metal::float4x4 _e69 = joint_matrix(jb + joints.y, joint_matrices);
+        metal::float4x4 _e75 = joint_matrix(jb + joints.z, joint_matrices);
+        metal::float4x4 _e81 = joint_matrix(jb + joints.w, joint_matrices);
+        metal::float4x4 skin = (((_e64 * weights.x) + (_e69 * weights.y)) + (_e75 * weights.z)) + (_e81 * weights.w);
+        metal::float3 _e85 = pos;
+        pos = (skin * metal::float4(_e85, 1.0)).xyz;
+        metal::float3 _e90 = nrm;
+        nrm = (skin * metal::float4(_e90, 0.0)).xyz;
+        metal::float3 _e95 = tan;
+        tan = (skin * metal::float4(_e95, 0.0)).xyz;
     }
     metal::float4x4 mv = metal::float4x4(m0_, m1_, m2_, m3_);
-    metal::float3 _e115 = pos;
-    metal::float4 vp = mv * metal::float4(_e115, 1.0);
+    metal::float3 _e101 = pos;
+    metal::float4 vp = mv * metal::float4(_e101, 1.0);
     o.view_pos = vp.xyz;
-    metal::float4x4 _e125 = frame.proj;
-    o.clip = _e125 * vp;
-    metal::float3 _e128 = nrm;
-    o.normal = (mv * metal::float4(_e128, 0.0)).xyz;
-    metal::float3 _e134 = tan;
-    o.tangent = metal::float4((mv * metal::float4(_e134, 0.0)).xyz, t.w);
+    metal::float4x4 _e111 = frame.proj;
+    o.clip = _e111 * vp;
+    metal::float3 _e114 = nrm;
+    o.normal = (mv * metal::float4(_e114, 0.0)).xyz;
+    metal::float3 _e120 = tan;
+    o.tangent = metal::float4((mv * metal::float4(_e120, 0.0)).xyz, t.w);
     o.uv0_ = uv0_;
     o.uv1_ = uv1_;
     o.color = c;
     o.tint = tint;
     o.flags = extra.w;
-    VOut _e147 = o;
-    const auto _tmp = _e147;
+    VOut _e133 = o;
+    const auto _tmp = _e133;
     return vs_pbrOutput { _tmp.clip, _tmp.view_pos, _tmp.normal, _tmp.tangent, _tmp.uv0_, _tmp.uv1_, _tmp.color, _tmp.tint, _tmp.flags };
 }
 
@@ -8916,6 +8975,2651 @@ fragment fs_pbrOutput fs_pbr(
 				{Name: "joint_matrices", Group: 2, Binding: 5, Kind: gpu.BindingStorageBufferReadOnly, Size: 64, Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 5}, MetalIndex: 3},
 				{Name: "morph_weights", Group: 2, Binding: 6, Kind: gpu.BindingStorageBufferReadOnly, Size: 4, Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 6}, MetalIndex: 4},
 				{Name: "morph_deltas", Group: 3, Binding: 0, Kind: gpu.BindingStorageBufferReadOnly, Size: 16, Register: gpu.ShaderRegister{Class: "t", Space: 3, Index: 0}, MetalIndex: 5},
+			},
+		},
+		{Name: "fs_pbr", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Light {
+    vec4 dir;
+    vec4 color;
+};
+struct Frame {
+    mat4x4 proj;
+    Light lights[5];
+    vec4 ambient;
+    vec4 viewport;
+    vec4 params;
+    vec4 planes[6];
+    vec4 section;
+};
+struct TexSlot {
+    vec4 a;
+    vec4 b;
+};
+struct Material {
+    vec4 color;
+    vec4 factors;
+    vec4 emissive;
+    vec4 flags;
+    TexSlot slots[5];
+};
+struct PBRFrame {
+    mat4x4 shadow_vp;
+    mat4x4 view_to_world;
+    vec4 params;
+    vec4 shadow;
+    vec4 env;
+};
+struct VOut {
+    vec4 clip;
+    vec3 view_pos;
+    vec3 normal;
+    vec4 tangent;
+    vec2 uv0_;
+    vec2 uv1_;
+    vec4 color;
+    vec4 tint;
+    float flags;
+};
+const uint HAS_NORMAL = 1u;
+const uint HAS_TANGENT = 2u;
+const uint HAS_UV0_ = 4u;
+const uint HAS_UV1_ = 8u;
+const uint SKINNED = 32u;
+const float PI = 3.1415927;
+
+layout(std140) uniform Frame_block_0Fragment { Frame _group_0_binding_0_fs; };
+
+layout(std140) uniform Material_block_1Fragment { Material _group_1_binding_0_fs; };
+
+uniform highp sampler2D _group_1_binding_1_fs;
+
+uniform highp sampler2D _group_1_binding_2_fs;
+
+uniform highp sampler2D _group_1_binding_3_fs;
+
+uniform highp sampler2D _group_1_binding_4_fs;
+
+uniform highp sampler2D _group_1_binding_5_fs;
+
+layout(std140) uniform PBRFrame_block_2Fragment { PBRFrame _group_2_binding_0_fs; };
+
+uniform highp samplerCube _group_2_binding_1_fs;
+
+uniform highp samplerCube _group_2_binding_2_fs;
+
+uniform highp sampler2D _group_2_binding_4_fs;
+
+smooth in vec3 _vs2fs_location0;
+smooth in vec3 _vs2fs_location1;
+smooth in vec4 _vs2fs_location2;
+smooth in vec2 _vs2fs_location3;
+smooth in vec2 _vs2fs_location4;
+smooth in vec4 _vs2fs_location5;
+smooth in vec4 _vs2fs_location6;
+flat in float _vs2fs_location7;
+layout(location = 0) out vec4 _fs2p_location0;
+
+bool section_clipped(vec3 p, int skip) {
+    int i_1 = 0;
+    float _e5 = _group_0_binding_0_fs.section.x;
+    int count = int(_e5);
+    bool loop_init = true;
+    while(true) {
+        if (!loop_init) {
+            int _e28 = i_1;
+            i_1 = (_e28 + 1);
+        }
+        loop_init = false;
+        int _e9 = i_1;
+        if ((_e9 < 6)) {
+        } else {
+            break;
+        }
+        {
+            int _e12 = i_1;
+            if ((_e12 >= count)) {
+                break;
+            }
+            int _e14 = i_1;
+            if ((_e14 == skip)) {
+                continue;
+            }
+            int _e18 = i_1;
+            vec4 plane = _group_0_binding_0_fs.planes[_e18];
+            if (((dot(plane.xyz, p) + plane.w) > 0.0)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+vec3 srgb_to_linear(vec3 c) {
+    vec3 lo = (c / vec3(12.92));
+    vec3 hi = pow(((c + vec3(0.055)) / vec3(1.055)), vec3(2.4));
+    return mix(hi, lo, lessThanEqual(c, vec3(0.04045)));
+}
+
+vec2 slot_uv(int i_2, vec2 uv0_, vec2 uv1_) {
+    vec2 uv = vec2(0.0);
+    TexSlot s = _group_1_binding_0_fs.slots[i_2];
+    uv = uv0_;
+    if ((s.a.w > 0.5)) {
+        uv = uv1_;
+    }
+    float _e15 = uv.x;
+    float _e20 = uv.y;
+    float _e29 = uv.x;
+    float _e34 = uv.y;
+    return vec2((((s.a.x * _e15) + (s.a.y * _e20)) + s.a.z), (((s.b.x * _e29) + (s.b.y * _e34)) + s.b.z));
+}
+
+bool slot_has(int i_3) {
+    float _e6 = _group_1_binding_0_fs.slots[i_3].b.w;
+    return (_e6 > 0.5);
+}
+
+float distribution_ggx(float nh, float alpha_1) {
+    float a2_ = (alpha_1 * alpha_1);
+    float d = (((nh * nh) * (a2_ - 1.0)) + 1.0);
+    return (a2_ / ((PI * d) * d));
+}
+
+float visibility_smith_ggx(float nl, float nv, float alpha_2) {
+    float a2_1 = (alpha_2 * alpha_2);
+    float gv = (nl * sqrt((((nv * nv) * (1.0 - a2_1)) + a2_1)));
+    float gl = (nv * sqrt((((nl * nl) * (1.0 - a2_1)) + a2_1)));
+    float s_1 = (gv + gl);
+    if ((s_1 > 0.0)) {
+        return (0.5 / s_1);
+    }
+    return 0.0;
+}
+
+float shadow_visibility(vec3 view_pos, vec3 n_1) {
+    bool local_1 = false;
+    bool local_2 = false;
+    bool local_3 = false;
+    bool local_4 = false;
+    float lit = 0.0;
+    int dy = -1;
+    int dx = 0;
+    float _e5 = _group_2_binding_0_fs.params.w;
+    vec3 p_1 = (view_pos + (n_1 * _e5));
+    mat4x4 _e10 = _group_2_binding_0_fs.shadow_vp;
+    vec4 c_1 = (_e10 * vec4(p_1, 1.0));
+    float size = _group_2_binding_0_fs.shadow.y;
+    vec2 uv_1 = vec2(((c_1.x * 0.5) + 0.5), (0.5 - (c_1.y * 0.5)));
+    vec2 coord = (uv_1 * size);
+    float _e34 = _group_2_binding_0_fs.params.z;
+    float depth = (c_1.z - _e34);
+    if (!((uv_1.x < 0.0))) {
+        local_1 = (uv_1.y < 0.0);
+    } else {
+        local_1 = true;
+    }
+    bool _e46 = local_1;
+    if (!(_e46)) {
+        local_2 = (uv_1.x >= 1.0);
+    } else {
+        local_2 = true;
+    }
+    bool _e54 = local_2;
+    if (!(_e54)) {
+        local_3 = (uv_1.y >= 1.0);
+    } else {
+        local_3 = true;
+    }
+    bool _e62 = local_3;
+    if (!(_e62)) {
+        local_4 = (c_1.z > 1.0);
+    } else {
+        local_4 = true;
+    }
+    bool _e70 = local_4;
+    if (_e70) {
+        return 1.0;
+    }
+    ivec2 base_1 = ivec2(floor(coord));
+    int top = (int(size) - 1);
+    bool loop_init_1 = true;
+    while(true) {
+        if (!loop_init_1) {
+            int _e108 = dy;
+            dy = (_e108 + 1);
+        }
+        loop_init_1 = false;
+        int _e81 = dy;
+        if ((_e81 <= 1)) {
+        } else {
+            break;
+        }
+        {
+            dx = -1;
+            bool loop_init_2 = true;
+            while(true) {
+                if (!loop_init_2) {
+                    int _e105 = dx;
+                    dx = (_e105 + 1);
+                }
+                loop_init_2 = false;
+                int _e86 = dx;
+                if ((_e86 <= 1)) {
+                } else {
+                    break;
+                }
+                {
+                    int _e89 = dx;
+                    int _e90 = dy;
+                    ivec2 q = min(max((base_1 + ivec2(_e89, _e90)), ivec2(0)), ivec2(top));
+                    vec4 _e99 = texelFetch(_group_2_binding_4_fs, q, 0);
+                    float stored = _e99.x;
+                    if ((depth <= stored)) {
+                        float _e102 = lit;
+                        lit = (_e102 + 1.0);
+                    }
+                }
+            }
+        }
+    }
+    float _e111 = lit;
+    float _e117 = _group_2_binding_0_fs.shadow.x;
+    return mix(1.0, (_e111 / 9.0), _e117);
+}
+
+void main() {
+    VOut in_ = VOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2, _vs2fs_location3, _vs2fs_location4, _vs2fs_location5, _vs2fs_location6, _vs2fs_location7);
+    bool front = gl_FrontFacing;
+    vec4 base = vec4(0.0);
+    float alpha = 0.0;
+    bool local = false;
+    float metallic = 0.0;
+    float roughness = 0.0;
+    float occlusion = 1.0;
+    vec3 emissive = vec3(0.0);
+    vec3 n = vec3(0.0);
+    float sign_ = 1.0;
+    vec3 bitangent_geom = vec3(0.0);
+    vec3 tangent = vec3(0.0);
+    vec3 bitangent = vec3(0.0);
+    vec3 t = vec3(0.0);
+    vec3 tn = vec3(0.0);
+    vec3 color = vec3(0.0);
+    int i = 0;
+    float visible = 0.0;
+    uint flags = uint(in_.flags);
+    vec3 dp_dx = dFdx(in_.view_pos);
+    vec3 dp_dy = dFdy(in_.view_pos);
+    vec2 _e11 = slot_uv(0, in_.uv0_, in_.uv1_);
+    vec2 _e15 = slot_uv(1, in_.uv0_, in_.uv1_);
+    vec2 _e19 = slot_uv(2, in_.uv0_, in_.uv1_);
+    vec2 _e23 = slot_uv(3, in_.uv0_, in_.uv1_);
+    vec2 _e27 = slot_uv(4, in_.uv0_, in_.uv1_);
+    vec2 duv_dx = dFdx(_e19);
+    vec2 duv_dy = dFdy(_e19);
+    vec4 t_base = texture(_group_1_binding_1_fs, vec2(_e11));
+    vec4 t_mr = texture(_group_1_binding_2_fs, vec2(_e15));
+    vec4 t_normal = texture(_group_1_binding_3_fs, vec2(_e19));
+    vec4 t_occlusion = texture(_group_1_binding_4_fs, vec2(_e23));
+    vec4 t_emissive = texture(_group_1_binding_5_fs, vec2(_e27));
+    bool _e47 = section_clipped(in_.view_pos, -1);
+    if (_e47) {
+        discard;
+    }
+    vec4 _e50 = _group_1_binding_0_fs.color;
+    base = _e50;
+    float _e55 = _group_1_binding_0_fs.flags.z;
+    uint bits = uint(_e55);
+    if (((bits & 2u) != 0u)) {
+        vec4 _e61 = base;
+        vec3 _e64 = srgb_to_linear(in_.color.xyz);
+        base = (_e61 * vec4(_e64, in_.color.w));
+    }
+    bool _e70 = slot_has(0);
+    if (_e70) {
+        vec4 _e71 = base;
+        vec3 _e73 = srgb_to_linear(t_base.xyz);
+        base = (_e71 * vec4(_e73, t_base.w));
+    }
+    float _e80 = _group_1_binding_0_fs.flags.x;
+    uint mode = uint(_e80);
+    float _e83 = base.w;
+    alpha = _e83;
+    if ((mode == 0u)) {
+        alpha = 1.0;
+    } else {
+        if ((mode == 1u)) {
+            float _e92 = alpha;
+            float _e96 = _group_1_binding_0_fs.flags.y;
+            local = (_e92 < _e96);
+        } else {
+            local = false;
+        }
+        bool _e99 = local;
+        if (_e99) {
+            discard;
+        }
+    }
+    vec3 _e102 = srgb_to_linear(in_.tint.xyz);
+    vec4 tint = vec4(_e102, in_.tint.w);
+    if (((bits & 1u) != 0u)) {
+        vec4 _e110 = base;
+        vec3 c_2 = mix(_e110.xyz, tint.xyz, tint.w);
+        float _e115 = alpha;
+        float _e117 = alpha;
+        _fs2p_location0 = vec4((c_2 * _e115), _e117);
+        return;
+    }
+    float _e122 = _group_1_binding_0_fs.factors.x;
+    metallic = _e122;
+    float _e127 = _group_1_binding_0_fs.factors.y;
+    roughness = _e127;
+    bool _e130 = slot_has(1);
+    if (_e130) {
+        float _e131 = roughness;
+        roughness = (_e131 * t_mr.y);
+        float _e134 = metallic;
+        metallic = (_e134 * t_mr.z);
+    }
+    float _e137 = metallic;
+    metallic = clamp(_e137, 0.0, 1.0);
+    float _e141 = roughness;
+    roughness = clamp(_e141, 0.045, 1.0);
+    bool _e148 = slot_has(3);
+    if (_e148) {
+        float _e152 = _group_1_binding_0_fs.factors.w;
+        occlusion = (1.0 + (_e152 * (t_occlusion.x - 1.0)));
+    }
+    vec4 _e161 = _group_1_binding_0_fs.emissive;
+    emissive = _e161.xyz;
+    bool _e165 = slot_has(4);
+    if (_e165) {
+        vec3 _e166 = emissive;
+        vec3 _e168 = srgb_to_linear(t_emissive.xyz);
+        emissive = (_e166 * _e168);
+    }
+    vec3 v = normalize(-(in_.view_pos));
+    n = in_.normal;
+    if (((flags & HAS_NORMAL) == 0u)) {
+        n = normalize(cross(dp_dx, dp_dy));
+        vec3 _e186 = n;
+        if ((dot(_e186, v) < 0.0)) {
+            vec3 _e190 = n;
+            n = -(_e190);
+        }
+    } else {
+        vec3 _e192 = n;
+        n = normalize(_e192);
+        vec3 _e194 = n;
+        bitangent_geom = (cross(_e194, normalize(in_.tangent.xyz)) * in_.tangent.w);
+        if (!(front)) {
+            vec3 _e203 = n;
+            n = -(_e203);
+            sign_ = -1.0;
+        }
+    }
+    bool _e207 = slot_has(2);
+    if (_e207) {
+        if (((flags & HAS_TANGENT) != 0u)) {
+            float _e217 = sign_;
+            tangent = (normalize(in_.tangent.xyz) * _e217);
+            vec3 _e219 = bitangent_geom;
+            float _e220 = sign_;
+            bitangent = (_e219 * _e220);
+        } else {
+            float det = ((duv_dx.x * duv_dy.y) - (duv_dy.x * duv_dx.y));
+            t = (((dp_dx * duv_dy.y) - (dp_dy * duv_dx.y)) * ((det < 0.0) ? -1.0 : 1.0));
+            vec3 _e241 = t;
+            vec3 _e242 = n;
+            vec3 _e243 = n;
+            vec3 _e244 = t;
+            t = (_e241 - (_e242 * dot(_e243, _e244)));
+            vec3 _e248 = t;
+            vec3 _e249 = t;
+            vec3 _e250 = t;
+            tangent = (_e248 * inversesqrt(max(dot(_e249, _e250), 1e-20)));
+            vec3 _e256 = n;
+            vec3 _e257 = tangent;
+            bitangent = cross(_e256, _e257);
+        }
+        tn = ((t_normal.xyz * 2.0) - vec3(1.0));
+        vec3 _e266 = tn;
+        float _e271 = _group_1_binding_0_fs.factors.z;
+        float _e274 = tn.z;
+        tn = vec3((_e266.xy * _e271), _e274);
+        vec3 _e276 = tangent;
+        float _e278 = tn.x;
+        vec3 _e280 = bitangent;
+        float _e282 = tn.y;
+        vec3 _e285 = n;
+        float _e287 = tn.z;
+        n = normalize((((_e276 * _e278) + (_e280 * _e282)) + (_e285 * _e287)));
+    }
+    vec3 _e291 = n;
+    float nv_1 = clamp(abs(dot(_e291, v)), 0.0001, 1.0);
+    vec4 _e299 = base;
+    float _e301 = metallic;
+    vec3 f0_ = mix(vec3(0.04), _e299.xyz, _e301);
+    vec4 _e303 = base;
+    float _e305 = metallic;
+    vec3 diffuse_color = (_e303.xyz * (1.0 - _e305));
+    float _e309 = roughness;
+    float _e310 = roughness;
+    float alpha_r = (_e309 * _e310);
+    bool loop_init_3 = true;
+    while(true) {
+        if (!loop_init_3) {
+            int _e391 = i;
+            i = (_e391 + 1);
+        }
+        loop_init_3 = false;
+        int _e317 = i;
+        if ((_e317 < 5)) {
+        } else {
+            break;
+        }
+        {
+            int _e322 = i;
+            vec4 _e325 = _group_0_binding_0_fs.lights[_e322].dir;
+            vec3 l = normalize(_e325.xyz);
+            vec3 _e328 = n;
+            float nl_1 = dot(_e328, l);
+            if ((nl_1 > 0.0)) {
+                vec3 h = normalize((l + v));
+                vec3 _e334 = n;
+                float nh_1 = clamp(dot(_e334, h), 0.0, 1.0);
+                float vh = clamp(dot(v, h), 0.0, 1.0);
+                vec3 fresnel = (f0_ + ((vec3(1.0) - f0_) * pow((1.0 - vh), 5.0)));
+                float _e352 = distribution_ggx(nh_1, alpha_r);
+                float _e354 = visibility_smith_ggx(nl_1, nv_1, alpha_r);
+                vec3 spec = ((fresnel * _e352) * _e354);
+                vec3 diff = (((vec3(1.0) - fresnel) * diffuse_color) / vec3(3.1415927));
+                visible = 1.0;
+                int _e365 = i;
+                float _e369 = _group_2_binding_0_fs.params.y;
+                if ((_e365 == int(_e369))) {
+                    vec3 _e373 = n;
+                    float _e374 = shadow_visibility(in_.view_pos, _e373);
+                    visible = _e374;
+                }
+                vec3 _e375 = color;
+                int _e379 = i;
+                vec4 _e382 = _group_0_binding_0_fs.lights[_e379].color;
+                float _e388 = visible;
+                color = (_e375 + (((((diff + spec) * _e382.xyz) * nl_1) * PI) * _e388));
+            }
+        }
+    }
+    mat4x4 _e396 = _group_2_binding_0_fs.view_to_world;
+    vec3 _e397 = n;
+    vec3 nw = (_e396 * vec4(_e397, 0.0)).xyz;
+    mat4x4 _e404 = _group_2_binding_0_fs.view_to_world;
+    vec3 _e406 = n;
+    vec3 rw = (_e404 * vec4(reflect(-(v), _e406), 0.0)).xyz;
+    vec4 _e415 = textureLod(_group_2_binding_2_fs, vec3(nw), 0.0);
+    vec3 irradiance = _e415.xyz;
+    float _e419 = roughness;
+    float _e423 = _group_2_binding_0_fs.env.x;
+    vec4 _e425 = textureLod(_group_2_binding_1_fs, vec3(rw), (_e419 * _e423));
+    vec3 prefiltered = _e425.xyz;
+    vec4 c0_ = vec4(-1.0, -0.0275, -0.572, 0.022);
+    vec4 c1_ = vec4(1.0, 0.0425, 1.04, -0.04);
+    float _e437 = roughness;
+    vec4 r = ((_e437 * c0_) + c1_);
+    float a004_ = ((min((r.x * r.x), exp2((-9.28 * nv_1))) * r.x) + r.y);
+    vec2 ab = ((vec2(-1.04, 1.04) * a004_) + r.zw);
+    vec3 ibl = ((irradiance * diffuse_color) + (prefiltered * ((f0_ * ab.x) + vec3(ab.y))));
+    vec3 _e465 = color;
+    float _e466 = occlusion;
+    float _e471 = _group_2_binding_0_fs.params.x;
+    vec3 _e474 = emissive;
+    color = ((_e465 + ((ibl * _e466) * _e471)) + _e474);
+    vec3 _e476 = color;
+    color = mix(_e476, tint.xyz, tint.w);
+    vec3 _e480 = color;
+    float _e481 = alpha;
+    float _e483 = alpha;
+    _fs2p_location0 = vec4((_e480 * _e481), _e483);
+    return;
+}
+
+`,
+			Bindings: []gpu.ShaderBinding{
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "material", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 224, GLName: "Material_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
+				{Name: "tex_base", Group: 1, Binding: 1, Kind: gpu.BindingSampledTexture, GLName: "_group_1_binding_1_fs", GLSampler: &gpu.BindingRef{Group: 1, Binding: 6}, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 1}, MetalIndex: 0},
+				{Name: "tex_mr", Group: 1, Binding: 2, Kind: gpu.BindingSampledTexture, GLName: "_group_1_binding_2_fs", GLSampler: &gpu.BindingRef{Group: 1, Binding: 7}, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 2}, MetalIndex: 1},
+				{Name: "tex_normal", Group: 1, Binding: 3, Kind: gpu.BindingSampledTexture, GLName: "_group_1_binding_3_fs", GLSampler: &gpu.BindingRef{Group: 1, Binding: 8}, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 3}, MetalIndex: 2},
+				{Name: "tex_occlusion", Group: 1, Binding: 4, Kind: gpu.BindingSampledTexture, GLName: "_group_1_binding_4_fs", GLSampler: &gpu.BindingRef{Group: 1, Binding: 9}, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 4}, MetalIndex: 3},
+				{Name: "tex_emissive", Group: 1, Binding: 5, Kind: gpu.BindingSampledTexture, GLName: "_group_1_binding_5_fs", GLSampler: &gpu.BindingRef{Group: 1, Binding: 10}, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 5}, MetalIndex: 4},
+				{Name: "samp_base", Group: 1, Binding: 6, Kind: gpu.BindingSampler, Register: gpu.ShaderRegister{Class: "s", Space: 1, Index: 6}, MetalIndex: 0},
+				{Name: "samp_mr", Group: 1, Binding: 7, Kind: gpu.BindingSampler, Register: gpu.ShaderRegister{Class: "s", Space: 1, Index: 7}, MetalIndex: 1},
+				{Name: "samp_normal", Group: 1, Binding: 8, Kind: gpu.BindingSampler, Register: gpu.ShaderRegister{Class: "s", Space: 1, Index: 8}, MetalIndex: 2},
+				{Name: "samp_occlusion", Group: 1, Binding: 9, Kind: gpu.BindingSampler, Register: gpu.ShaderRegister{Class: "s", Space: 1, Index: 9}, MetalIndex: 3},
+				{Name: "samp_emissive", Group: 1, Binding: 10, Kind: gpu.BindingSampler, Register: gpu.ShaderRegister{Class: "s", Space: 1, Index: 10}, MetalIndex: 4},
+				{Name: "pf", Group: 2, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 176, GLName: "PBRFrame_block_2Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 2, Index: 0}, MetalIndex: 2},
+				{Name: "env_spec", Group: 2, Binding: 1, Kind: gpu.BindingSampledTexture, Dimension: gpu.TextureDimCube, GLName: "_group_2_binding_1_fs", GLSampler: &gpu.BindingRef{Group: 2, Binding: 3}, Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 1}, MetalIndex: 5},
+				{Name: "env_irr", Group: 2, Binding: 2, Kind: gpu.BindingSampledTexture, Dimension: gpu.TextureDimCube, GLName: "_group_2_binding_2_fs", GLSampler: &gpu.BindingRef{Group: 2, Binding: 3}, Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 2}, MetalIndex: 6},
+				{Name: "env_samp", Group: 2, Binding: 3, Kind: gpu.BindingSampler, Register: gpu.ShaderRegister{Class: "s", Space: 2, Index: 3}, MetalIndex: 5},
+				{Name: "shadow_map", Group: 2, Binding: 4, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_2_binding_4_fs", Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 4}, MetalIndex: 7},
+			},
+		},
+	},
+}
+
+//go:embed pbr_tex.spv
+var spirvPbrTex []byte
+
+// PbrTex is pbr_tex.wgsl.
+var PbrTex = &gpu.Shader{
+	Name: "pbr_tex",
+	WGSL: `// The PBR material of pbr.wgsl for a device without storage buffers (WebGL 2; SPEC §27.13, step 67.9): the same body, with the
+// joint matrices, the morph weights and the morph deltas in RGBA32Float textures (skin_texture.wgsl.inc), at the group and
+// binding of the storage buffers that they replace.
+
+@group(2) @binding(5) var joint_matrices: texture_2d<f32>;
+@group(2) @binding(6) var morph_weights: texture_2d<f32>;
+@group(3) @binding(0) var morph_deltas: texture_2d<f32>;
+// How pbr_tex.wgsl and shadow_tex.wgsl read the skins and the morph targets on a device without storage buffers (WebGL 2;
+// SPEC §27.13, step 67.9): the same functions as skin_storage.wgsl.inc, over RGBA32Float textures of 1024 texels a row that
+// the shader declares (joint_matrices, morph_weights, morph_deltas). The element i of an array is the texel (i mod 1024,
+// i / 1024); a joint matrix is four texels, its columns; a morph weight is one texel, the weight in x; a morph delta is one
+// texel.
+
+fn skin_texel(i: u32) -> vec2<i32> {
+	return vec2<i32>(i32(i % 1024u), i32(i / 1024u));
+}
+
+fn joint_matrix(i: u32) -> mat4x4<f32> {
+	let b = 4u * i;
+	return mat4x4<f32>(textureLoad(joint_matrices, skin_texel(b), 0), textureLoad(joint_matrices, skin_texel(b + 1u), 0),
+		textureLoad(joint_matrices, skin_texel(b + 2u), 0), textureLoad(joint_matrices, skin_texel(b + 3u), 0));
+}
+
+fn morph_weight(i: u32) -> f32 {
+	return textureLoad(morph_weights, skin_texel(i), 0).x;
+}
+
+fn morph_delta(i: u32) -> vec4<f32> {
+	return textureLoad(morph_deltas, skin_texel(i), 0);
+}
+
+// What the shaders of viewport3d share (SPEC §27.8): the frame's uniform data, the record of an item, and the section planes.
+
+struct Light {
+	// dir points to the light, in view space.
+	dir: vec4<f32>,
+	// color is the light's color times its intensity.
+	color: vec4<f32>,
+}
+
+struct Frame {
+	proj: mat4x4<f32>,
+	// lights are the light at the camera, then up to four directional ones; an unused one has a black color.
+	lights: array<Light, 5>,
+	ambient: vec4<f32>,
+	// viewport is the width and the height of the target in pixels, and their inverses.
+	viewport: vec4<f32>,
+	// params are the near plane's distance, the device pixel ratio and two unused numbers.
+	params: vec4<f32>,
+	// planes are the section planes in view space, relative to the eye (D30): a point p with dot(plane.xyz, p) + plane.w > 0 is
+	// cut away.
+	planes: array<vec4<f32>, 6>,
+	// section is the number of planes in x.
+	section: vec4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+
+// Item is the record of a line, a point or a picked item: the matrix that takes the mesh's positions to the view, relative to
+// the eye, a tint (the highlight of a selected item: its color, and the part of it that replaces the material's in a), and
+// numbers for the shader that reads it.
+struct Item {
+	mv: mat4x4<f32>,
+	tint: vec4<f32>,
+	params: vec4<f32>,
+	extra: vec4<f32>,
+}
+
+// section_clipped says whether a point of the view space is cut away by a section plane. skip is the plane to leave out (the
+// plane that a cap lies on), or -1.
+fn section_clipped(p: vec3<f32>, skip: i32) -> bool {
+	let count = i32(frame.section.x);
+	for (var i = 0; i < 6; i = i + 1) {
+		if (i >= count) {
+			break;
+		}
+		if (i == skip) {
+			continue;
+		}
+		let plane = frame.planes[i];
+		if (dot(plane.xyz, p) + plane.w > 0.0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// PickOut is what a pick pass writes for a pixel: the number of the item (from 1, 0 for nothing) and of the primitive in it, and
+// the depth.
+struct PickOut {
+	@location(0) ids: vec2<u32>,
+	@location(1) depth: f32,
+}
+
+struct TexSlot {
+	// a is the first row of the texture coordinate transform (m00, m01, tx) and the set of coordinates (0 or 1) in w; b is the
+	// second row (m10, m11, ty) and in w 1 when the material has the texture.
+	a: vec4<f32>,
+	b: vec4<f32>,
+}
+
+struct Material {
+	// color is the base color factor, linear, with the alpha.
+	color: vec4<f32>,
+	// factors are the metallic factor, the roughness factor, the scale of the normal and the strength of the occlusion.
+	factors: vec4<f32>,
+	// emissive is the emitted radiance, linear.
+	emissive: vec4<f32>,
+	// flags: x the alpha mode (0 opaque, 1 mask, 2 blend), y the cutoff, z the bits 1 unlit and 2 vertex colors.
+	flags: vec4<f32>,
+	// slots are the textures: base color, metallic-roughness, normal, occlusion, emissive.
+	slots: array<TexSlot, 5>,
+}
+
+@group(1) @binding(0) var<uniform> material: Material;
+@group(1) @binding(1) var tex_base: texture_2d<f32>;
+@group(1) @binding(2) var tex_mr: texture_2d<f32>;
+@group(1) @binding(3) var tex_normal: texture_2d<f32>;
+@group(1) @binding(4) var tex_occlusion: texture_2d<f32>;
+@group(1) @binding(5) var tex_emissive: texture_2d<f32>;
+@group(1) @binding(6) var samp_base: sampler;
+@group(1) @binding(7) var samp_mr: sampler;
+@group(1) @binding(8) var samp_normal: sampler;
+@group(1) @binding(9) var samp_occlusion: sampler;
+@group(1) @binding(10) var samp_emissive: sampler;
+
+struct PBRFrame {
+	// shadow_vp takes a position of the view space (the eye is the origin) to the clip space of the shadow map.
+	shadow_vp: mat4x4<f32>,
+	// view_to_world turns a direction of the view space into the world's.
+	view_to_world: mat4x4<f32>,
+	// params: x the strength of the environment's light, y the index in the frame's lights of the light that casts the shadow (-1:
+	// none), z the depth
+	// bias, w the offset along the normal, in the units of the view space.
+	params: vec4<f32>,
+	// shadow: x the strength of the shadow, y the size of the map in texels, z unused, w unused.
+	shadow: vec4<f32>,
+	// env: x the last mip level of the specular cube.
+	env: vec4<f32>,
+}
+
+@group(2) @binding(0) var<uniform> pf: PBRFrame;
+@group(2) @binding(1) var env_spec: texture_cube<f32>;
+@group(2) @binding(2) var env_irr: texture_cube<f32>;
+@group(2) @binding(3) var env_samp: sampler;
+@group(2) @binding(4) var shadow_map: texture_2d<f32>;
+
+// The bits of what a mesh has, in the instance's last number.
+const HAS_NORMAL: u32 = 1u;
+const HAS_TANGENT: u32 = 2u;
+const HAS_UV0: u32 = 4u;
+const HAS_UV1: u32 = 8u;
+const SKINNED: u32 = 32u;
+
+const PI: f32 = 3.14159265358979;
+
+struct VOut {
+	@builtin(position) clip: vec4<f32>,
+	@location(0) view_pos: vec3<f32>,
+	@location(1) normal: vec3<f32>,
+	@location(2) tangent: vec4<f32>,
+	@location(3) uv0: vec2<f32>,
+	@location(4) uv1: vec2<f32>,
+	@location(5) color: vec4<f32>,
+	// tint is the color of a selected item, and in a the part of it that replaces the material's.
+	@location(6) tint: vec4<f32>,
+	@location(7) @interpolate(flat) flags: f32,
+}
+
+@vertex
+fn vs_pbr(@builtin(vertex_index) vertex: u32,
+	@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) t: vec4<f32>,
+	@location(3) uv0: vec2<f32>, @location(4) uv1: vec2<f32>, @location(5) c: vec4<f32>,
+	@location(6) joints: vec4<u32>, @location(7) weights: vec4<f32>,
+	@location(8) m0: vec4<f32>, @location(9) m1: vec4<f32>, @location(10) m2: vec4<f32>, @location(11) m3: vec4<f32>,
+	@location(12) tint: vec4<f32>, @location(13) extra: vec4<f32>) -> VOut {
+	let flags = u32(extra.w);
+	var pos = p;
+	var nrm = n;
+	var tan = t.xyz;
+
+	// Morph targets: the weights of the item, and the changes of this vertex.
+	let targets = u32(extra.z);
+	if (targets > 0u) {
+		let wbase = u32(extra.y);
+		for (var k = 0u; k < targets; k = k + 1u) {
+			let w = morph_weight(wbase + k);
+			if (w != 0.0) {
+				let i = (vertex * targets + k) * 2u;
+				pos = pos + w * morph_delta(i).xyz;
+				nrm = nrm + w * morph_delta(i + 1u).xyz;
+			}
+		}
+	}
+
+	// Skinning: the four joints' matrices, blended by the weights.
+	if ((flags & SKINNED) != 0u) {
+		let jb = u32(extra.x);
+		let skin = joint_matrix(jb + joints.x) * weights.x + joint_matrix(jb + joints.y) * weights.y +
+			joint_matrix(jb + joints.z) * weights.z + joint_matrix(jb + joints.w) * weights.w;
+		pos = (skin * vec4<f32>(pos, 1.0)).xyz;
+		nrm = (skin * vec4<f32>(nrm, 0.0)).xyz;
+		tan = (skin * vec4<f32>(tan, 0.0)).xyz;
+	}
+
+	let mv = mat4x4<f32>(m0, m1, m2, m3);
+	let vp = mv * vec4<f32>(pos, 1.0);
+	var o: VOut;
+	o.view_pos = vp.xyz;
+	o.clip = frame.proj * vp;
+	o.normal = (mv * vec4<f32>(nrm, 0.0)).xyz;
+	o.tangent = vec4<f32>((mv * vec4<f32>(tan, 0.0)).xyz, t.w);
+	o.uv0 = uv0;
+	o.uv1 = uv1;
+	o.color = c;
+	o.tint = tint;
+	o.flags = extra.w;
+	return o;
+}
+
+// srgb_to_linear decodes the sRGB transfer function.
+fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
+	let lo = c / 12.92;
+	let hi = pow((c + vec3<f32>(0.055)) / 1.055, vec3<f32>(2.4));
+	return select(hi, lo, c <= vec3<f32>(0.04045));
+}
+
+// slot_uv is the texture coordinates of a slot of the material: the set it reads, then its transform.
+fn slot_uv(i: i32, uv0: vec2<f32>, uv1: vec2<f32>) -> vec2<f32> {
+	let s = material.slots[i];
+	var uv = uv0;
+	if (s.a.w > 0.5) {
+		uv = uv1;
+	}
+	return vec2<f32>(s.a.x * uv.x + s.a.y * uv.y + s.a.z, s.b.x * uv.x + s.b.y * uv.y + s.b.z);
+}
+
+// slot_has is 1 when the material has the texture of the slot.
+fn slot_has(i: i32) -> bool {
+	return material.slots[i].b.w > 0.5;
+}
+
+fn distribution_ggx(nh: f32, alpha: f32) -> f32 {
+	let a2 = alpha * alpha;
+	let d = nh * nh * (a2 - 1.0) + 1.0;
+	return a2 / (PI * d * d);
+}
+
+fn visibility_smith_ggx(nl: f32, nv: f32, alpha: f32) -> f32 {
+	let a2 = alpha * alpha;
+	let gv = nl * sqrt(nv * nv * (1.0 - a2) + a2);
+	let gl = nv * sqrt(nl * nl * (1.0 - a2) + a2);
+	let s = gv + gl;
+	if (s > 0.0) {
+		return 0.5 / s;
+	}
+	return 0.0;
+}
+
+// shadow_visibility is the part of the light that reaches a position of the view space: 1 where the shadow map has no shadow.
+fn shadow_visibility(view_pos: vec3<f32>, n: vec3<f32>) -> f32 {
+	let p = view_pos + n * pf.params.w;
+	let c = pf.shadow_vp * vec4<f32>(p, 1.0);
+	let size = pf.shadow.y;
+	let uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);
+	let coord = uv * size;
+	let depth = c.z - pf.params.z;
+	if (uv.x < 0.0 || uv.y < 0.0 || uv.x >= 1.0 || uv.y >= 1.0 || c.z > 1.0) {
+		return 1.0;
+	}
+	// A 3 by 3 filter of comparisons, so that the edge of a shadow is not made of texels.
+	let base = vec2<i32>(floor(coord));
+	let top = i32(size) - 1;
+	var lit = 0.0;
+	for (var dy = -1; dy <= 1; dy = dy + 1) {
+		for (var dx = -1; dx <= 1; dx = dx + 1) {
+			let q = clamp(base + vec2<i32>(dx, dy), vec2<i32>(0), vec2<i32>(top));
+			let stored = textureLoad(shadow_map, q, 0).x;
+			if (depth <= stored) {
+				lit = lit + 1.0;
+			}
+		}
+	}
+	return mix(1.0, lit / 9.0, pf.shadow.x);
+}
+
+@fragment
+fn fs_pbr(in: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+	let flags = u32(in.flags);
+
+	// Derivatives and sampling are taken where the control flow is uniform, then selected.
+	let dp_dx = dpdx(in.view_pos);
+	let dp_dy = dpdy(in.view_pos);
+	let uv_base = slot_uv(0, in.uv0, in.uv1);
+	let uv_mr = slot_uv(1, in.uv0, in.uv1);
+	let uv_normal = slot_uv(2, in.uv0, in.uv1);
+	let uv_occlusion = slot_uv(3, in.uv0, in.uv1);
+	let uv_emissive = slot_uv(4, in.uv0, in.uv1);
+	let duv_dx = dpdx(uv_normal);
+	let duv_dy = dpdy(uv_normal);
+	let t_base = textureSample(tex_base, samp_base, uv_base);
+	let t_mr = textureSample(tex_mr, samp_mr, uv_mr);
+	let t_normal = textureSample(tex_normal, samp_normal, uv_normal);
+	let t_occlusion = textureSample(tex_occlusion, samp_occlusion, uv_occlusion);
+	let t_emissive = textureSample(tex_emissive, samp_emissive, uv_emissive);
+	if (section_clipped(in.view_pos, -1)) {
+		discard;
+	}
+
+	var base = material.color;
+	let bits = u32(material.flags.z);
+	if ((bits & 2u) != 0u) {
+		base = base * vec4<f32>(srgb_to_linear(in.color.rgb), in.color.a);
+	}
+	if (slot_has(0)) {
+		base = base * vec4<f32>(srgb_to_linear(t_base.rgb), t_base.a);
+	}
+	let mode = u32(material.flags.x);
+	var alpha = base.a;
+	if (mode == 0u) {
+		alpha = 1.0;
+	} else if (mode == 1u && alpha < material.flags.y) {
+		discard;
+	}
+	let tint = vec4<f32>(srgb_to_linear(in.tint.rgb), in.tint.a);
+
+	// An unlit material shows its color.
+	if ((bits & 1u) != 0u) {
+		let c = mix(base.rgb, tint.rgb, tint.a);
+		return vec4<f32>(c * alpha, alpha);
+	}
+
+	var metallic = material.factors.x;
+	var roughness = material.factors.y;
+	if (slot_has(1)) {
+		roughness = roughness * t_mr.g;
+		metallic = metallic * t_mr.b;
+	}
+	metallic = clamp(metallic, 0.0, 1.0);
+	roughness = clamp(roughness, 0.045, 1.0);
+	var occlusion = 1.0;
+	if (slot_has(3)) {
+		occlusion = 1.0 + material.factors.w * (t_occlusion.r - 1.0);
+	}
+	var emissive = material.emissive.rgb;
+	if (slot_has(4)) {
+		emissive = emissive * srgb_to_linear(t_emissive.rgb);
+	}
+
+	// The shading frame. A mesh with no normals is flat, shaded as seen from the camera; a back face of a double sided material is
+	// lit as seen from behind.
+	let v = normalize(-in.view_pos);
+	var n = in.normal;
+	// sign is -1 for the back face of a double sided material, which is shaded as seen from behind: the frame turns with it.
+	var sign = 1.0;
+	var bitangent_geom = vec3<f32>(0.0);
+	if ((flags & HAS_NORMAL) == 0u) {
+		n = normalize(cross(dp_dx, dp_dy));
+		if (dot(n, v) < 0.0) {
+			n = -n;
+		}
+	} else {
+		n = normalize(n);
+		bitangent_geom = cross(n, normalize(in.tangent.xyz)) * in.tangent.w;
+		if (!front) {
+			n = -n;
+			sign = -1.0;
+		}
+	}
+	if (slot_has(2)) {
+		var tangent: vec3<f32>;
+		var bitangent: vec3<f32>;
+		if ((flags & HAS_TANGENT) != 0u) {
+			tangent = normalize(in.tangent.xyz) * sign;
+			bitangent = bitangent_geom * sign;
+		} else {
+			// The frame from the derivatives of the position and of the texture coordinates: the tangent points the way that u grows
+			// on the surface (solving dp = T du + B dv for T), made orthogonal to the normal; the bitangent is the cross product of the
+			// normal and the tangent, as the reference viewer of glTF has it (the green channel of a normal map points up in the
+			// image, towards smaller v).
+			let det = duv_dx.x * duv_dy.y - duv_dy.x * duv_dx.y;
+			var t = (dp_dx * duv_dy.y - dp_dy * duv_dx.y) * select(1.0, -1.0, det < 0.0);
+			t = t - n * dot(n, t);
+			tangent = t * inverseSqrt(max(dot(t, t), 1.0e-20));
+			bitangent = cross(n, tangent);
+		}
+		var tn = t_normal.xyz * 2.0 - vec3<f32>(1.0);
+		tn = vec3<f32>(tn.xy * material.factors.z, tn.z);
+		n = normalize(tangent * tn.x + bitangent * tn.y + n * tn.z);
+	}
+
+	let nv = clamp(abs(dot(n, v)), 1.0e-4, 1.0);
+	let f0 = mix(vec3<f32>(0.04), base.rgb, metallic);
+	let diffuse_color = base.rgb * (1.0 - metallic);
+	let alpha_r = roughness * roughness;
+
+	// The lights: the one at the camera, then the scene's directional lights. A light of intensity 1 gives a white surface that
+	// faces it its color, as in the Blinn-Phong material, so the BRDF is scaled by pi.
+	var color = vec3<f32>(0.0);
+	for (var i = 0; i < 5; i = i + 1) {
+		let l = normalize(frame.lights[i].dir.xyz);
+		let nl = dot(n, l);
+		if (nl > 0.0) {
+			let h = normalize(l + v);
+			let nh = clamp(dot(n, h), 0.0, 1.0);
+			let vh = clamp(dot(v, h), 0.0, 1.0);
+			let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - vh, 5.0);
+			let spec = fresnel * distribution_ggx(nh, alpha_r) * visibility_smith_ggx(nl, nv, alpha_r);
+			let diff = (vec3<f32>(1.0) - fresnel) * diffuse_color / PI;
+			var visible = 1.0;
+			if (i == i32(pf.params.y)) {
+				visible = shadow_visibility(in.view_pos, n);
+			}
+			color = color + (diff + spec) * frame.lights[i].color.rgb * nl * PI * visible;
+		}
+	}
+
+	// Image-based lighting: the irradiance for the diffuse part and the prefiltered environment for the specular part, with the
+	// fit of the split-sum table by Karis (Mobile Graphics, SIGGRAPH 2014).
+	let nw = (pf.view_to_world * vec4<f32>(n, 0.0)).xyz;
+	let rw = (pf.view_to_world * vec4<f32>(reflect(-v, n), 0.0)).xyz;
+	let irradiance = textureSampleLevel(env_irr, env_samp, nw, 0.0).rgb;
+	let prefiltered = textureSampleLevel(env_spec, env_samp, rw, roughness * pf.env.x).rgb;
+	let c0 = vec4<f32>(-1.0, -0.0275, -0.572, 0.022);
+	let c1 = vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+	let r = roughness * c0 + c1;
+	let a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+	let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
+	let ibl = irradiance * diffuse_color + prefiltered * (f0 * ab.x + vec3<f32>(ab.y));
+	color = color + ibl * occlusion * pf.params.x + emissive;
+
+	color = mix(color, tint.rgb, tint.a);
+	return vec4<f32>(color * alpha, alpha);
+}
+`,
+	SPIRV: spirvPbrTex,
+	HLSL: `struct Light {
+    float4 dir;
+    float4 color;
+};
+
+struct Frame {
+    row_major float4x4 proj;
+    Light lights[5];
+    float4 ambient;
+    float4 viewport;
+    float4 params;
+    float4 planes[6];
+    float4 section;
+};
+
+struct Item {
+    row_major float4x4 mv;
+    float4 tint;
+    float4 params;
+    float4 extra;
+};
+
+struct PickOut {
+    uint2 ids : LOC0;
+    float depth : LOC1;
+};
+
+struct TexSlot {
+    float4 a;
+    float4 b;
+};
+
+struct Material {
+    float4 color;
+    float4 factors;
+    float4 emissive;
+    float4 flags;
+    TexSlot slots[5];
+};
+
+struct PBRFrame {
+    row_major float4x4 shadow_vp;
+    row_major float4x4 view_to_world;
+    float4 params;
+    float4 shadow;
+    float4 env;
+};
+
+struct VOut {
+    float4 clip_ : SV_Position;
+    float3 view_pos : LOC0;
+    float3 normal : LOC1;
+    float4 tangent : LOC2;
+    float2 uv0_ : LOC3;
+    float2 uv1_ : LOC4;
+    float4 color : LOC5;
+    float4 tint : LOC6;
+    nointerpolation float flags : LOC7;
+};
+
+static const uint HAS_NORMAL = 1u;
+static const uint HAS_TANGENT = 2u;
+static const uint HAS_UV0_ = 4u;
+static const uint HAS_UV1_ = 8u;
+static const uint SKINNED = 32u;
+static const float PI = 3.1415927;
+
+Texture2D<float4> joint_matrices : register(t5, space2);
+Texture2D<float4> morph_weights : register(t6, space2);
+Texture2D<float4> morph_deltas : register(t0, space3);
+cbuffer frame : register(b0, space0) { Frame frame; }
+cbuffer material : register(b0, space1) { Material material; }
+Texture2D<float4> tex_base : register(t1, space1);
+Texture2D<float4> tex_mr : register(t2, space1);
+Texture2D<float4> tex_normal : register(t3, space1);
+Texture2D<float4> tex_occlusion : register(t4, space1);
+Texture2D<float4> tex_emissive : register(t5, space1);
+SamplerState samp_base : register(s6, space1);
+SamplerState samp_mr : register(s7, space1);
+SamplerState samp_normal : register(s8, space1);
+SamplerState samp_occlusion : register(s9, space1);
+SamplerState samp_emissive : register(s10, space1);
+cbuffer pf : register(b0, space2) { PBRFrame pf; }
+TextureCube<float4> env_spec : register(t1, space2);
+TextureCube<float4> env_irr : register(t2, space2);
+SamplerState env_samp : register(s3, space2);
+Texture2D<float4> shadow_map : register(t4, space2);
+
+struct VertexOutput_vs_pbr {
+    float3 view_pos_1 : LOC0;
+    float3 normal : LOC1;
+    float4 tangent_1 : LOC2;
+    float2 uv0_2 : LOC3;
+    float2 uv1_2 : LOC4;
+    float4 color_1 : LOC5;
+    float4 tint_1 : LOC6;
+    nointerpolation float flags : LOC7;
+    float4 clip_ : SV_Position;
+};
+
+struct FragmentInput_fs_pbr {
+    float3 view_pos_2 : LOC0;
+    float3 normal_1 : LOC1;
+    float4 tangent_2 : LOC2;
+    float2 uv0_3 : LOC3;
+    float2 uv1_3 : LOC4;
+    float4 color_2 : LOC5;
+    float4 tint_2 : LOC6;
+    nointerpolation float flags_1 : LOC7;
+    float4 clip_1 : SV_Position;
+    bool front_1 : SV_IsFrontFace;
+};
+
+uint naga_mod(uint lhs, uint rhs) {
+    return lhs % (rhs == 0u ? 1u : rhs);
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / (rhs == 0u ? 1u : rhs);
+}
+
+int2 skin_texel(uint i_1)
+{
+    return int2(int(naga_mod(i_1, 1024u)), int(naga_div(i_1, 1024u)));
+}
+
+float4x4 joint_matrix(uint i_2)
+{
+    uint b = (4u * i_2);
+    const int2 _e4 = skin_texel(b);
+    float4 _e6 = joint_matrices.Load(int3(_e4, int(0)));
+    const int2 _e10 = skin_texel((b + 1u));
+    float4 _e12 = joint_matrices.Load(int3(_e10, int(0)));
+    const int2 _e16 = skin_texel((b + 2u));
+    float4 _e18 = joint_matrices.Load(int3(_e16, int(0)));
+    const int2 _e22 = skin_texel((b + 3u));
+    float4 _e24 = joint_matrices.Load(int3(_e22, int(0)));
+    return float4x4(_e6, _e12, _e18, _e24);
+}
+
+float morph_weight(uint i_3)
+{
+    const int2 _e2 = skin_texel(i_3);
+    float4 _e4 = morph_weights.Load(int3(_e2, int(0)));
+    return _e4.x;
+}
+
+float4 morph_delta(uint i_4)
+{
+    const int2 _e2 = skin_texel(i_4);
+    float4 _e4 = morph_deltas.Load(int3(_e2, int(0)));
+    return _e4;
+}
+
+int naga_f2i32(float value) {
+    return int(clamp(value, -2147483600.0, 2147483500.0));
+}
+
+bool section_clipped(float3 p_1, int skip)
+{
+    int i_5 = int(0);
+
+    float _e5 = frame.section.x;
+    int count = naga_f2i32(_e5);
+    uint2 loop_bound = uint2(4294967295u, 4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (all(loop_bound == uint2(0u, 0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            int _e28 = i_5;
+            i_5 = asint(asuint(_e28) + asuint(int(1)));
+        }
+        loop_init = false;
+        int _e9 = i_5;
+        if ((_e9 < int(6))) {
+        } else {
+            break;
+        }
+        {
+            int _e12 = i_5;
+            if ((_e12 >= count)) {
+                break;
+            }
+            int _e14 = i_5;
+            if ((_e14 == skip)) {
+                continue;
+            }
+            int _e18 = i_5;
+            float4 plane = frame.planes[_e18];
+            if (((dot(plane.xyz, p_1) + plane.w) > 0.0)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+float3 srgb_to_linear(float3 c_1)
+{
+    float3 lo = (c_1 / (12.92).xxx);
+    float3 hi = pow(((c_1 + (0.055).xxx) / (1.055).xxx), (2.4).xxx);
+    return ((c_1 <= (0.04045).xxx) ? lo : hi);
+}
+
+float2 slot_uv(int i_6, float2 uv0_1, float2 uv1_1)
+{
+    float2 uv = (float2)0;
+
+    TexSlot s = material.slots[i_6];
+    uv = uv0_1;
+    if ((s.a.w > 0.5)) {
+        uv = uv1_1;
+    }
+    float _e15 = uv.x;
+    float _e20 = uv.y;
+    float _e29 = uv.x;
+    float _e34 = uv.y;
+    return float2((((s.a.x * _e15) + (s.a.y * _e20)) + s.a.z), (((s.b.x * _e29) + (s.b.y * _e34)) + s.b.z));
+}
+
+bool slot_has(int i_7)
+{
+    float _e6 = material.slots[i_7].b.w;
+    return (_e6 > 0.5);
+}
+
+float distribution_ggx(float nh, float alpha_1)
+{
+    float a2_ = (alpha_1 * alpha_1);
+    float d = (((nh * nh) * (a2_ - 1.0)) + 1.0);
+    return (a2_ / ((PI * d) * d));
+}
+
+float visibility_smith_ggx(float nl, float nv, float alpha_2)
+{
+    float a2_1 = (alpha_2 * alpha_2);
+    float gv = (nl * sqrt((((nv * nv) * (1.0 - a2_1)) + a2_1)));
+    float gl = (nv * sqrt((((nl * nl) * (1.0 - a2_1)) + a2_1)));
+    float s_1 = (gv + gl);
+    if ((s_1 > 0.0)) {
+        return (0.5 / s_1);
+    }
+    return 0.0;
+}
+
+int2 naga_f2i32(float2 value) {
+    return int2(clamp(value, -2147483600.0, 2147483500.0));
+}
+
+float shadow_visibility(float3 view_pos, float3 n_2)
+{
+    bool local_1 = (bool)0;
+    bool local_2 = (bool)0;
+    bool local_3 = (bool)0;
+    bool local_4 = (bool)0;
+    float lit_ = 0.0;
+    int dy = int(-1);
+    int dx = (int)0;
+
+    float _e5 = pf.params.w;
+    float3 p_2 = (view_pos + (n_2 * _e5));
+    float4x4 _e10 = pf.shadow_vp;
+    float4 c_2 = mul(float4(p_2, 1.0), _e10);
+    float size = pf.shadow.y;
+    float2 uv_1 = float2(((c_2.x * 0.5) + 0.5), (0.5 - (c_2.y * 0.5)));
+    float2 coord = (uv_1 * size);
+    float _e34 = pf.params.z;
+    float depth = (c_2.z - _e34);
+    if (!((uv_1.x < 0.0))) {
+        local_1 = (uv_1.y < 0.0);
+    } else {
+        local_1 = true;
+    }
+    bool _e46 = local_1;
+    if (!(_e46)) {
+        local_2 = (uv_1.x >= 1.0);
+    } else {
+        local_2 = true;
+    }
+    bool _e54 = local_2;
+    if (!(_e54)) {
+        local_3 = (uv_1.y >= 1.0);
+    } else {
+        local_3 = true;
+    }
+    bool _e62 = local_3;
+    if (!(_e62)) {
+        local_4 = (c_2.z > 1.0);
+    } else {
+        local_4 = true;
+    }
+    bool _e70 = local_4;
+    if (_e70) {
+        return 1.0;
+    }
+    int2 base_1 = naga_f2i32(floor(coord));
+    int top = asint(asuint(naga_f2i32(size)) - asuint(int(1)));
+    uint2 loop_bound_1 = uint2(4294967295u, 4294967295u);
+    bool loop_init_1 = true;
+    while(true) {
+        if (all(loop_bound_1 == uint2(0u, 0u))) { break; }
+        loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
+        if (!loop_init_1) {
+            int _e108 = dy;
+            dy = asint(asuint(_e108) + asuint(int(1)));
+        }
+        loop_init_1 = false;
+        int _e81 = dy;
+        if ((_e81 <= int(1))) {
+        } else {
+            break;
+        }
+        {
+            dx = int(-1);
+            uint2 loop_bound_2 = uint2(4294967295u, 4294967295u);
+            bool loop_init_2 = true;
+            while(true) {
+                if (all(loop_bound_2 == uint2(0u, 0u))) { break; }
+                loop_bound_2 -= uint2(loop_bound_2.y == 0u, 1u);
+                if (!loop_init_2) {
+                    int _e105 = dx;
+                    dx = asint(asuint(_e105) + asuint(int(1)));
+                }
+                loop_init_2 = false;
+                int _e86 = dx;
+                if ((_e86 <= int(1))) {
+                } else {
+                    break;
+                }
+                {
+                    int _e89 = dx;
+                    int _e90 = dy;
+                    int2 q = clamp(asint(asuint(base_1) + asuint(int2(_e89, _e90))), (int(0)).xx, (top).xx);
+                    float4 _e99 = shadow_map.Load(int3(q, int(0)));
+                    float stored = _e99.x;
+                    if ((depth <= stored)) {
+                        float _e102 = lit_;
+                        lit_ = (_e102 + 1.0);
+                    }
+                }
+            }
+        }
+    }
+    float _e111 = lit_;
+    float _e117 = pf.shadow.x;
+    return lerp(1.0, (_e111 / 9.0), _e117);
+}
+
+uint naga_f2u32(float value) {
+    return uint(clamp(value, 0.0, 4294967000.0));
+}
+
+VertexOutput_vs_pbr vs_pbr(uint vertex : SV_VertexID, float3 p : LOC0, float3 n : LOC1, float4 t : LOC2, float2 uv0_ : LOC3, float2 uv1_ : LOC4, float4 c : LOC5, uint4 joints : LOC6, float4 weights : LOC7, float4 m0_ : LOC8, float4 m1_ : LOC9, float4 m2_ : LOC10, float4 m3_ : LOC11, float4 tint : LOC12, float4 extra : LOC13)
+{
+    float3 pos = (float3)0;
+    float3 nrm = (float3)0;
+    float3 tan_ = (float3)0;
+    uint k = 0u;
+    VOut o = (VOut)0;
+
+    uint flags_2 = naga_f2u32(extra.w);
+    pos = p;
+    nrm = n;
+    tan_ = t.xyz;
+    uint targets = naga_f2u32(extra.z);
+    if ((targets > 0u)) {
+        uint wbase = naga_f2u32(extra.y);
+        uint2 loop_bound_3 = uint2(4294967295u, 4294967295u);
+        bool loop_init_3 = true;
+        while(true) {
+            if (all(loop_bound_3 == uint2(0u, 0u))) { break; }
+            loop_bound_3 -= uint2(loop_bound_3.y == 0u, 1u);
+            if (!loop_init_3) {
+                uint _e53 = k;
+                k = (_e53 + 1u);
+            }
+            loop_init_3 = false;
+            uint _e29 = k;
+            if ((_e29 < targets)) {
+            } else {
+                break;
+            }
+            {
+                uint _e31 = k;
+                const float _e33 = morph_weight((wbase + _e31));
+                if ((_e33 != 0.0)) {
+                    uint _e37 = k;
+                    uint i_8 = (((vertex * targets) + _e37) * 2u);
+                    float3 _e41 = pos;
+                    const float4 _e42 = morph_delta(i_8);
+                    pos = (_e41 + (_e33 * _e42.xyz));
+                    float3 _e46 = nrm;
+                    const float4 _e49 = morph_delta((i_8 + 1u));
+                    nrm = (_e46 + (_e33 * _e49.xyz));
+                }
+            }
+        }
+    }
+    if (((flags_2 & SKINNED) != 0u)) {
+        uint jb = naga_f2u32(extra.x);
+        const float4x4 _e64 = joint_matrix((jb + joints.x));
+        const float4x4 _e69 = joint_matrix((jb + joints.y));
+        const float4x4 _e75 = joint_matrix((jb + joints.z));
+        const float4x4 _e81 = joint_matrix((jb + joints.w));
+        float4x4 skin = (((mul(weights.x, _e64) + mul(weights.y, _e69)) + mul(weights.z, _e75)) + mul(weights.w, _e81));
+        float3 _e85 = pos;
+        pos = mul(float4(_e85, 1.0), skin).xyz;
+        float3 _e90 = nrm;
+        nrm = mul(float4(_e90, 0.0), skin).xyz;
+        float3 _e95 = tan_;
+        tan_ = mul(float4(_e95, 0.0), skin).xyz;
+    }
+    float4x4 mv = float4x4(m0_, m1_, m2_, m3_);
+    float3 _e101 = pos;
+    float4 vp = mul(float4(_e101, 1.0), mv);
+    o.view_pos = vp.xyz;
+    float4x4 _e111 = frame.proj;
+    o.clip_ = mul(vp, _e111);
+    float3 _e114 = nrm;
+    o.normal = mul(float4(_e114, 0.0), mv).xyz;
+    float3 _e120 = tan_;
+    o.tangent = float4(mul(float4(_e120, 0.0), mv).xyz, t.w);
+    o.uv0_ = uv0_;
+    o.uv1_ = uv1_;
+    o.color = c;
+    o.tint = tint;
+    o.flags = extra.w;
+    VOut _e133 = o;
+    VOut vout = _e133;
+    VertexOutput_vs_pbr vout_1 = { vout.view_pos, vout.normal, vout.tangent, vout.uv0_, vout.uv1_, vout.color, vout.tint, vout.flags, vout.clip_ };
+    return vout_1;
+}
+
+float4 fs_pbr(FragmentInput_fs_pbr fragmentinput_fs_pbr) : SV_Target0
+{
+    VOut in_ = { fragmentinput_fs_pbr.clip_1, fragmentinput_fs_pbr.view_pos_2, fragmentinput_fs_pbr.normal_1, fragmentinput_fs_pbr.tangent_2, fragmentinput_fs_pbr.uv0_3, fragmentinput_fs_pbr.uv1_3, fragmentinput_fs_pbr.color_2, fragmentinput_fs_pbr.tint_2, fragmentinput_fs_pbr.flags_1 };
+    bool front = fragmentinput_fs_pbr.front_1;
+    float4 base = (float4)0;
+    float alpha = (float)0;
+    bool local = (bool)0;
+    float metallic = (float)0;
+    float roughness = (float)0;
+    float occlusion = 1.0;
+    float3 emissive = (float3)0;
+    float3 n_1 = (float3)0;
+    float sign_ = 1.0;
+    float3 bitangent_geom = (0.0).xxx;
+    float3 tangent = (float3)0;
+    float3 bitangent = (float3)0;
+    float3 t_1 = (float3)0;
+    float3 tn = (float3)0;
+    float3 color = (0.0).xxx;
+    int i = int(0);
+    float visible = (float)0;
+
+    uint flags_3 = naga_f2u32(in_.flags);
+    float3 dp_dx = ddx(in_.view_pos);
+    float3 dp_dy = ddy(in_.view_pos);
+    const float2 _e11 = slot_uv(int(0), in_.uv0_, in_.uv1_);
+    const float2 _e15 = slot_uv(int(1), in_.uv0_, in_.uv1_);
+    const float2 _e19 = slot_uv(int(2), in_.uv0_, in_.uv1_);
+    const float2 _e23 = slot_uv(int(3), in_.uv0_, in_.uv1_);
+    const float2 _e27 = slot_uv(int(4), in_.uv0_, in_.uv1_);
+    float2 duv_dx = ddx(_e19);
+    float2 duv_dy = ddy(_e19);
+    float4 t_base = tex_base.Sample(samp_base, _e11);
+    float4 t_mr = tex_mr.Sample(samp_mr, _e15);
+    float4 t_normal = tex_normal.Sample(samp_normal, _e19);
+    float4 t_occlusion = tex_occlusion.Sample(samp_occlusion, _e23);
+    float4 t_emissive = tex_emissive.Sample(samp_emissive, _e27);
+    const bool _e47 = section_clipped(in_.view_pos, int(-1));
+    if (_e47) {
+        discard;
+    }
+    float4 _e50 = material.color;
+    base = _e50;
+    float _e55 = material.flags.z;
+    uint bits = naga_f2u32(_e55);
+    if (((bits & 2u) != 0u)) {
+        float4 _e61 = base;
+        const float3 _e64 = srgb_to_linear(in_.color.xyz);
+        base = (_e61 * float4(_e64, in_.color.w));
+    }
+    const bool _e70 = slot_has(int(0));
+    if (_e70) {
+        float4 _e71 = base;
+        const float3 _e73 = srgb_to_linear(t_base.xyz);
+        base = (_e71 * float4(_e73, t_base.w));
+    }
+    float _e80 = material.flags.x;
+    uint mode = naga_f2u32(_e80);
+    float _e83 = base.w;
+    alpha = _e83;
+    if ((mode == 0u)) {
+        alpha = 1.0;
+    } else {
+        if ((mode == 1u)) {
+            float _e92 = alpha;
+            float _e96 = material.flags.y;
+            local = (_e92 < _e96);
+        } else {
+            local = false;
+        }
+        bool _e99 = local;
+        if (_e99) {
+            discard;
+        }
+    }
+    const float3 _e102 = srgb_to_linear(in_.tint.xyz);
+    float4 tint_3 = float4(_e102, in_.tint.w);
+    if (((bits & 1u) != 0u)) {
+        float4 _e110 = base;
+        float3 c_3 = lerp(_e110.xyz, tint_3.xyz, tint_3.w);
+        float _e115 = alpha;
+        float _e117 = alpha;
+        return float4((c_3 * _e115), _e117);
+    }
+    float _e122 = material.factors.x;
+    metallic = _e122;
+    float _e127 = material.factors.y;
+    roughness = _e127;
+    const bool _e130 = slot_has(int(1));
+    if (_e130) {
+        float _e131 = roughness;
+        roughness = (_e131 * t_mr.y);
+        float _e134 = metallic;
+        metallic = (_e134 * t_mr.z);
+    }
+    float _e137 = metallic;
+    metallic = clamp(_e137, 0.0, 1.0);
+    float _e141 = roughness;
+    roughness = clamp(_e141, 0.045, 1.0);
+    const bool _e148 = slot_has(int(3));
+    if (_e148) {
+        float _e152 = material.factors.w;
+        occlusion = (1.0 + (_e152 * (t_occlusion.x - 1.0)));
+    }
+    float4 _e161 = material.emissive;
+    emissive = _e161.xyz;
+    const bool _e165 = slot_has(int(4));
+    if (_e165) {
+        float3 _e166 = emissive;
+        const float3 _e168 = srgb_to_linear(t_emissive.xyz);
+        emissive = (_e166 * _e168);
+    }
+    float3 v = normalize(-(in_.view_pos));
+    n_1 = in_.normal;
+    if (((flags_3 & HAS_NORMAL) == 0u)) {
+        n_1 = normalize(cross(dp_dx, dp_dy));
+        float3 _e186 = n_1;
+        if ((dot(_e186, v) < 0.0)) {
+            float3 _e190 = n_1;
+            n_1 = -(_e190);
+        }
+    } else {
+        float3 _e192 = n_1;
+        n_1 = normalize(_e192);
+        float3 _e194 = n_1;
+        bitangent_geom = (cross(_e194, normalize(in_.tangent.xyz)) * in_.tangent.w);
+        if (!(front)) {
+            float3 _e203 = n_1;
+            n_1 = -(_e203);
+            sign_ = -1.0;
+        }
+    }
+    const bool _e207 = slot_has(int(2));
+    if (_e207) {
+        if (((flags_3 & HAS_TANGENT) != 0u)) {
+            float _e217 = sign_;
+            tangent = (normalize(in_.tangent.xyz) * _e217);
+            float3 _e219 = bitangent_geom;
+            float _e220 = sign_;
+            bitangent = (_e219 * _e220);
+        } else {
+            float det = ((duv_dx.x * duv_dy.y) - (duv_dy.x * duv_dx.y));
+            t_1 = (((dp_dx * duv_dy.y) - (dp_dy * duv_dx.y)) * ((det < 0.0) ? -1.0 : 1.0));
+            float3 _e241 = t_1;
+            float3 _e242 = n_1;
+            float3 _e243 = n_1;
+            float3 _e244 = t_1;
+            t_1 = (_e241 - (_e242 * dot(_e243, _e244)));
+            float3 _e248 = t_1;
+            float3 _e249 = t_1;
+            float3 _e250 = t_1;
+            tangent = (_e248 * rsqrt(max(dot(_e249, _e250), 1e-20)));
+            float3 _e256 = n_1;
+            float3 _e257 = tangent;
+            bitangent = cross(_e256, _e257);
+        }
+        tn = ((t_normal.xyz * 2.0) - (1.0).xxx);
+        float3 _e266 = tn;
+        float _e271 = material.factors.z;
+        float _e274 = tn.z;
+        tn = float3((_e266.xy * _e271), _e274);
+        float3 _e276 = tangent;
+        float _e278 = tn.x;
+        float3 _e280 = bitangent;
+        float _e282 = tn.y;
+        float3 _e285 = n_1;
+        float _e287 = tn.z;
+        n_1 = normalize((((_e276 * _e278) + (_e280 * _e282)) + (_e285 * _e287)));
+    }
+    float3 _e291 = n_1;
+    float nv_1 = clamp(abs(dot(_e291, v)), 0.0001, 1.0);
+    float4 _e299 = base;
+    float _e301 = metallic;
+    float3 f0_ = lerp((0.04).xxx, _e299.xyz, _e301);
+    float4 _e303 = base;
+    float _e305 = metallic;
+    float3 diffuse_color = (_e303.xyz * (1.0 - _e305));
+    float _e309 = roughness;
+    float _e310 = roughness;
+    float alpha_r = (_e309 * _e310);
+    uint2 loop_bound_4 = uint2(4294967295u, 4294967295u);
+    bool loop_init_4 = true;
+    while(true) {
+        if (all(loop_bound_4 == uint2(0u, 0u))) { break; }
+        loop_bound_4 -= uint2(loop_bound_4.y == 0u, 1u);
+        if (!loop_init_4) {
+            int _e391 = i;
+            i = asint(asuint(_e391) + asuint(int(1)));
+        }
+        loop_init_4 = false;
+        int _e317 = i;
+        if ((_e317 < int(5))) {
+        } else {
+            break;
+        }
+        {
+            int _e322 = i;
+            float4 _e325 = frame.lights[_e322].dir;
+            float3 l = normalize(_e325.xyz);
+            float3 _e328 = n_1;
+            float nl_1 = dot(_e328, l);
+            if ((nl_1 > 0.0)) {
+                float3 h = normalize((l + v));
+                float3 _e334 = n_1;
+                float nh_1 = clamp(dot(_e334, h), 0.0, 1.0);
+                float vh = clamp(dot(v, h), 0.0, 1.0);
+                float3 fresnel = (f0_ + (((1.0).xxx - f0_) * pow((1.0 - vh), 5.0)));
+                const float _e352 = distribution_ggx(nh_1, alpha_r);
+                const float _e354 = visibility_smith_ggx(nl_1, nv_1, alpha_r);
+                float3 spec = ((fresnel * _e352) * _e354);
+                float3 diff = ((((1.0).xxx - fresnel) * diffuse_color) / (3.1415927).xxx);
+                visible = 1.0;
+                int _e365 = i;
+                float _e369 = pf.params.y;
+                if ((_e365 == naga_f2i32(_e369))) {
+                    float3 _e373 = n_1;
+                    const float _e374 = shadow_visibility(in_.view_pos, _e373);
+                    visible = _e374;
+                }
+                float3 _e375 = color;
+                int _e379 = i;
+                float4 _e382 = frame.lights[_e379].color;
+                float _e388 = visible;
+                color = (_e375 + (((((diff + spec) * _e382.xyz) * nl_1) * PI) * _e388));
+            }
+        }
+    }
+    float4x4 _e396 = pf.view_to_world;
+    float3 _e397 = n_1;
+    float3 nw = mul(float4(_e397, 0.0), _e396).xyz;
+    float4x4 _e404 = pf.view_to_world;
+    float3 _e406 = n_1;
+    float3 rw = mul(float4(reflect(-(v), _e406), 0.0), _e404).xyz;
+    float4 _e415 = env_irr.SampleLevel(env_samp, nw, 0.0);
+    float3 irradiance = _e415.xyz;
+    float _e419 = roughness;
+    float _e423 = pf.env.x;
+    float4 _e425 = env_spec.SampleLevel(env_samp, rw, (_e419 * _e423));
+    float3 prefiltered = _e425.xyz;
+    float4 c0_ = float4(-1.0, -0.0275, -0.572, 0.022);
+    float4 c1_ = float4(1.0, 0.0425, 1.04, -0.04);
+    float _e437 = roughness;
+    float4 r = ((_e437 * c0_) + c1_);
+    float a004_ = ((min((r.x * r.x), exp2((-9.28 * nv_1))) * r.x) + r.y);
+    float2 ab = ((float2(-1.04, 1.04) * a004_) + r.zw);
+    float3 ibl = ((irradiance * diffuse_color) + (prefiltered * ((f0_ * ab.x) + (ab.y).xxx)));
+    float3 _e465 = color;
+    float _e466 = occlusion;
+    float _e471 = pf.params.x;
+    float3 _e474 = emissive;
+    color = ((_e465 + ((ibl * _e466) * _e471)) + _e474);
+    float3 _e476 = color;
+    color = lerp(_e476, tint_3.xyz, tint_3.w);
+    float3 _e480 = color;
+    float _e481 = alpha;
+    float _e483 = alpha;
+    return float4((_e480 * _e481), _e483);
+}
+`,
+	MSL: `// language: metal2.4
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using metal::uint;
+
+struct Light {
+    metal::float4 dir;
+    metal::float4 color;
+};
+struct type_7 {
+    Light inner[5];
+};
+struct type_8 {
+    metal::float4 inner[6];
+};
+struct Frame {
+    metal::float4x4 proj;
+    type_7 lights;
+    metal::float4 ambient;
+    metal::float4 viewport;
+    metal::float4 params;
+    type_8 planes;
+    metal::float4 section;
+};
+struct Item {
+    metal::float4x4 mv;
+    metal::float4 tint;
+    metal::float4 params;
+    metal::float4 extra;
+};
+struct PickOut {
+    metal::uint2 ids;
+    float depth;
+    char _pad2[4];
+};
+struct TexSlot {
+    metal::float4 a;
+    metal::float4 b;
+};
+struct type_12 {
+    TexSlot inner[5];
+};
+struct Material {
+    metal::float4 color;
+    metal::float4 factors;
+    metal::float4 emissive;
+    metal::float4 flags;
+    type_12 slots;
+};
+struct PBRFrame {
+    metal::float4x4 shadow_vp;
+    metal::float4x4 view_to_world;
+    metal::float4 params;
+    metal::float4 shadow;
+    metal::float4 env;
+};
+struct VOut {
+    metal::float4 clip;
+    metal::float3 view_pos;
+    metal::float3 normal;
+    metal::float4 tangent;
+    metal::float2 uv0_;
+    metal::float2 uv1_;
+    metal::float4 color;
+    metal::float4 tint;
+    float flags;
+    char _pad9[12];
+};
+constant uint HAS_NORMAL = 1u;
+constant uint HAS_TANGENT = 2u;
+constant uint HAS_UV0_ = 4u;
+constant uint HAS_UV1_ = 8u;
+constant uint SKINNED = 32u;
+constant float PI = 3.1415927;
+
+uint naga_mod(uint lhs, uint rhs) {
+    return lhs % metal::select(rhs, 1u, rhs == 0u);
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / metal::select(rhs, 1u, rhs == 0u);
+}
+
+metal::int2 skin_texel(
+    uint i_1
+) {
+    return metal::int2(static_cast<int>(naga_mod(i_1, 1024u)), static_cast<int>(naga_div(i_1, 1024u)));
+}
+
+metal::float4x4 joint_matrix(
+    uint i_2,
+    metal::texture2d<float, metal::access::sample> joint_matrices
+) {
+    uint b = 4u * i_2;
+    metal::int2 _e4 = skin_texel(b);
+    metal::float4 _e6 = joint_matrices.read(metal::uint2(_e4), 0);
+    metal::int2 _e10 = skin_texel(b + 1u);
+    metal::float4 _e12 = joint_matrices.read(metal::uint2(_e10), 0);
+    metal::int2 _e16 = skin_texel(b + 2u);
+    metal::float4 _e18 = joint_matrices.read(metal::uint2(_e16), 0);
+    metal::int2 _e22 = skin_texel(b + 3u);
+    metal::float4 _e24 = joint_matrices.read(metal::uint2(_e22), 0);
+    return metal::float4x4(_e6, _e12, _e18, _e24);
+}
+
+float morph_weight(
+    uint i_3,
+    metal::texture2d<float, metal::access::sample> morph_weights
+) {
+    metal::int2 _e2 = skin_texel(i_3);
+    metal::float4 _e4 = morph_weights.read(metal::uint2(_e2), 0);
+    return _e4.x;
+}
+
+metal::float4 morph_delta(
+    uint i_4,
+    metal::texture2d<float, metal::access::sample> morph_deltas
+) {
+    metal::int2 _e2 = skin_texel(i_4);
+    metal::float4 _e4 = morph_deltas.read(metal::uint2(_e2), 0);
+    return _e4;
+}
+
+int naga_f2i32(float value) {
+    return static_cast<int>(metal::clamp(value, -2147483600.0, 2147483500.0));
+}
+
+bool section_clipped(
+    metal::float3 p_1,
+    int skip,
+    constant Frame& frame
+) {
+    int i_5 = 0;
+    float _e5 = frame.section.x;
+    int count = naga_f2i32(_e5);
+    uint2 loop_bound = uint2(4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (metal::all(loop_bound == uint2(0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            int _e28 = i_5;
+            i_5 = as_type<int>(as_type<uint>(_e28) + as_type<uint>(1));
+        }
+        loop_init = false;
+        int _e9 = i_5;
+        if (_e9 < 6) {
+        } else {
+            break;
+        }
+        {
+            int _e12 = i_5;
+            if (_e12 >= count) {
+                break;
+            }
+            int _e14 = i_5;
+            if (_e14 == skip) {
+                continue;
+            }
+            int _e18 = i_5;
+            metal::float4 plane = frame.planes.inner[_e18];
+            if ((metal::dot(plane.xyz, p_1) + plane.w) > 0.0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+metal::float3 srgb_to_linear(
+    metal::float3 c_1
+) {
+    metal::float3 lo = c_1 / metal::float3(12.92);
+    metal::float3 hi = metal::pow((c_1 + metal::float3(0.055)) / metal::float3(1.055), metal::float3(2.4));
+    return metal::select(hi, lo, c_1 <= metal::float3(0.04045));
+}
+
+metal::float2 slot_uv(
+    int i_6,
+    metal::float2 uv0_1,
+    metal::float2 uv1_1,
+    constant Material& material
+) {
+    metal::float2 uv = {};
+    TexSlot s = material.slots.inner[i_6];
+    uv = uv0_1;
+    if (s.a.w > 0.5) {
+        uv = uv1_1;
+    }
+    float _e15 = uv.x;
+    float _e20 = uv.y;
+    float _e29 = uv.x;
+    float _e34 = uv.y;
+    return metal::float2(((s.a.x * _e15) + (s.a.y * _e20)) + s.a.z, ((s.b.x * _e29) + (s.b.y * _e34)) + s.b.z);
+}
+
+bool slot_has(
+    int i_7,
+    constant Material& material
+) {
+    float _e6 = material.slots.inner[i_7].b.w;
+    return _e6 > 0.5;
+}
+
+float distribution_ggx(
+    float nh,
+    float alpha_1
+) {
+    float a2_ = alpha_1 * alpha_1;
+    float d = ((nh * nh) * (a2_ - 1.0)) + 1.0;
+    return a2_ / ((PI * d) * d);
+}
+
+float visibility_smith_ggx(
+    float nl,
+    float nv,
+    float alpha_2
+) {
+    float a2_1 = alpha_2 * alpha_2;
+    float gv = nl * metal::sqrt(((nv * nv) * (1.0 - a2_1)) + a2_1);
+    float gl = nv * metal::sqrt(((nl * nl) * (1.0 - a2_1)) + a2_1);
+    float s_1 = gv + gl;
+    if (s_1 > 0.0) {
+        return 0.5 / s_1;
+    }
+    return 0.0;
+}
+
+metal::int2 naga_f2i32(metal::float2 value) {
+    return static_cast<metal::int2>(metal::clamp(value, -2147483600.0, 2147483500.0));
+}
+
+float shadow_visibility(
+    metal::float3 view_pos,
+    metal::float3 n_2,
+    constant PBRFrame& pf,
+    metal::texture2d<float, metal::access::sample> shadow_map
+) {
+    bool local_1 = {};
+    bool local_2 = {};
+    bool local_3 = {};
+    bool local_4 = {};
+    float lit = 0.0;
+    int dy = -1;
+    int dx = {};
+    float _e5 = pf.params.w;
+    metal::float3 p_2 = view_pos + (n_2 * _e5);
+    metal::float4x4 _e10 = pf.shadow_vp;
+    metal::float4 c_2 = _e10 * metal::float4(p_2, 1.0);
+    float size = pf.shadow.y;
+    metal::float2 uv_1 = metal::float2((c_2.x * 0.5) + 0.5, 0.5 - (c_2.y * 0.5));
+    metal::float2 coord = uv_1 * size;
+    float _e34 = pf.params.z;
+    float depth = c_2.z - _e34;
+    if (!((uv_1.x < 0.0))) {
+        local_1 = uv_1.y < 0.0;
+    } else {
+        local_1 = true;
+    }
+    bool _e46 = local_1;
+    if (!(_e46)) {
+        local_2 = uv_1.x >= 1.0;
+    } else {
+        local_2 = true;
+    }
+    bool _e54 = local_2;
+    if (!(_e54)) {
+        local_3 = uv_1.y >= 1.0;
+    } else {
+        local_3 = true;
+    }
+    bool _e62 = local_3;
+    if (!(_e62)) {
+        local_4 = c_2.z > 1.0;
+    } else {
+        local_4 = true;
+    }
+    bool _e70 = local_4;
+    if (_e70) {
+        return 1.0;
+    }
+    metal::int2 base_1 = naga_f2i32(metal::floor(coord));
+    int top = as_type<int>(as_type<uint>(naga_f2i32(size)) - as_type<uint>(1));
+    uint2 loop_bound_1 = uint2(4294967295u);
+    bool loop_init_1 = true;
+    while(true) {
+        if (metal::all(loop_bound_1 == uint2(0u))) { break; }
+        loop_bound_1 -= uint2(loop_bound_1.y == 0u, 1u);
+        if (!loop_init_1) {
+            int _e108 = dy;
+            dy = as_type<int>(as_type<uint>(_e108) + as_type<uint>(1));
+        }
+        loop_init_1 = false;
+        int _e81 = dy;
+        if (_e81 <= 1) {
+        } else {
+            break;
+        }
+        {
+            dx = -1;
+            uint2 loop_bound_2 = uint2(4294967295u);
+            bool loop_init_2 = true;
+            while(true) {
+                if (metal::all(loop_bound_2 == uint2(0u))) { break; }
+                loop_bound_2 -= uint2(loop_bound_2.y == 0u, 1u);
+                if (!loop_init_2) {
+                    int _e105 = dx;
+                    dx = as_type<int>(as_type<uint>(_e105) + as_type<uint>(1));
+                }
+                loop_init_2 = false;
+                int _e86 = dx;
+                if (_e86 <= 1) {
+                } else {
+                    break;
+                }
+                {
+                    int _e89 = dx;
+                    int _e90 = dy;
+                    metal::int2 q = metal::clamp(as_type<metal::int2>(as_type<metal::uint2>(base_1) + as_type<metal::uint2>(metal::int2(_e89, _e90))), metal::int2(0), metal::int2(top));
+                    metal::float4 _e99 = shadow_map.read(metal::uint2(q), 0);
+                    float stored = _e99.x;
+                    if (depth <= stored) {
+                        float _e102 = lit;
+                        lit = _e102 + 1.0;
+                    }
+                }
+            }
+        }
+    }
+    float _e111 = lit;
+    float _e117 = pf.shadow.x;
+    return metal::mix(1.0, _e111 / 9.0, _e117);
+}
+uint naga_f2u32(float value) {
+    return static_cast<uint>(metal::clamp(value, 0.0, 4294967000.0));
+}
+
+
+struct vs_pbrInput {
+    metal::float3 p [[attribute(0)]];
+    metal::float3 n [[attribute(1)]];
+    metal::float4 t [[attribute(2)]];
+    metal::float2 uv0_ [[attribute(3)]];
+    metal::float2 uv1_ [[attribute(4)]];
+    metal::float4 c [[attribute(5)]];
+    metal::uint4 joints [[attribute(6)]];
+    metal::float4 weights [[attribute(7)]];
+    metal::float4 m0_ [[attribute(8)]];
+    metal::float4 m1_ [[attribute(9)]];
+    metal::float4 m2_ [[attribute(10)]];
+    metal::float4 m3_ [[attribute(11)]];
+    metal::float4 tint [[attribute(12)]];
+    metal::float4 extra [[attribute(13)]];
+};
+struct vs_pbrOutput {
+    metal::float4 clip [[position]];
+    metal::float3 view_pos [[user(loc0), center_perspective]];
+    metal::float3 normal [[user(loc1), center_perspective]];
+    metal::float4 tangent [[user(loc2), center_perspective]];
+    metal::float2 uv0_ [[user(loc3), center_perspective]];
+    metal::float2 uv1_ [[user(loc4), center_perspective]];
+    metal::float4 color [[user(loc5), center_perspective]];
+    metal::float4 tint [[user(loc6), center_perspective]];
+    float flags [[user(loc7), flat]];
+};
+vertex vs_pbrOutput vs_pbr(
+  vs_pbrInput varyings [[stage_in]]
+, uint vertex_ [[vertex_id]]
+, metal::texture2d<float, metal::access::sample> joint_matrices [[texture(8)]]
+, metal::texture2d<float, metal::access::sample> morph_weights [[texture(9)]]
+, metal::texture2d<float, metal::access::sample> morph_deltas [[texture(10)]]
+, constant Frame& frame [[buffer(0)]]
+) {
+    const auto p = varyings.p;
+    const auto n = varyings.n;
+    const auto t = varyings.t;
+    const auto uv0_ = varyings.uv0_;
+    const auto uv1_ = varyings.uv1_;
+    const auto c = varyings.c;
+    const auto joints = varyings.joints;
+    const auto weights = varyings.weights;
+    const auto m0_ = varyings.m0_;
+    const auto m1_ = varyings.m1_;
+    const auto m2_ = varyings.m2_;
+    const auto m3_ = varyings.m3_;
+    const auto tint = varyings.tint;
+    const auto extra = varyings.extra;
+    metal::float3 pos = {};
+    metal::float3 nrm = {};
+    metal::float3 tan = {};
+    uint k = 0u;
+    VOut o = {};
+    uint flags = naga_f2u32(extra.w);
+    pos = p;
+    nrm = n;
+    tan = t.xyz;
+    uint targets = naga_f2u32(extra.z);
+    if (targets > 0u) {
+        uint wbase = naga_f2u32(extra.y);
+        uint2 loop_bound_3 = uint2(4294967295u);
+        bool loop_init_3 = true;
+        while(true) {
+            if (metal::all(loop_bound_3 == uint2(0u))) { break; }
+            loop_bound_3 -= uint2(loop_bound_3.y == 0u, 1u);
+            if (!loop_init_3) {
+                uint _e53 = k;
+                k = _e53 + 1u;
+            }
+            loop_init_3 = false;
+            uint _e29 = k;
+            if (_e29 < targets) {
+            } else {
+                break;
+            }
+            {
+                uint _e31 = k;
+                float _e33 = morph_weight(wbase + _e31, morph_weights);
+                if (_e33 != 0.0) {
+                    uint _e37 = k;
+                    uint i_8 = ((vertex_ * targets) + _e37) * 2u;
+                    metal::float3 _e41 = pos;
+                    metal::float4 _e42 = morph_delta(i_8, morph_deltas);
+                    pos = _e41 + (_e33 * _e42.xyz);
+                    metal::float3 _e46 = nrm;
+                    metal::float4 _e49 = morph_delta(i_8 + 1u, morph_deltas);
+                    nrm = _e46 + (_e33 * _e49.xyz);
+                }
+            }
+        }
+    }
+    if ((flags & SKINNED) != 0u) {
+        uint jb = naga_f2u32(extra.x);
+        metal::float4x4 _e64 = joint_matrix(jb + joints.x, joint_matrices);
+        metal::float4x4 _e69 = joint_matrix(jb + joints.y, joint_matrices);
+        metal::float4x4 _e75 = joint_matrix(jb + joints.z, joint_matrices);
+        metal::float4x4 _e81 = joint_matrix(jb + joints.w, joint_matrices);
+        metal::float4x4 skin = (((_e64 * weights.x) + (_e69 * weights.y)) + (_e75 * weights.z)) + (_e81 * weights.w);
+        metal::float3 _e85 = pos;
+        pos = (skin * metal::float4(_e85, 1.0)).xyz;
+        metal::float3 _e90 = nrm;
+        nrm = (skin * metal::float4(_e90, 0.0)).xyz;
+        metal::float3 _e95 = tan;
+        tan = (skin * metal::float4(_e95, 0.0)).xyz;
+    }
+    metal::float4x4 mv = metal::float4x4(m0_, m1_, m2_, m3_);
+    metal::float3 _e101 = pos;
+    metal::float4 vp = mv * metal::float4(_e101, 1.0);
+    o.view_pos = vp.xyz;
+    metal::float4x4 _e111 = frame.proj;
+    o.clip = _e111 * vp;
+    metal::float3 _e114 = nrm;
+    o.normal = (mv * metal::float4(_e114, 0.0)).xyz;
+    metal::float3 _e120 = tan;
+    o.tangent = metal::float4((mv * metal::float4(_e120, 0.0)).xyz, t.w);
+    o.uv0_ = uv0_;
+    o.uv1_ = uv1_;
+    o.color = c;
+    o.tint = tint;
+    o.flags = extra.w;
+    VOut _e133 = o;
+    const auto _tmp = _e133;
+    return vs_pbrOutput { _tmp.clip, _tmp.view_pos, _tmp.normal, _tmp.tangent, _tmp.uv0_, _tmp.uv1_, _tmp.color, _tmp.tint, _tmp.flags };
+}
+
+
+struct fs_pbrInput {
+    metal::float3 view_pos_1 [[user(loc0), center_perspective]];
+    metal::float3 normal [[user(loc1), center_perspective]];
+    metal::float4 tangent_1 [[user(loc2), center_perspective]];
+    metal::float2 uv0_2 [[user(loc3), center_perspective]];
+    metal::float2 uv1_2 [[user(loc4), center_perspective]];
+    metal::float4 color_1 [[user(loc5), center_perspective]];
+    metal::float4 tint_1 [[user(loc6), center_perspective]];
+    float flags [[user(loc7), flat]];
+};
+struct fs_pbrOutput {
+    metal::float4 member_1 [[color(0)]];
+};
+fragment fs_pbrOutput fs_pbr(
+  fs_pbrInput varyings_1 [[stage_in]]
+, metal::float4 clip [[position]]
+, bool front [[front_facing]]
+, constant Frame& frame [[buffer(0)]]
+, constant Material& material [[buffer(1)]]
+, metal::texture2d<float, metal::access::sample> tex_base [[texture(0)]]
+, metal::texture2d<float, metal::access::sample> tex_mr [[texture(1)]]
+, metal::texture2d<float, metal::access::sample> tex_normal [[texture(2)]]
+, metal::texture2d<float, metal::access::sample> tex_occlusion [[texture(3)]]
+, metal::texture2d<float, metal::access::sample> tex_emissive [[texture(4)]]
+, metal::sampler samp_base [[sampler(0)]]
+, metal::sampler samp_mr [[sampler(1)]]
+, metal::sampler samp_normal [[sampler(2)]]
+, metal::sampler samp_occlusion [[sampler(3)]]
+, metal::sampler samp_emissive [[sampler(4)]]
+, constant PBRFrame& pf [[buffer(2)]]
+, metal::texturecube<float, metal::access::sample> env_spec [[texture(5)]]
+, metal::texturecube<float, metal::access::sample> env_irr [[texture(6)]]
+, metal::sampler env_samp [[sampler(5)]]
+, metal::texture2d<float, metal::access::sample> shadow_map [[texture(7)]]
+) {
+    const VOut in = { clip, varyings_1.view_pos_1, varyings_1.normal, varyings_1.tangent_1, varyings_1.uv0_2, varyings_1.uv1_2, varyings_1.color_1, varyings_1.tint_1, varyings_1.flags };
+    metal::float4 base = {};
+    float alpha = {};
+    bool local = {};
+    float metallic = {};
+    float roughness = {};
+    float occlusion = 1.0;
+    metal::float3 emissive = {};
+    metal::float3 n_1 = {};
+    float sign = 1.0;
+    metal::float3 bitangent_geom = metal::float3(0.0);
+    metal::float3 tangent = {};
+    metal::float3 bitangent = {};
+    metal::float3 t_1 = {};
+    metal::float3 tn = {};
+    metal::float3 color = metal::float3(0.0);
+    int i = 0;
+    float visible = {};
+    uint flags_1 = naga_f2u32(in.flags);
+    metal::float3 dp_dx = metal::dfdx(in.view_pos);
+    metal::float3 dp_dy = metal::dfdy(in.view_pos);
+    metal::float2 _e11 = slot_uv(0, in.uv0_, in.uv1_, material);
+    metal::float2 _e15 = slot_uv(1, in.uv0_, in.uv1_, material);
+    metal::float2 _e19 = slot_uv(2, in.uv0_, in.uv1_, material);
+    metal::float2 _e23 = slot_uv(3, in.uv0_, in.uv1_, material);
+    metal::float2 _e27 = slot_uv(4, in.uv0_, in.uv1_, material);
+    metal::float2 duv_dx = metal::dfdx(_e19);
+    metal::float2 duv_dy = metal::dfdy(_e19);
+    metal::float4 t_base = tex_base.sample(samp_base, _e11);
+    metal::float4 t_mr = tex_mr.sample(samp_mr, _e15);
+    metal::float4 t_normal = tex_normal.sample(samp_normal, _e19);
+    metal::float4 t_occlusion = tex_occlusion.sample(samp_occlusion, _e23);
+    metal::float4 t_emissive = tex_emissive.sample(samp_emissive, _e27);
+    bool _e47 = section_clipped(in.view_pos, -1, frame);
+    if (_e47) {
+        metal::discard_fragment();
+    }
+    metal::float4 _e50 = material.color;
+    base = _e50;
+    float _e55 = material.flags.z;
+    uint bits = naga_f2u32(_e55);
+    if ((bits & 2u) != 0u) {
+        metal::float4 _e61 = base;
+        metal::float3 _e64 = srgb_to_linear(in.color.xyz);
+        base = _e61 * metal::float4(_e64, in.color.w);
+    }
+    bool _e70 = slot_has(0, material);
+    if (_e70) {
+        metal::float4 _e71 = base;
+        metal::float3 _e73 = srgb_to_linear(t_base.xyz);
+        base = _e71 * metal::float4(_e73, t_base.w);
+    }
+    float _e80 = material.flags.x;
+    uint mode = naga_f2u32(_e80);
+    float _e83 = base.w;
+    alpha = _e83;
+    if (mode == 0u) {
+        alpha = 1.0;
+    } else {
+        if (mode == 1u) {
+            float _e92 = alpha;
+            float _e96 = material.flags.y;
+            local = _e92 < _e96;
+        } else {
+            local = false;
+        }
+        bool _e99 = local;
+        if (_e99) {
+            metal::discard_fragment();
+        }
+    }
+    metal::float3 _e102 = srgb_to_linear(in.tint.xyz);
+    metal::float4 tint_1 = metal::float4(_e102, in.tint.w);
+    if ((bits & 1u) != 0u) {
+        metal::float4 _e110 = base;
+        metal::float3 c_3 = metal::mix(_e110.xyz, tint_1.xyz, tint_1.w);
+        float _e115 = alpha;
+        float _e117 = alpha;
+        return fs_pbrOutput { metal::float4(c_3 * _e115, _e117) };
+    }
+    float _e122 = material.factors.x;
+    metallic = _e122;
+    float _e127 = material.factors.y;
+    roughness = _e127;
+    bool _e130 = slot_has(1, material);
+    if (_e130) {
+        float _e131 = roughness;
+        roughness = _e131 * t_mr.y;
+        float _e134 = metallic;
+        metallic = _e134 * t_mr.z;
+    }
+    float _e137 = metallic;
+    metallic = metal::clamp(_e137, 0.0, 1.0);
+    float _e141 = roughness;
+    roughness = metal::clamp(_e141, 0.045, 1.0);
+    bool _e148 = slot_has(3, material);
+    if (_e148) {
+        float _e152 = material.factors.w;
+        occlusion = 1.0 + (_e152 * (t_occlusion.x - 1.0));
+    }
+    metal::float4 _e161 = material.emissive;
+    emissive = _e161.xyz;
+    bool _e165 = slot_has(4, material);
+    if (_e165) {
+        metal::float3 _e166 = emissive;
+        metal::float3 _e168 = srgb_to_linear(t_emissive.xyz);
+        emissive = _e166 * _e168;
+    }
+    metal::float3 v = metal::normalize(-(in.view_pos));
+    n_1 = in.normal;
+    if ((flags_1 & HAS_NORMAL) == 0u) {
+        n_1 = metal::normalize(metal::cross(dp_dx, dp_dy));
+        metal::float3 _e186 = n_1;
+        if (metal::dot(_e186, v) < 0.0) {
+            metal::float3 _e190 = n_1;
+            n_1 = -(_e190);
+        }
+    } else {
+        metal::float3 _e192 = n_1;
+        n_1 = metal::normalize(_e192);
+        metal::float3 _e194 = n_1;
+        bitangent_geom = metal::cross(_e194, metal::normalize(in.tangent.xyz)) * in.tangent.w;
+        if (!(front)) {
+            metal::float3 _e203 = n_1;
+            n_1 = -(_e203);
+            sign = -1.0;
+        }
+    }
+    bool _e207 = slot_has(2, material);
+    if (_e207) {
+        if ((flags_1 & HAS_TANGENT) != 0u) {
+            float _e217 = sign;
+            tangent = metal::normalize(in.tangent.xyz) * _e217;
+            metal::float3 _e219 = bitangent_geom;
+            float _e220 = sign;
+            bitangent = _e219 * _e220;
+        } else {
+            float det = (duv_dx.x * duv_dy.y) - (duv_dy.x * duv_dx.y);
+            t_1 = ((dp_dx * duv_dy.y) - (dp_dy * duv_dx.y)) * ((det < 0.0) ? -1.0 : 1.0);
+            metal::float3 _e241 = t_1;
+            metal::float3 _e242 = n_1;
+            metal::float3 _e243 = n_1;
+            metal::float3 _e244 = t_1;
+            t_1 = _e241 - (_e242 * metal::dot(_e243, _e244));
+            metal::float3 _e248 = t_1;
+            metal::float3 _e249 = t_1;
+            metal::float3 _e250 = t_1;
+            tangent = _e248 * metal::rsqrt(metal::max(metal::dot(_e249, _e250), 0.00000000000000000001));
+            metal::float3 _e256 = n_1;
+            metal::float3 _e257 = tangent;
+            bitangent = metal::cross(_e256, _e257);
+        }
+        tn = (t_normal.xyz * 2.0) - metal::float3(1.0);
+        metal::float3 _e266 = tn;
+        float _e271 = material.factors.z;
+        float _e274 = tn.z;
+        tn = metal::float3(_e266.xy * _e271, _e274);
+        metal::float3 _e276 = tangent;
+        float _e278 = tn.x;
+        metal::float3 _e280 = bitangent;
+        float _e282 = tn.y;
+        metal::float3 _e285 = n_1;
+        float _e287 = tn.z;
+        n_1 = metal::normalize(((_e276 * _e278) + (_e280 * _e282)) + (_e285 * _e287));
+    }
+    metal::float3 _e291 = n_1;
+    float nv_1 = metal::clamp(metal::abs(metal::dot(_e291, v)), 0.0001, 1.0);
+    metal::float4 _e299 = base;
+    float _e301 = metallic;
+    metal::float3 f0_ = metal::mix(metal::float3(0.04), _e299.xyz, _e301);
+    metal::float4 _e303 = base;
+    float _e305 = metallic;
+    metal::float3 diffuse_color = _e303.xyz * (1.0 - _e305);
+    float _e309 = roughness;
+    float _e310 = roughness;
+    float alpha_r = _e309 * _e310;
+    uint2 loop_bound_4 = uint2(4294967295u);
+    bool loop_init_4 = true;
+    while(true) {
+        if (metal::all(loop_bound_4 == uint2(0u))) { break; }
+        loop_bound_4 -= uint2(loop_bound_4.y == 0u, 1u);
+        if (!loop_init_4) {
+            int _e391 = i;
+            i = as_type<int>(as_type<uint>(_e391) + as_type<uint>(1));
+        }
+        loop_init_4 = false;
+        int _e317 = i;
+        if (_e317 < 5) {
+        } else {
+            break;
+        }
+        {
+            int _e322 = i;
+            metal::float4 _e325 = frame.lights.inner[_e322].dir;
+            metal::float3 l = metal::normalize(_e325.xyz);
+            metal::float3 _e328 = n_1;
+            float nl_1 = metal::dot(_e328, l);
+            if (nl_1 > 0.0) {
+                metal::float3 h = metal::normalize(l + v);
+                metal::float3 _e334 = n_1;
+                float nh_1 = metal::clamp(metal::dot(_e334, h), 0.0, 1.0);
+                float vh = metal::clamp(metal::dot(v, h), 0.0, 1.0);
+                metal::float3 fresnel = f0_ + ((metal::float3(1.0) - f0_) * metal::pow(1.0 - vh, 5.0));
+                float _e352 = distribution_ggx(nh_1, alpha_r);
+                float _e354 = visibility_smith_ggx(nl_1, nv_1, alpha_r);
+                metal::float3 spec = (fresnel * _e352) * _e354;
+                metal::float3 diff = ((metal::float3(1.0) - fresnel) * diffuse_color) / metal::float3(3.1415927);
+                visible = 1.0;
+                int _e365 = i;
+                float _e369 = pf.params.y;
+                if (_e365 == naga_f2i32(_e369)) {
+                    metal::float3 _e373 = n_1;
+                    float _e374 = shadow_visibility(in.view_pos, _e373, pf, shadow_map);
+                    visible = _e374;
+                }
+                metal::float3 _e375 = color;
+                int _e379 = i;
+                metal::float4 _e382 = frame.lights.inner[_e379].color;
+                float _e388 = visible;
+                color = _e375 + (((((diff + spec) * _e382.xyz) * nl_1) * PI) * _e388);
+            }
+        }
+    }
+    metal::float4x4 _e396 = pf.view_to_world;
+    metal::float3 _e397 = n_1;
+    metal::float3 nw = (_e396 * metal::float4(_e397, 0.0)).xyz;
+    metal::float4x4 _e404 = pf.view_to_world;
+    metal::float3 _e406 = n_1;
+    metal::float3 rw = (_e404 * metal::float4(metal::reflect(-(v), _e406), 0.0)).xyz;
+    metal::float4 _e415 = env_irr.sample(env_samp, nw, metal::level(0.0));
+    metal::float3 irradiance = _e415.xyz;
+    float _e419 = roughness;
+    float _e423 = pf.env.x;
+    metal::float4 _e425 = env_spec.sample(env_samp, rw, metal::level(_e419 * _e423));
+    metal::float3 prefiltered = _e425.xyz;
+    metal::float4 c0_ = metal::float4(-1.0, -0.0275, -0.572, 0.022);
+    metal::float4 c1_ = metal::float4(1.0, 0.0425, 1.04, -0.04);
+    float _e437 = roughness;
+    metal::float4 r = (_e437 * c0_) + c1_;
+    float a004_ = (metal::min(r.x * r.x, metal::exp2(-9.28 * nv_1)) * r.x) + r.y;
+    metal::float2 ab = (metal::float2(-1.04, 1.04) * a004_) + r.zw;
+    metal::float3 ibl = (irradiance * diffuse_color) + (prefiltered * ((f0_ * ab.x) + metal::float3(ab.y)));
+    metal::float3 _e465 = color;
+    float _e466 = occlusion;
+    float _e471 = pf.params.x;
+    metal::float3 _e474 = emissive;
+    color = (_e465 + ((ibl * _e466) * _e471)) + _e474;
+    metal::float3 _e476 = color;
+    color = metal::mix(_e476, tint_1.xyz, tint_1.w);
+    metal::float3 _e480 = color;
+    float _e481 = alpha;
+    float _e483 = alpha;
+    return fs_pbrOutput { metal::float4(_e480 * _e481, _e483) };
+}
+`,
+	Entries: []gpu.EntryPoint{
+		{Name: "vs_pbr", Stage: gpu.ShaderStageVertex, ReadsVertexIndex: true, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Light {
+    vec4 dir;
+    vec4 color;
+};
+struct Frame {
+    mat4x4 proj;
+    Light lights[5];
+    vec4 ambient;
+    vec4 viewport;
+    vec4 params;
+    vec4 planes[6];
+    vec4 section;
+};
+struct VOut {
+    vec4 clip;
+    vec3 view_pos;
+    vec3 normal;
+    vec4 tangent;
+    vec2 uv0_;
+    vec2 uv1_;
+    vec4 color;
+    vec4 tint;
+    float flags;
+};
+const uint HAS_NORMAL = 1u;
+const uint HAS_TANGENT = 2u;
+const uint HAS_UV0_ = 4u;
+const uint HAS_UV1_ = 8u;
+const uint SKINNED = 32u;
+const float PI = 3.1415927;
+
+uniform highp sampler2D _group_2_binding_5_vs;
+
+uniform highp sampler2D _group_2_binding_6_vs;
+
+uniform highp sampler2D _group_3_binding_0_vs;
+
+layout(std140) uniform Frame_block_0Vertex { Frame _group_0_binding_0_vs; };
+
+layout(location = 0) in vec3 _p2vs_location0;
+layout(location = 1) in vec3 _p2vs_location1;
+layout(location = 2) in vec4 _p2vs_location2;
+layout(location = 3) in vec2 _p2vs_location3;
+layout(location = 4) in vec2 _p2vs_location4;
+layout(location = 5) in vec4 _p2vs_location5;
+layout(location = 6) in uvec4 _p2vs_location6;
+layout(location = 7) in vec4 _p2vs_location7;
+layout(location = 8) in vec4 _p2vs_location8;
+layout(location = 9) in vec4 _p2vs_location9;
+layout(location = 10) in vec4 _p2vs_location10;
+layout(location = 11) in vec4 _p2vs_location11;
+layout(location = 12) in vec4 _p2vs_location12;
+layout(location = 13) in vec4 _p2vs_location13;
+smooth out vec3 _vs2fs_location0;
+smooth out vec3 _vs2fs_location1;
+smooth out vec4 _vs2fs_location2;
+smooth out vec2 _vs2fs_location3;
+smooth out vec2 _vs2fs_location4;
+smooth out vec4 _vs2fs_location5;
+smooth out vec4 _vs2fs_location6;
+flat out float _vs2fs_location7;
+
+ivec2 skin_texel(uint i) {
+    return ivec2(int((i % 1024u)), int((i / 1024u)));
+}
+
+mat4x4 joint_matrix(uint i_1) {
+    uint b = (4u * i_1);
+    ivec2 _e4 = skin_texel(b);
+    vec4 _e6 = texelFetch(_group_2_binding_5_vs, _e4, 0);
+    ivec2 _e10 = skin_texel((b + 1u));
+    vec4 _e12 = texelFetch(_group_2_binding_5_vs, _e10, 0);
+    ivec2 _e16 = skin_texel((b + 2u));
+    vec4 _e18 = texelFetch(_group_2_binding_5_vs, _e16, 0);
+    ivec2 _e22 = skin_texel((b + 3u));
+    vec4 _e24 = texelFetch(_group_2_binding_5_vs, _e22, 0);
+    return mat4x4(_e6, _e12, _e18, _e24);
+}
+
+float morph_weight(uint i_2) {
+    ivec2 _e2 = skin_texel(i_2);
+    vec4 _e4 = texelFetch(_group_2_binding_6_vs, _e2, 0);
+    return _e4.x;
+}
+
+vec4 morph_delta(uint i_3) {
+    ivec2 _e2 = skin_texel(i_3);
+    vec4 _e4 = texelFetch(_group_3_binding_0_vs, _e2, 0);
+    return _e4;
+}
+
+void main() {
+    uint vertex = uint(gl_VertexID);
+    vec3 p = _p2vs_location0;
+    vec3 n = _p2vs_location1;
+    vec4 t = _p2vs_location2;
+    vec2 uv0_ = _p2vs_location3;
+    vec2 uv1_ = _p2vs_location4;
+    vec4 c = _p2vs_location5;
+    uvec4 joints = _p2vs_location6;
+    vec4 weights = _p2vs_location7;
+    vec4 m0_ = _p2vs_location8;
+    vec4 m1_ = _p2vs_location9;
+    vec4 m2_ = _p2vs_location10;
+    vec4 m3_ = _p2vs_location11;
+    vec4 tint = _p2vs_location12;
+    vec4 extra = _p2vs_location13;
+    vec3 pos = vec3(0.0);
+    vec3 nrm = vec3(0.0);
+    vec3 tan_ = vec3(0.0);
+    uint k = 0u;
+    VOut o = VOut(vec4(0.0), vec3(0.0), vec3(0.0), vec4(0.0), vec2(0.0), vec2(0.0), vec4(0.0), vec4(0.0), 0.0);
+    uint flags = uint(extra.w);
+    pos = p;
+    nrm = n;
+    tan_ = t.xyz;
+    uint targets = uint(extra.z);
+    if ((targets > 0u)) {
+        uint wbase = uint(extra.y);
+        bool loop_init = true;
+        while(true) {
+            if (!loop_init) {
+                uint _e53 = k;
+                k = (_e53 + 1u);
+            }
+            loop_init = false;
+            uint _e29 = k;
+            if ((_e29 < targets)) {
+            } else {
+                break;
+            }
+            {
+                uint _e31 = k;
+                float _e33 = morph_weight((wbase + _e31));
+                if ((_e33 != 0.0)) {
+                    uint _e37 = k;
+                    uint i_4 = (((vertex * targets) + _e37) * 2u);
+                    vec3 _e41 = pos;
+                    vec4 _e42 = morph_delta(i_4);
+                    pos = (_e41 + (_e33 * _e42.xyz));
+                    vec3 _e46 = nrm;
+                    vec4 _e49 = morph_delta((i_4 + 1u));
+                    nrm = (_e46 + (_e33 * _e49.xyz));
+                }
+            }
+        }
+    }
+    if (((flags & SKINNED) != 0u)) {
+        uint jb = uint(extra.x);
+        mat4x4 _e64 = joint_matrix((jb + joints.x));
+        mat4x4 _e69 = joint_matrix((jb + joints.y));
+        mat4x4 _e75 = joint_matrix((jb + joints.z));
+        mat4x4 _e81 = joint_matrix((jb + joints.w));
+        mat4x4 skin = ((((_e64 * weights.x) + (_e69 * weights.y)) + (_e75 * weights.z)) + (_e81 * weights.w));
+        vec3 _e85 = pos;
+        pos = (skin * vec4(_e85, 1.0)).xyz;
+        vec3 _e90 = nrm;
+        nrm = (skin * vec4(_e90, 0.0)).xyz;
+        vec3 _e95 = tan_;
+        tan_ = (skin * vec4(_e95, 0.0)).xyz;
+    }
+    mat4x4 mv = mat4x4(m0_, m1_, m2_, m3_);
+    vec3 _e101 = pos;
+    vec4 vp = (mv * vec4(_e101, 1.0));
+    o.view_pos = vp.xyz;
+    mat4x4 _e111 = _group_0_binding_0_vs.proj;
+    o.clip = (_e111 * vp);
+    vec3 _e114 = nrm;
+    o.normal = (mv * vec4(_e114, 0.0)).xyz;
+    vec3 _e120 = tan_;
+    o.tangent = vec4((mv * vec4(_e120, 0.0)).xyz, t.w);
+    o.uv0_ = uv0_;
+    o.uv1_ = uv1_;
+    o.color = c;
+    o.tint = tint;
+    o.flags = extra.w;
+    VOut _e133 = o;
+    gl_Position = _e133.clip;
+    _vs2fs_location0 = _e133.view_pos;
+    _vs2fs_location1 = _e133.normal;
+    _vs2fs_location2 = _e133.tangent;
+    _vs2fs_location3 = _e133.uv0_;
+    _vs2fs_location4 = _e133.uv1_;
+    _vs2fs_location5 = _e133.color;
+    _vs2fs_location6 = _e133.tint;
+    _vs2fs_location7 = _e133.flags;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`,
+			Inputs: []gpu.VertexInput{
+				{Name: "p", Location: 0, Type: gpu.ShaderTypeFloat32x3},
+				{Name: "n", Location: 1, Type: gpu.ShaderTypeFloat32x3},
+				{Name: "t", Location: 2, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "uv0", Location: 3, Type: gpu.ShaderTypeFloat32x2},
+				{Name: "uv1", Location: 4, Type: gpu.ShaderTypeFloat32x2},
+				{Name: "c", Location: 5, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "joints", Location: 6, Type: gpu.ShaderTypeUint32x4},
+				{Name: "weights", Location: 7, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "m0", Location: 8, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "m1", Location: 9, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "m2", Location: 10, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "m3", Location: 11, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "tint", Location: 12, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "extra", Location: 13, Type: gpu.ShaderTypeFloat32x4},
+			},
+			Bindings: []gpu.ShaderBinding{
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "joint_matrices", Group: 2, Binding: 5, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_2_binding_5_vs", Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 5}, MetalIndex: 8},
+				{Name: "morph_weights", Group: 2, Binding: 6, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_2_binding_6_vs", Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 6}, MetalIndex: 9},
+				{Name: "morph_deltas", Group: 3, Binding: 0, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_3_binding_0_vs", Register: gpu.ShaderRegister{Class: "t", Space: 3, Index: 0}, MetalIndex: 10},
 			},
 		},
 		{Name: "fs_pbr", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
@@ -13833,9 +16537,24 @@ var Shadow = &gpu.Shader{
 // frame data. The depth is written as a color of a float target (the depth formats cannot be sampled, SPEC §27.2) and read with
 // textureLoad by pbr.wgsl. The skin and the morph targets of an item are applied as in the PBR vertex shader.
 
+// The skins and the morph targets, as in pbr.wgsl (shadow_tex.wgsl keeps them in textures).
 @group(0) @binding(0) var<storage, read> joint_matrices: array<mat4x4<f32>>;
 @group(0) @binding(1) var<storage, read> morph_weights: array<f32>;
 @group(1) @binding(0) var<storage, read> morph_deltas: array<vec4<f32>>;
+// How pbr.wgsl and shadow.wgsl read the skins and the morph targets on a device with storage buffers: by index in the
+// arrays that the shader declares (joint_matrices, morph_weights, morph_deltas). skin_texture.wgsl.inc has the same functions
+// over textures (step 67.9).
+fn joint_matrix(i: u32) -> mat4x4<f32> {
+	return joint_matrices[i];
+}
+
+fn morph_weight(i: u32) -> f32 {
+	return morph_weights[i];
+}
+
+fn morph_delta(i: u32) -> vec4<f32> {
+	return morph_deltas[i];
+}
 
 struct VOut {
 	@builtin(position) clip: vec4<f32>,
@@ -13864,16 +16583,16 @@ fn vs_shadow_full(@builtin(vertex_index) vertex: u32, @location(0) p: vec3<f32>,
 	if (targets > 0u) {
 		let wbase = u32(extra.y);
 		for (var k = 0u; k < targets; k = k + 1u) {
-			let w = morph_weights[wbase + k];
+			let w = morph_weight(wbase + k);
 			if (w != 0.0) {
-				pos = pos + w * morph_deltas[(vertex * targets + k) * 2u].xyz;
+				pos = pos + w * morph_delta((vertex * targets + k) * 2u).xyz;
 			}
 		}
 	}
 	if ((u32(extra.w) & SKINNED) != 0u) {
 		let jb = u32(extra.x);
-		let skin = joint_matrices[jb + joints.x] * weights.x + joint_matrices[jb + joints.y] * weights.y +
-			joint_matrices[jb + joints.z] * weights.z + joint_matrices[jb + joints.w] * weights.w;
+		let skin = joint_matrix(jb + joints.x) * weights.x + joint_matrix(jb + joints.y) * weights.y +
+			joint_matrix(jb + joints.z) * weights.z + joint_matrix(jb + joints.w) * weights.w;
 		pos = (skin * vec4<f32>(pos, 1.0)).xyz;
 	}
 	var o: VOut;
@@ -13914,6 +16633,24 @@ struct FragmentInput_fs_shadow {
     float4 clip_2 : SV_Position;
 };
 
+float4x4 joint_matrix(uint i)
+{
+    float4x4 _e3 = float4x4(asfloat(joint_matrices.Load4(i*64+0)), asfloat(joint_matrices.Load4(i*64+16)), asfloat(joint_matrices.Load4(i*64+32)), asfloat(joint_matrices.Load4(i*64+48)));
+    return _e3;
+}
+
+float morph_weight(uint i_1)
+{
+    float _e3 = asfloat(morph_weights.Load(i_1*4));
+    return _e3;
+}
+
+float4 morph_delta(uint i_2)
+{
+    float4 _e3 = asfloat(morph_deltas.Load4(i_2*16));
+    return _e3;
+}
+
 VertexOutput_vs_shadow_simple vs_shadow_simple(float3 p : LOC0, float4 m0_ : LOC8, float4 m1_ : LOC9, float4 m2_ : LOC10, float4 m3_ : LOC11)
 {
     VOut o = (VOut)0;
@@ -13947,8 +16684,8 @@ VertexOutput_vs_shadow_full vs_shadow_full(uint vertex : SV_VertexID, float3 p_1
             if (all(loop_bound == uint2(0u, 0u))) { break; }
             loop_bound -= uint2(loop_bound.y == 0u, 1u);
             if (!loop_init) {
-                uint _e39 = k;
-                k = (_e39 + 1u);
+                uint _e35 = k;
+                k = (_e35 + 1u);
             }
             loop_init = false;
             uint _e18 = k;
@@ -13957,33 +16694,33 @@ VertexOutput_vs_shadow_full vs_shadow_full(uint vertex : SV_VertexID, float3 p_1
                 break;
             }
             {
-                uint _e21 = k;
-                float w = asfloat(morph_weights.Load((wbase + _e21)*4));
-                if ((w != 0.0)) {
-                    float3 _e27 = pos;
-                    uint _e30 = k;
-                    float4 _e35 = asfloat(morph_deltas.Load4((((vertex * targets) + _e30) * 2u)*16));
-                    pos = (_e27 + (w * _e35.xyz));
+                uint _e20 = k;
+                const float _e22 = morph_weight((wbase + _e20));
+                if ((_e22 != 0.0)) {
+                    float3 _e25 = pos;
+                    uint _e27 = k;
+                    const float4 _e31 = morph_delta((((vertex * targets) + _e27) * 2u));
+                    pos = (_e25 + (_e22 * _e31.xyz));
                 }
             }
         }
     }
     if (((naga_f2u32(extra.w) & SKINNED) != 0u)) {
         uint jb = naga_f2u32(extra.x);
-        float4x4 _e54 = float4x4(asfloat(joint_matrices.Load4((jb + joints.x)*64+0)), asfloat(joint_matrices.Load4((jb + joints.x)*64+16)), asfloat(joint_matrices.Load4((jb + joints.x)*64+32)), asfloat(joint_matrices.Load4((jb + joints.x)*64+48)));
-        float4x4 _e61 = float4x4(asfloat(joint_matrices.Load4((jb + joints.y)*64+0)), asfloat(joint_matrices.Load4((jb + joints.y)*64+16)), asfloat(joint_matrices.Load4((jb + joints.y)*64+32)), asfloat(joint_matrices.Load4((jb + joints.y)*64+48)));
-        float4x4 _e69 = float4x4(asfloat(joint_matrices.Load4((jb + joints.z)*64+0)), asfloat(joint_matrices.Load4((jb + joints.z)*64+16)), asfloat(joint_matrices.Load4((jb + joints.z)*64+32)), asfloat(joint_matrices.Load4((jb + joints.z)*64+48)));
-        float4x4 _e77 = float4x4(asfloat(joint_matrices.Load4((jb + joints.w)*64+0)), asfloat(joint_matrices.Load4((jb + joints.w)*64+16)), asfloat(joint_matrices.Load4((jb + joints.w)*64+32)), asfloat(joint_matrices.Load4((jb + joints.w)*64+48)));
-        float4x4 skin = (((mul(weights.x, _e54) + mul(weights.y, _e61)) + mul(weights.z, _e69)) + mul(weights.w, _e77));
-        float3 _e81 = pos;
-        pos = mul(float4(_e81, 1.0), skin).xyz;
+        const float4x4 _e48 = joint_matrix((jb + joints.x));
+        const float4x4 _e53 = joint_matrix((jb + joints.y));
+        const float4x4 _e59 = joint_matrix((jb + joints.z));
+        const float4x4 _e65 = joint_matrix((jb + joints.w));
+        float4x4 skin = (((mul(weights.x, _e48) + mul(weights.y, _e53)) + mul(weights.z, _e59)) + mul(weights.w, _e65));
+        float3 _e69 = pos;
+        pos = mul(float4(_e69, 1.0), skin).xyz;
     }
-    float3 _e89 = pos;
-    o_1.clip_ = mul(float4(_e89, 1.0), float4x4(m0_1, m1_1, m2_1, m3_1));
-    float _e96 = o_1.clip_.z;
-    o_1.depth = _e96;
-    VOut _e97 = o_1;
-    VOut vout_2 = _e97;
+    float3 _e77 = pos;
+    o_1.clip_ = mul(float4(_e77, 1.0), float4x4(m0_1, m1_1, m2_1, m3_1));
+    float _e84 = o_1.clip_.z;
+    o_1.depth = _e84;
+    VOut _e85 = o_1;
+    VOut vout_2 = _e85;
     VertexOutput_vs_shadow_full vout_2_ = { vout_2.depth, vout_2.clip_ };
     return vout_2_;
 }
@@ -14010,6 +16747,30 @@ struct VOut {
     char _pad2[12];
 };
 constant uint SKINNED = 32u;
+
+metal::float4x4 joint_matrix(
+    uint i,
+    device type_2 const& joint_matrices
+) {
+    metal::float4x4 _e3 = joint_matrices[i];
+    return _e3;
+}
+
+float morph_weight(
+    uint i_1,
+    device type_3 const& morph_weights
+) {
+    float _e3 = morph_weights[i_1];
+    return _e3;
+}
+
+metal::float4 morph_delta(
+    uint i_2,
+    device type_5 const& morph_deltas
+) {
+    metal::float4 _e3 = morph_deltas[i_2];
+    return _e3;
+}
 
 struct vs_shadow_simpleInput {
     metal::float3 p [[attribute(0)]];
@@ -14086,8 +16847,8 @@ vertex vs_shadow_fullOutput vs_shadow_full(
             if (metal::all(loop_bound == uint2(0u))) { break; }
             loop_bound -= uint2(loop_bound.y == 0u, 1u);
             if (!loop_init) {
-                uint _e39 = k;
-                k = _e39 + 1u;
+                uint _e35 = k;
+                k = _e35 + 1u;
             }
             loop_init = false;
             uint _e18 = k;
@@ -14096,33 +16857,33 @@ vertex vs_shadow_fullOutput vs_shadow_full(
                 break;
             }
             {
-                uint _e21 = k;
-                float w = morph_weights[wbase + _e21];
-                if (w != 0.0) {
-                    metal::float3 _e27 = pos;
-                    uint _e30 = k;
-                    metal::float4 _e35 = morph_deltas[((vertex_ * targets) + _e30) * 2u];
-                    pos = _e27 + (w * _e35.xyz);
+                uint _e20 = k;
+                float _e22 = morph_weight(wbase + _e20, morph_weights);
+                if (_e22 != 0.0) {
+                    metal::float3 _e25 = pos;
+                    uint _e27 = k;
+                    metal::float4 _e31 = morph_delta(((vertex_ * targets) + _e27) * 2u, morph_deltas);
+                    pos = _e25 + (_e22 * _e31.xyz);
                 }
             }
         }
     }
     if ((naga_f2u32(extra.w) & SKINNED) != 0u) {
         uint jb = naga_f2u32(extra.x);
-        metal::float4x4 _e54 = joint_matrices[jb + joints.x];
-        metal::float4x4 _e61 = joint_matrices[jb + joints.y];
-        metal::float4x4 _e69 = joint_matrices[jb + joints.z];
-        metal::float4x4 _e77 = joint_matrices[jb + joints.w];
-        metal::float4x4 skin = (((_e54 * weights.x) + (_e61 * weights.y)) + (_e69 * weights.z)) + (_e77 * weights.w);
-        metal::float3 _e81 = pos;
-        pos = (skin * metal::float4(_e81, 1.0)).xyz;
+        metal::float4x4 _e48 = joint_matrix(jb + joints.x, joint_matrices);
+        metal::float4x4 _e53 = joint_matrix(jb + joints.y, joint_matrices);
+        metal::float4x4 _e59 = joint_matrix(jb + joints.z, joint_matrices);
+        metal::float4x4 _e65 = joint_matrix(jb + joints.w, joint_matrices);
+        metal::float4x4 skin = (((_e48 * weights.x) + (_e53 * weights.y)) + (_e59 * weights.z)) + (_e65 * weights.w);
+        metal::float3 _e69 = pos;
+        pos = (skin * metal::float4(_e69, 1.0)).xyz;
     }
-    metal::float3 _e89 = pos;
-    o_1.clip = metal::float4x4(m0_1, m1_1, m2_1, m3_1) * metal::float4(_e89, 1.0);
-    float _e96 = o_1.clip.z;
-    o_1.depth = _e96;
-    VOut _e97 = o_1;
-    const auto _tmp_1 = _e97;
+    metal::float3 _e77 = pos;
+    o_1.clip = metal::float4x4(m0_1, m1_1, m2_1, m3_1) * metal::float4(_e77, 1.0);
+    float _e84 = o_1.clip.z;
+    o_1.depth = _e84;
+    VOut _e85 = o_1;
+    const auto _tmp_1 = _e85;
     return vs_shadow_fullOutput { _tmp_1.clip, _tmp_1.depth };
 }
 
@@ -14202,6 +16963,639 @@ void main() {
 				{Name: "joint_matrices", Group: 0, Binding: 0, Kind: gpu.BindingStorageBufferReadOnly, Size: 64, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "morph_weights", Group: 0, Binding: 1, Kind: gpu.BindingStorageBufferReadOnly, Size: 4, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 1}, MetalIndex: 1},
 				{Name: "morph_deltas", Group: 1, Binding: 0, Kind: gpu.BindingStorageBufferReadOnly, Size: 16, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 0}, MetalIndex: 2},
+			},
+		},
+		{Name: "fs_shadow", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct VOut {
+    vec4 clip;
+    float depth;
+};
+const uint SKINNED = 32u;
+
+smooth in float _vs2fs_location0;
+layout(location = 0) out float _fs2p_location0;
+
+void main() {
+    VOut in_ = VOut(gl_FragCoord, _vs2fs_location0);
+    _fs2p_location0 = in_.depth;
+    return;
+}
+
+`,
+			Bindings: []gpu.ShaderBinding{},
+		},
+	},
+}
+
+//go:embed shadow_tex.spv
+var spirvShadowTex []byte
+
+// ShadowTex is shadow_tex.wgsl.
+var ShadowTex = &gpu.Shader{
+	Name: "shadow_tex",
+	WGSL: `// The shadow map of shadow.wgsl for a device without storage buffers (WebGL 2; SPEC §27.13, step 67.9): the same body, with the
+// skins and the morph targets in textures (skin_texture.wgsl.inc), at the group and binding of the storage buffers that they
+// replace.
+
+@group(0) @binding(0) var joint_matrices: texture_2d<f32>;
+@group(0) @binding(1) var morph_weights: texture_2d<f32>;
+@group(1) @binding(0) var morph_deltas: texture_2d<f32>;
+// How pbr_tex.wgsl and shadow_tex.wgsl read the skins and the morph targets on a device without storage buffers (WebGL 2;
+// SPEC §27.13, step 67.9): the same functions as skin_storage.wgsl.inc, over RGBA32Float textures of 1024 texels a row that
+// the shader declares (joint_matrices, morph_weights, morph_deltas). The element i of an array is the texel (i mod 1024,
+// i / 1024); a joint matrix is four texels, its columns; a morph weight is one texel, the weight in x; a morph delta is one
+// texel.
+
+fn skin_texel(i: u32) -> vec2<i32> {
+	return vec2<i32>(i32(i % 1024u), i32(i / 1024u));
+}
+
+fn joint_matrix(i: u32) -> mat4x4<f32> {
+	let b = 4u * i;
+	return mat4x4<f32>(textureLoad(joint_matrices, skin_texel(b), 0), textureLoad(joint_matrices, skin_texel(b + 1u), 0),
+		textureLoad(joint_matrices, skin_texel(b + 2u), 0), textureLoad(joint_matrices, skin_texel(b + 3u), 0));
+}
+
+fn morph_weight(i: u32) -> f32 {
+	return textureLoad(morph_weights, skin_texel(i), 0).x;
+}
+
+fn morph_delta(i: u32) -> vec4<f32> {
+	return textureLoad(morph_deltas, skin_texel(i), 0);
+}
+
+struct VOut {
+	@builtin(position) clip: vec4<f32>,
+	@location(0) depth: f32,
+}
+
+const SKINNED: u32 = 32u;
+
+// vs_shadow_simple is for the meshes of the other materials: positions only.
+@vertex
+fn vs_shadow_simple(@location(0) p: vec3<f32>,
+	@location(8) m0: vec4<f32>, @location(9) m1: vec4<f32>, @location(10) m2: vec4<f32>, @location(11) m3: vec4<f32>) -> VOut {
+	var o: VOut;
+	o.clip = mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0);
+	o.depth = o.clip.z;
+	return o;
+}
+
+// vs_shadow_full is for the meshes of the PBR material, with the vertex layout of pbr.wgsl.
+@vertex
+fn vs_shadow_full(@builtin(vertex_index) vertex: u32, @location(0) p: vec3<f32>, @location(6) joints: vec4<u32>, @location(7) weights: vec4<f32>,
+	@location(8) m0: vec4<f32>, @location(9) m1: vec4<f32>, @location(10) m2: vec4<f32>, @location(11) m3: vec4<f32>,
+	@location(13) extra: vec4<f32>) -> VOut {
+	var pos = p;
+	let targets = u32(extra.z);
+	if (targets > 0u) {
+		let wbase = u32(extra.y);
+		for (var k = 0u; k < targets; k = k + 1u) {
+			let w = morph_weight(wbase + k);
+			if (w != 0.0) {
+				pos = pos + w * morph_delta((vertex * targets + k) * 2u).xyz;
+			}
+		}
+	}
+	if ((u32(extra.w) & SKINNED) != 0u) {
+		let jb = u32(extra.x);
+		let skin = joint_matrix(jb + joints.x) * weights.x + joint_matrix(jb + joints.y) * weights.y +
+			joint_matrix(jb + joints.z) * weights.z + joint_matrix(jb + joints.w) * weights.w;
+		pos = (skin * vec4<f32>(pos, 1.0)).xyz;
+	}
+	var o: VOut;
+	o.clip = mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(pos, 1.0);
+	o.depth = o.clip.z;
+	return o;
+}
+
+@fragment
+fn fs_shadow(in: VOut) -> @location(0) f32 {
+	return in.depth;
+}
+`,
+	SPIRV: spirvShadowTex,
+	HLSL: `struct VOut {
+    float4 clip_ : SV_Position;
+    float depth : LOC0;
+};
+
+static const uint SKINNED = 32u;
+
+Texture2D<float4> joint_matrices : register(t0, space0);
+Texture2D<float4> morph_weights : register(t1, space0);
+Texture2D<float4> morph_deltas : register(t0, space1);
+
+struct VertexOutput_vs_shadow_simple {
+    float depth : LOC0;
+    float4 clip_ : SV_Position;
+};
+
+struct VertexOutput_vs_shadow_full {
+    float depth_1 : LOC0;
+    float4 clip_1 : SV_Position;
+};
+
+struct FragmentInput_fs_shadow {
+    float depth_2 : LOC0;
+    float4 clip_2 : SV_Position;
+};
+
+uint naga_mod(uint lhs, uint rhs) {
+    return lhs % (rhs == 0u ? 1u : rhs);
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / (rhs == 0u ? 1u : rhs);
+}
+
+int2 skin_texel(uint i)
+{
+    return int2(int(naga_mod(i, 1024u)), int(naga_div(i, 1024u)));
+}
+
+float4x4 joint_matrix(uint i_1)
+{
+    uint b = (4u * i_1);
+    const int2 _e4 = skin_texel(b);
+    float4 _e6 = joint_matrices.Load(int3(_e4, int(0)));
+    const int2 _e10 = skin_texel((b + 1u));
+    float4 _e12 = joint_matrices.Load(int3(_e10, int(0)));
+    const int2 _e16 = skin_texel((b + 2u));
+    float4 _e18 = joint_matrices.Load(int3(_e16, int(0)));
+    const int2 _e22 = skin_texel((b + 3u));
+    float4 _e24 = joint_matrices.Load(int3(_e22, int(0)));
+    return float4x4(_e6, _e12, _e18, _e24);
+}
+
+float morph_weight(uint i_2)
+{
+    const int2 _e2 = skin_texel(i_2);
+    float4 _e4 = morph_weights.Load(int3(_e2, int(0)));
+    return _e4.x;
+}
+
+float4 morph_delta(uint i_3)
+{
+    const int2 _e2 = skin_texel(i_3);
+    float4 _e4 = morph_deltas.Load(int3(_e2, int(0)));
+    return _e4;
+}
+
+VertexOutput_vs_shadow_simple vs_shadow_simple(float3 p : LOC0, float4 m0_ : LOC8, float4 m1_ : LOC9, float4 m2_ : LOC10, float4 m3_ : LOC11)
+{
+    VOut o = (VOut)0;
+
+    o.clip_ = mul(float4(p, 1.0), float4x4(m0_, m1_, m2_, m3_));
+    float _e14 = o.clip_.z;
+    o.depth = _e14;
+    VOut _e15 = o;
+    VOut vout = _e15;
+    VertexOutput_vs_shadow_simple vout_1 = { vout.depth, vout.clip_ };
+    return vout_1;
+}
+
+uint naga_f2u32(float value) {
+    return uint(clamp(value, 0.0, 4294967000.0));
+}
+
+VertexOutput_vs_shadow_full vs_shadow_full(uint vertex : SV_VertexID, float3 p_1 : LOC0, uint4 joints : LOC6, float4 weights : LOC7, float4 m0_1 : LOC8, float4 m1_1 : LOC9, float4 m2_1 : LOC10, float4 m3_1 : LOC11, float4 extra : LOC13)
+{
+    float3 pos = (float3)0;
+    uint k = 0u;
+    VOut o_1 = (VOut)0;
+
+    pos = p_1;
+    uint targets = naga_f2u32(extra.z);
+    if ((targets > 0u)) {
+        uint wbase = naga_f2u32(extra.y);
+        uint2 loop_bound = uint2(4294967295u, 4294967295u);
+        bool loop_init = true;
+        while(true) {
+            if (all(loop_bound == uint2(0u, 0u))) { break; }
+            loop_bound -= uint2(loop_bound.y == 0u, 1u);
+            if (!loop_init) {
+                uint _e35 = k;
+                k = (_e35 + 1u);
+            }
+            loop_init = false;
+            uint _e18 = k;
+            if ((_e18 < targets)) {
+            } else {
+                break;
+            }
+            {
+                uint _e20 = k;
+                const float _e22 = morph_weight((wbase + _e20));
+                if ((_e22 != 0.0)) {
+                    float3 _e25 = pos;
+                    uint _e27 = k;
+                    const float4 _e31 = morph_delta((((vertex * targets) + _e27) * 2u));
+                    pos = (_e25 + (_e22 * _e31.xyz));
+                }
+            }
+        }
+    }
+    if (((naga_f2u32(extra.w) & SKINNED) != 0u)) {
+        uint jb = naga_f2u32(extra.x);
+        const float4x4 _e48 = joint_matrix((jb + joints.x));
+        const float4x4 _e53 = joint_matrix((jb + joints.y));
+        const float4x4 _e59 = joint_matrix((jb + joints.z));
+        const float4x4 _e65 = joint_matrix((jb + joints.w));
+        float4x4 skin = (((mul(weights.x, _e48) + mul(weights.y, _e53)) + mul(weights.z, _e59)) + mul(weights.w, _e65));
+        float3 _e69 = pos;
+        pos = mul(float4(_e69, 1.0), skin).xyz;
+    }
+    float3 _e77 = pos;
+    o_1.clip_ = mul(float4(_e77, 1.0), float4x4(m0_1, m1_1, m2_1, m3_1));
+    float _e84 = o_1.clip_.z;
+    o_1.depth = _e84;
+    VOut _e85 = o_1;
+    VOut vout_2 = _e85;
+    VertexOutput_vs_shadow_full vout_2_ = { vout_2.depth, vout_2.clip_ };
+    return vout_2_;
+}
+
+float fs_shadow(FragmentInput_fs_shadow fragmentinput_fs_shadow) : SV_Target0
+{
+    VOut in_ = { fragmentinput_fs_shadow.clip_2, fragmentinput_fs_shadow.depth_2 };
+    return in_.depth;
+}
+`,
+	MSL: `// language: metal2.4
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using metal::uint;
+
+struct VOut {
+    metal::float4 clip;
+    float depth;
+    char _pad2[12];
+};
+constant uint SKINNED = 32u;
+
+uint naga_mod(uint lhs, uint rhs) {
+    return lhs % metal::select(rhs, 1u, rhs == 0u);
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / metal::select(rhs, 1u, rhs == 0u);
+}
+
+metal::int2 skin_texel(
+    uint i
+) {
+    return metal::int2(static_cast<int>(naga_mod(i, 1024u)), static_cast<int>(naga_div(i, 1024u)));
+}
+
+metal::float4x4 joint_matrix(
+    uint i_1,
+    metal::texture2d<float, metal::access::sample> joint_matrices
+) {
+    uint b = 4u * i_1;
+    metal::int2 _e4 = skin_texel(b);
+    metal::float4 _e6 = joint_matrices.read(metal::uint2(_e4), 0);
+    metal::int2 _e10 = skin_texel(b + 1u);
+    metal::float4 _e12 = joint_matrices.read(metal::uint2(_e10), 0);
+    metal::int2 _e16 = skin_texel(b + 2u);
+    metal::float4 _e18 = joint_matrices.read(metal::uint2(_e16), 0);
+    metal::int2 _e22 = skin_texel(b + 3u);
+    metal::float4 _e24 = joint_matrices.read(metal::uint2(_e22), 0);
+    return metal::float4x4(_e6, _e12, _e18, _e24);
+}
+
+float morph_weight(
+    uint i_2,
+    metal::texture2d<float, metal::access::sample> morph_weights
+) {
+    metal::int2 _e2 = skin_texel(i_2);
+    metal::float4 _e4 = morph_weights.read(metal::uint2(_e2), 0);
+    return _e4.x;
+}
+
+metal::float4 morph_delta(
+    uint i_3,
+    metal::texture2d<float, metal::access::sample> morph_deltas
+) {
+    metal::int2 _e2 = skin_texel(i_3);
+    metal::float4 _e4 = morph_deltas.read(metal::uint2(_e2), 0);
+    return _e4;
+}
+
+struct vs_shadow_simpleInput {
+    metal::float3 p [[attribute(0)]];
+    metal::float4 m0_ [[attribute(8)]];
+    metal::float4 m1_ [[attribute(9)]];
+    metal::float4 m2_ [[attribute(10)]];
+    metal::float4 m3_ [[attribute(11)]];
+};
+struct vs_shadow_simpleOutput {
+    metal::float4 clip [[position]];
+    float depth [[user(loc0), center_perspective]];
+};
+vertex vs_shadow_simpleOutput vs_shadow_simple(
+  vs_shadow_simpleInput varyings [[stage_in]]
+) {
+    const auto p = varyings.p;
+    const auto m0_ = varyings.m0_;
+    const auto m1_ = varyings.m1_;
+    const auto m2_ = varyings.m2_;
+    const auto m3_ = varyings.m3_;
+    VOut o = {};
+    o.clip = metal::float4x4(m0_, m1_, m2_, m3_) * metal::float4(p, 1.0);
+    float _e14 = o.clip.z;
+    o.depth = _e14;
+    VOut _e15 = o;
+    const auto _tmp = _e15;
+    return vs_shadow_simpleOutput { _tmp.clip, _tmp.depth };
+}
+
+uint naga_f2u32(float value) {
+    return static_cast<uint>(metal::clamp(value, 0.0, 4294967000.0));
+}
+
+
+struct vs_shadow_fullInput {
+    metal::float3 p_1 [[attribute(0)]];
+    metal::uint4 joints [[attribute(6)]];
+    metal::float4 weights [[attribute(7)]];
+    metal::float4 m0_1 [[attribute(8)]];
+    metal::float4 m1_1 [[attribute(9)]];
+    metal::float4 m2_1 [[attribute(10)]];
+    metal::float4 m3_1 [[attribute(11)]];
+    metal::float4 extra [[attribute(13)]];
+};
+struct vs_shadow_fullOutput {
+    metal::float4 clip [[position]];
+    float depth [[user(loc0), center_perspective]];
+};
+vertex vs_shadow_fullOutput vs_shadow_full(
+  vs_shadow_fullInput varyings_1 [[stage_in]]
+, uint vertex_ [[vertex_id]]
+, metal::texture2d<float, metal::access::sample> joint_matrices [[texture(0)]]
+, metal::texture2d<float, metal::access::sample> morph_weights [[texture(1)]]
+, metal::texture2d<float, metal::access::sample> morph_deltas [[texture(2)]]
+) {
+    const auto p_1 = varyings_1.p_1;
+    const auto joints = varyings_1.joints;
+    const auto weights = varyings_1.weights;
+    const auto m0_1 = varyings_1.m0_1;
+    const auto m1_1 = varyings_1.m1_1;
+    const auto m2_1 = varyings_1.m2_1;
+    const auto m3_1 = varyings_1.m3_1;
+    const auto extra = varyings_1.extra;
+    metal::float3 pos = {};
+    uint k = 0u;
+    VOut o_1 = {};
+    pos = p_1;
+    uint targets = naga_f2u32(extra.z);
+    if (targets > 0u) {
+        uint wbase = naga_f2u32(extra.y);
+        uint2 loop_bound = uint2(4294967295u);
+        bool loop_init = true;
+        while(true) {
+            if (metal::all(loop_bound == uint2(0u))) { break; }
+            loop_bound -= uint2(loop_bound.y == 0u, 1u);
+            if (!loop_init) {
+                uint _e35 = k;
+                k = _e35 + 1u;
+            }
+            loop_init = false;
+            uint _e18 = k;
+            if (_e18 < targets) {
+            } else {
+                break;
+            }
+            {
+                uint _e20 = k;
+                float _e22 = morph_weight(wbase + _e20, morph_weights);
+                if (_e22 != 0.0) {
+                    metal::float3 _e25 = pos;
+                    uint _e27 = k;
+                    metal::float4 _e31 = morph_delta(((vertex_ * targets) + _e27) * 2u, morph_deltas);
+                    pos = _e25 + (_e22 * _e31.xyz);
+                }
+            }
+        }
+    }
+    if ((naga_f2u32(extra.w) & SKINNED) != 0u) {
+        uint jb = naga_f2u32(extra.x);
+        metal::float4x4 _e48 = joint_matrix(jb + joints.x, joint_matrices);
+        metal::float4x4 _e53 = joint_matrix(jb + joints.y, joint_matrices);
+        metal::float4x4 _e59 = joint_matrix(jb + joints.z, joint_matrices);
+        metal::float4x4 _e65 = joint_matrix(jb + joints.w, joint_matrices);
+        metal::float4x4 skin = (((_e48 * weights.x) + (_e53 * weights.y)) + (_e59 * weights.z)) + (_e65 * weights.w);
+        metal::float3 _e69 = pos;
+        pos = (skin * metal::float4(_e69, 1.0)).xyz;
+    }
+    metal::float3 _e77 = pos;
+    o_1.clip = metal::float4x4(m0_1, m1_1, m2_1, m3_1) * metal::float4(_e77, 1.0);
+    float _e84 = o_1.clip.z;
+    o_1.depth = _e84;
+    VOut _e85 = o_1;
+    const auto _tmp_1 = _e85;
+    return vs_shadow_fullOutput { _tmp_1.clip, _tmp_1.depth };
+}
+
+
+struct fs_shadowInput {
+    float depth [[user(loc0), center_perspective]];
+};
+struct fs_shadowOutput {
+    float member_2 [[color(0)]];
+};
+fragment fs_shadowOutput fs_shadow(
+  fs_shadowInput varyings_2 [[stage_in]]
+, metal::float4 clip [[position]]
+) {
+    const VOut in = { clip, varyings_2.depth };
+    return fs_shadowOutput { in.depth };
+}
+`,
+	Entries: []gpu.EntryPoint{
+		{Name: "vs_shadow_simple", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct VOut {
+    vec4 clip;
+    float depth;
+};
+const uint SKINNED = 32u;
+
+layout(location = 0) in vec3 _p2vs_location0;
+layout(location = 8) in vec4 _p2vs_location8;
+layout(location = 9) in vec4 _p2vs_location9;
+layout(location = 10) in vec4 _p2vs_location10;
+layout(location = 11) in vec4 _p2vs_location11;
+smooth out float _vs2fs_location0;
+
+void main() {
+    vec3 p = _p2vs_location0;
+    vec4 m0_ = _p2vs_location8;
+    vec4 m1_ = _p2vs_location9;
+    vec4 m2_ = _p2vs_location10;
+    vec4 m3_ = _p2vs_location11;
+    VOut o = VOut(vec4(0.0), 0.0);
+    o.clip = (mat4x4(m0_, m1_, m2_, m3_) * vec4(p, 1.0));
+    float _e14 = o.clip.z;
+    o.depth = _e14;
+    VOut _e15 = o;
+    gl_Position = _e15.clip;
+    _vs2fs_location0 = _e15.depth;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`,
+			Inputs: []gpu.VertexInput{
+				{Name: "p", Location: 0, Type: gpu.ShaderTypeFloat32x3},
+				{Name: "m0", Location: 8, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "m1", Location: 9, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "m2", Location: 10, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "m3", Location: 11, Type: gpu.ShaderTypeFloat32x4},
+			},
+			Bindings: []gpu.ShaderBinding{},
+		},
+		{Name: "vs_shadow_full", Stage: gpu.ShaderStageVertex, ReadsVertexIndex: true, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct VOut {
+    vec4 clip;
+    float depth;
+};
+const uint SKINNED = 32u;
+
+uniform highp sampler2D _group_0_binding_0_vs;
+
+uniform highp sampler2D _group_0_binding_1_vs;
+
+uniform highp sampler2D _group_1_binding_0_vs;
+
+layout(location = 0) in vec3 _p2vs_location0;
+layout(location = 6) in uvec4 _p2vs_location6;
+layout(location = 7) in vec4 _p2vs_location7;
+layout(location = 8) in vec4 _p2vs_location8;
+layout(location = 9) in vec4 _p2vs_location9;
+layout(location = 10) in vec4 _p2vs_location10;
+layout(location = 11) in vec4 _p2vs_location11;
+layout(location = 13) in vec4 _p2vs_location13;
+smooth out float _vs2fs_location0;
+
+ivec2 skin_texel(uint i) {
+    return ivec2(int((i % 1024u)), int((i / 1024u)));
+}
+
+mat4x4 joint_matrix(uint i_1) {
+    uint b = (4u * i_1);
+    ivec2 _e4 = skin_texel(b);
+    vec4 _e6 = texelFetch(_group_0_binding_0_vs, _e4, 0);
+    ivec2 _e10 = skin_texel((b + 1u));
+    vec4 _e12 = texelFetch(_group_0_binding_0_vs, _e10, 0);
+    ivec2 _e16 = skin_texel((b + 2u));
+    vec4 _e18 = texelFetch(_group_0_binding_0_vs, _e16, 0);
+    ivec2 _e22 = skin_texel((b + 3u));
+    vec4 _e24 = texelFetch(_group_0_binding_0_vs, _e22, 0);
+    return mat4x4(_e6, _e12, _e18, _e24);
+}
+
+float morph_weight(uint i_2) {
+    ivec2 _e2 = skin_texel(i_2);
+    vec4 _e4 = texelFetch(_group_0_binding_1_vs, _e2, 0);
+    return _e4.x;
+}
+
+vec4 morph_delta(uint i_3) {
+    ivec2 _e2 = skin_texel(i_3);
+    vec4 _e4 = texelFetch(_group_1_binding_0_vs, _e2, 0);
+    return _e4;
+}
+
+void main() {
+    uint vertex = uint(gl_VertexID);
+    vec3 p = _p2vs_location0;
+    uvec4 joints = _p2vs_location6;
+    vec4 weights = _p2vs_location7;
+    vec4 m0_ = _p2vs_location8;
+    vec4 m1_ = _p2vs_location9;
+    vec4 m2_ = _p2vs_location10;
+    vec4 m3_ = _p2vs_location11;
+    vec4 extra = _p2vs_location13;
+    vec3 pos = vec3(0.0);
+    uint k = 0u;
+    VOut o = VOut(vec4(0.0), 0.0);
+    pos = p;
+    uint targets = uint(extra.z);
+    if ((targets > 0u)) {
+        uint wbase = uint(extra.y);
+        bool loop_init = true;
+        while(true) {
+            if (!loop_init) {
+                uint _e35 = k;
+                k = (_e35 + 1u);
+            }
+            loop_init = false;
+            uint _e18 = k;
+            if ((_e18 < targets)) {
+            } else {
+                break;
+            }
+            {
+                uint _e20 = k;
+                float _e22 = morph_weight((wbase + _e20));
+                if ((_e22 != 0.0)) {
+                    vec3 _e25 = pos;
+                    uint _e27 = k;
+                    vec4 _e31 = morph_delta((((vertex * targets) + _e27) * 2u));
+                    pos = (_e25 + (_e22 * _e31.xyz));
+                }
+            }
+        }
+    }
+    if (((uint(extra.w) & SKINNED) != 0u)) {
+        uint jb = uint(extra.x);
+        mat4x4 _e48 = joint_matrix((jb + joints.x));
+        mat4x4 _e53 = joint_matrix((jb + joints.y));
+        mat4x4 _e59 = joint_matrix((jb + joints.z));
+        mat4x4 _e65 = joint_matrix((jb + joints.w));
+        mat4x4 skin = ((((_e48 * weights.x) + (_e53 * weights.y)) + (_e59 * weights.z)) + (_e65 * weights.w));
+        vec3 _e69 = pos;
+        pos = (skin * vec4(_e69, 1.0)).xyz;
+    }
+    vec3 _e77 = pos;
+    o.clip = (mat4x4(m0_, m1_, m2_, m3_) * vec4(_e77, 1.0));
+    float _e84 = o.clip.z;
+    o.depth = _e84;
+    VOut _e85 = o;
+    gl_Position = _e85.clip;
+    _vs2fs_location0 = _e85.depth;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`,
+			Inputs: []gpu.VertexInput{
+				{Name: "p", Location: 0, Type: gpu.ShaderTypeFloat32x3},
+				{Name: "joints", Location: 6, Type: gpu.ShaderTypeUint32x4},
+				{Name: "weights", Location: 7, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "m0", Location: 8, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "m1", Location: 9, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "m2", Location: 10, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "m3", Location: 11, Type: gpu.ShaderTypeFloat32x4},
+				{Name: "extra", Location: 13, Type: gpu.ShaderTypeFloat32x4},
+			},
+			Bindings: []gpu.ShaderBinding{
+				{Name: "joint_matrices", Group: 0, Binding: 0, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_0_binding_0_vs", Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "morph_weights", Group: 0, Binding: 1, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_0_binding_1_vs", Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 1}, MetalIndex: 1},
+				{Name: "morph_deltas", Group: 1, Binding: 0, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_1_binding_0_vs", Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 0}, MetalIndex: 2},
 			},
 		},
 		{Name: "fs_shadow", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es

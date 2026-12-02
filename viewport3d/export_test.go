@@ -10,3 +10,7 @@ func (r *Renderer) EnvironmentCubes() (sky, spec, irr *gpu.Texture) {
 // ForceEnvironmentRender makes the renderer build its environment with render passes, as on a device without compute, even on a
 // device that has compute (step 67.8: a display test compares the two ways).
 func (r *Renderer) ForceEnvironmentRender() { r.forceEnvRender = true }
+
+// ForceSkinTextures makes the renderer keep the skins and the morph targets in textures, as on a device without storage buffers,
+// even on a device that has them (step 67.9: a display test compares the two ways). Call it before the first frame.
+func (r *Renderer) ForceSkinTextures() { r.forceSkinTextures = true }

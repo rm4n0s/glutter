@@ -81,3 +81,70 @@ func TestLeaksTheGameLevel(t *testing.T) {
 		}
 	})
 }
+
+// TestLeaksFramesOfTheGameLevel draws 1,000 frames of the level of examples/game3d with the character running (a new pose of
+// its skeleton in each frame, which a device without storage buffers writes into the texture of the joints, step 67.9): the
+// live heap, the goroutines and the resources of package gpu must not grow.
+func TestLeaksFramesOfTheGameLevel(t *testing.T) {
+	eachDevice(t, func(t *testing.T, compat bool) {
+		scene := viewport3d.NewScene()
+		scene.SetStyle(viewport3d.SceneStyle{Lights: []viewport3d.DirectionalLight{{Direction: vecmath.Vec3{X: -0.45, Y: 1, Z: 0.3}}}, Shadow: viewport3d.ShadowStyle{Enabled: true, Size: 512}})
+		rig := newDrawRigOpts(t, compat, scene, frontCamera(), gpu.TextureFormatDepth32Float, gluttertest.Opts{DiscardScenes: true})
+		rec := rig.rec
+		rec.Device().CompleteReadsOnSubmit, rec.Device().Quiet = true, true
+		dev := rig.frame.Device
+		ctx := context.Background()
+		assets := os.DirFS("../examples/game3d/assets")
+		levelModel, err := gltf.Load(ctx, assets, "level.glb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		charModel, err := gltf.Load(ctx, assets, "character.glb")
+		if err != nil {
+			t.Fatal(err)
+		}
+		level, err := viewport3d.Upload(ctx, dev, levelModel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer level.Release()
+		character, err := viewport3d.Upload(ctx, dev, charModel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer character.Release()
+		scene.Add(level.Items()...)
+		scene.Add(character.Items()...)
+		run := viewport3d.NewAnimation(charModel.Animations[0])
+		pose := viewport3d.NewPose()
+		frame := 0
+		step := func() {
+			frame++
+			pose.Clear()
+			run.Sample(float32(frame%60)/60*run.Duration(), pose)
+			character.SetPose(pose)
+			rig.redraw()
+			rec.CompleteReads()
+			rig.ts.ClearLogs()
+			rec.ClearLogs()
+		}
+		// The first frames make what the renderer keeps (the pipelines, the environment, the float target, the shadow map, the
+		// textures of the skins) and let go of what the environment's passes needed once.
+		for i := 0; i < 3; i++ {
+			step()
+		}
+		if st := rig.r.Stats(); st.Draws == 0 {
+			t.Fatalf("the level drew nothing: %+v", st)
+		}
+		base := dev.Resources().Total()
+		baseLive := rec.Device().Live()
+		leaktest.Run(t, "viewport3d/game level frames", func() func() { return step },
+			leaktest.Opts{N: 1000, Warmup: 50, Counters: leakCounters(rig.ts, rec)})
+		if got := dev.Resources().Total(); got != base {
+			t.Errorf("1,000 frames left %d GPU resources alive (%d before)", got, base)
+		}
+		if got := rec.Device().Live(); got != baseLive {
+			t.Errorf("the device holds %+v after 1,000 frames, %+v before", got, baseLive)
+		}
+	})
+}

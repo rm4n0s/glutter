@@ -57,8 +57,12 @@ func pbrLayouts() []gpu.VertexBufferLayout {
 // ensurePBRModules makes the modules of the PBR pipelines, the shadow map and the tone mapping, when the first one is needed.
 func (r *Renderer) ensurePBRModules() error {
 	if r.mods.pbr == nil {
+		shader := shaders.Pbr
+		if r.skinTextures() {
+			shader = shaders.PbrTex
+		}
 		var err error
-		if r.mods.pbr, err = r.dev.NewShaderModule(shaders.Pbr); err != nil {
+		if r.mods.pbr, err = r.dev.NewShaderModule(shader); err != nil {
 			return err
 		}
 	}
@@ -89,6 +93,7 @@ type pbrSig struct {
 	spec, irr, shadow   *gpu.Texture
 	samp                *gpu.Sampler
 	frame, joints, wghs *gpu.Buffer
+	jtex, wtex          *gpu.Texture
 }
 
 // pbrState is what a renderer holds for the PBR materials.
@@ -109,9 +114,16 @@ type pbrState struct {
 	jf, wf []float32
 	jb, wb []byte
 	jm     []vecmath.Mat4
+	// jointTex and weightTex are them in textures on a device without storage buffers (skintex.go), with their rows; wt are the
+	// weights as texels.
+	jointTex, weightTex   *gpu.Texture
+	jointRows, weightRows int
+	wt                    []float32
 
-	// zero is the buffer of the deltas of a mesh with no morph targets, and zeroGroup and zeroShadow the groups that name it.
+	// zero is the buffer of the deltas of a mesh with no morph targets (zeroTex the texture, on a device without storage buffers),
+	// and zeroGroup and zeroShadow the groups that name it.
 	zero                  *gpu.Buffer
+	zeroTex               *gpu.Texture
 	zeroGroup, zeroShadow *gpu.BindGroup
 
 	// casters are the items of the shadow pass, the meshes of the other materials first.
@@ -137,7 +149,7 @@ func (p *pbrState) release(r *Renderer) {
 	r.dropPBRGroup()
 	p.env.release(r)
 	p.hdr.release(r)
-	for _, t := range []*gpu.Texture{p.shadow.color, p.shadow.depth, p.shadow.dummy} {
+	for _, t := range []*gpu.Texture{p.shadow.color, p.shadow.depth, p.shadow.dummy, p.jointTex, p.weightTex, p.zeroTex} {
 		if t != nil {
 			t.Release()
 		}
@@ -189,6 +201,9 @@ func (r *Renderer) pbrPipeline(dc *drawCtx) *gpu.RenderPipeline {
 		dc.pbrDone = true
 		dc.pbrKey = dc.base
 		dc.pbrKey.kind, dc.pbrKey.color = pipePBR, gpu.TextureFormatRGBA16Float
+		if r.pbr.hdr.one {
+			dc.pbrKey.samples = 1
+		}
 		dc.pbrPipe = r.pipeline(dc.pbrKey)
 	}
 	return dc.pbrPipe
@@ -280,7 +295,12 @@ func (r *Renderer) ensureFull(g *meshGPU, m *Mesh) bool {
 				}
 			}
 		}
-		if g.deltas, err = r.newBuffer("viewport3d morph deltas", deltas, gpu.BufferUsageStorage); err != nil {
+		if r.skinTextures() {
+			g.deltaTex, err = r.uploadSkinTexture("viewport3d morph deltas", deltas)
+		} else {
+			g.deltas, err = r.newBuffer("viewport3d morph deltas", deltas, gpu.BufferUsageStorage)
+		}
+		if err != nil {
 			slog.Error("viewport3d: a mesh could not be uploaded", "err", err, "what", "morph deltas")
 			g.targets = 0
 		}
@@ -297,20 +317,25 @@ func (r *Renderer) morphGroup(g *meshGPU, pipe *gpu.RenderPipeline, shadow bool)
 	if shadow {
 		slot, layout, zero = &g.morphShadow, 1, &p.zeroShadow
 	}
-	buf := g.deltas
-	if buf == nil {
+	buf, tex := g.deltas, g.deltaTex
+	if buf == nil && tex == nil {
 		slot = zero
-		if p.zero == nil {
+		if p.zero == nil && p.zeroTex == nil {
 			var err error
-			if p.zero, err = r.newBuffer("viewport3d no morph deltas", make([]byte, 32), gpu.BufferUsageStorage); err != nil {
+			if r.skinTextures() {
+				p.zeroTex, err = r.uploadSkinTexture("viewport3d no morph deltas", make([]byte, 32))
+			} else {
+				p.zero, err = r.newBuffer("viewport3d no morph deltas", make([]byte, 32), gpu.BufferUsageStorage)
+			}
+			if err != nil {
 				slog.Error("viewport3d: the morph deltas could not be made", "err", err)
 				return nil
 			}
 		}
-		buf = p.zero
+		buf, tex = p.zero, p.zeroTex
 	}
 	if *slot == nil {
-		grp, err := r.dev.NewBindGroup(gpu.BindGroupDesc{Label: "viewport3d morph deltas", Layout: pipe.BindGroupLayout(layout), Entries: []gpu.BindGroupEntry{{Binding: 0, Buffer: buf}}})
+		grp, err := r.dev.NewBindGroup(gpu.BindGroupDesc{Label: "viewport3d morph deltas", Layout: pipe.BindGroupLayout(layout), Entries: []gpu.BindGroupEntry{skinEntry(0, buf, tex)}})
 		if err != nil {
 			slog.Error("viewport3d: the morph deltas could not be made", "err", err)
 			return nil
@@ -442,6 +467,15 @@ func floatsToBytes(scratch *[]byte, src []float32) []byte {
 	return b
 }
 
+// ensureSkins makes the buffers (or, on a device without storage buffers, the textures) of the frame's joint matrices and morph
+// weights, and uploads them.
+func (r *Renderer) ensureSkins() bool {
+	if r.skinTextures() {
+		return r.ensureSkinTextures()
+	}
+	return r.ensureStorage()
+}
+
 // ensureStorage makes the buffers of the joint matrices and the morph weights, with room for the frame's, and uploads them.
 func (r *Renderer) ensureStorage() bool {
 	p := &r.pbr
@@ -497,7 +531,8 @@ func (r *Renderer) ensureShadowDummy() bool {
 // what it names changed.
 func (r *Renderer) pbrGroup(pipe *gpu.RenderPipeline, shadowMap *gpu.Texture) *gpu.BindGroup {
 	p := &r.pbr
-	sig := pbrSig{spec: p.env.spec, irr: p.env.irr, shadow: shadowMap, samp: p.env.samp, frame: p.frame, joints: p.joints, wghs: p.weights}
+	sig := pbrSig{spec: p.env.spec, irr: p.env.irr, shadow: shadowMap, samp: p.env.samp, frame: p.frame, joints: p.joints, wghs: p.weights,
+		jtex: p.jointTex, wtex: p.weightTex}
 	if p.group != nil && p.sig == sig {
 		return p.group
 	}
@@ -511,8 +546,8 @@ func (r *Renderer) pbrGroup(pipe *gpu.RenderPipeline, shadowMap *gpu.Texture) *g
 		{Binding: 2, TextureView: p.env.irr.View()},
 		{Binding: 3, Sampler: p.env.samp},
 		{Binding: 4, TextureView: shadowMap.View()},
-		{Binding: 5, Buffer: p.joints},
-		{Binding: 6, Buffer: p.weights},
+		skinEntry(5, p.joints, p.jointTex),
+		skinEntry(6, p.weights, p.weightTex),
 	}})
 	if err != nil {
 		slog.Error("viewport3d: the group of the PBR frame could not be made", "err", err)
@@ -558,7 +593,7 @@ func (r *Renderer) drawShadow(enc *gpu.CommandEncoder, depthKey pipeKey) bool {
 	if s.group == nil && len(p.full) > 0 {
 		var err error
 		s.group, err = r.dev.NewBindGroup(gpu.BindGroupDesc{Label: "viewport3d shadow skins", Layout: full.BindGroupLayout(0), Entries: []gpu.BindGroupEntry{
-			{Binding: 0, Buffer: p.joints}, {Binding: 1, Buffer: p.weights}}})
+			skinEntry(0, p.joints, p.jointTex), skinEntry(1, p.weights, p.weightTex)}})
 		if err != nil {
 			slog.Error("viewport3d: the shadow group could not be made", "err", err)
 			return false
@@ -626,8 +661,16 @@ func (r *Renderer) drawPBR(f *gpu.ViewFrame, dc *drawCtx, rot *vecmath.Mat4, bg 
 	if tonePipe == nil {
 		return false
 	}
-	if !r.ensureEnvironment(enc, style.environment) || !r.ensureStorage() || !r.ensureShadowDummy() || !r.ensureHDR(f.Width, f.Height, f.Color.SampleCount(), tonePipe) {
+	if !r.ensureEnvironment(enc, style.environment) || !r.ensureSkins() || !r.ensureShadowDummy() || !r.ensureHDR(f.Width, f.Height, f.Depth, tonePipe) {
 		return false
+	}
+	if p.hdr.one {
+		// The float target has one sample (ensureHDR): so have the pipelines of this frame's items.
+		for _, list := range [2][]int32{r.popaque, r.ptransp} {
+			for _, i := range list {
+				r.items[i].pk.samples = 1
+			}
+		}
 	}
 	if p.frame == nil {
 		var err error
@@ -639,7 +682,7 @@ func (r *Renderer) drawPBR(f *gpu.ViewFrame, dc *drawCtx, rot *vecmath.Mat4, bg 
 	shadowMap := p.shadow.dummy
 	shadowOn := dc.shadowOn && p.lightOn
 	if shadowOn {
-		if !r.ensureShadowTargets(style.shadow.size) {
+		if !r.ensureShadowTargets(r.shadowSize(style)) {
 			shadowOn = false
 		} else if r.drawShadow(enc, tk) {
 			shadowMap = p.shadow.color
@@ -664,6 +707,9 @@ func (r *Renderer) drawPBR(f *gpu.ViewFrame, dc *drawCtx, rot *vecmath.Mat4, bg 
 		p.colors[0].StoreOp = gpu.StoreOpDiscard
 	}
 	p.ds = gpu.RenderPassDepthStencilAttachment{View: f.Depth.View(), DepthClearValue: 0}
+	if hdr.depth != nil {
+		p.ds.View = hdr.depth.View()
+	}
 	pass := enc.BeginRenderPass(gpu.RenderPassDesc{Label: "viewport3d pbr", ColorAttachments: p.colors[:], DepthStencilAttachment: &p.ds})
 	pass.SetBindGroup(0, r.frameGroup, 0)
 	pass.SetBindGroup(2, group, 0)
@@ -730,7 +776,7 @@ func (r *Renderer) drawPBR(f *gpu.ViewFrame, dc *drawCtx, rot *vecmath.Mat4, bg 
 // shadowSetup fits the light of the frame to the scene, when the style asks for a shadow.
 func (r *Renderer) shadowSetup(style *resolvedStyle) bool {
 	p := &r.pbr
-	p.light, p.lightOn = r.fitShadow(style, style.shadow.size)
+	p.light, p.lightOn = r.fitShadow(style, r.shadowSize(style))
 	return p.lightOn
 }
 

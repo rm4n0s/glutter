@@ -1,10 +1,14 @@
 package viewport3d_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
+	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/foundation"
+	"github.com/rm4n0s/glutter/gpu"
+	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/scenetest"
 	"github.com/rm4n0s/glutter/ui"
 	"github.com/rm4n0s/glutter/vecmath"
@@ -12,6 +16,22 @@ import (
 )
 
 // pipelinesOf lists the shaders that the frame's SetPipeline calls name, in order, with the repeats of one removed.
+// modulesOf is the names of the modules for the device: on the compatibility device, which has no storage buffers, the PBR and
+// the shadow pipelines are made from pbr_tex and shadow_tex (step 67.9).
+func modulesOf(compat bool, names []string) []string {
+	if !compat {
+		return names
+	}
+	out := make([]string, len(names))
+	for i, n := range names {
+		if n == "pbr" || n == "shadow" {
+			n += "_tex"
+		}
+		out[i] = n
+	}
+	return out
+}
+
 func pipelinesOf(calls []string) []string {
 	var out []string
 	for _, c := range calls {
@@ -82,9 +102,9 @@ func TestPBRItemsAreDrawnIntoTheFloatTargetAndToneMapped(t *testing.T) {
 				scene.Add(tt.items()...)
 				rig := newDrawRig(t, compat, scene, frontCamera())
 				calls := rig.redraw()
-				got := pipelinesOf(calls)
-				if strings.Join(got, ",") != strings.Join(tt.pipelines, ",") {
-					t.Errorf("the pipelines of the frame are %v, want %v", got, tt.pipelines)
+				got, want := pipelinesOf(calls), modulesOf(compat, tt.pipelines)
+				if strings.Join(got, ",") != strings.Join(want, ",") {
+					t.Errorf("the pipelines of the frame are %v, want %v", got, want)
 				}
 				if n := countPrefix(calls, "BeginRenderPass("); n != tt.passes {
 					t.Errorf("%d render passes, want %d", n, tt.passes)
@@ -166,4 +186,63 @@ func TestChangingAPBRMaterialDrawsAgain(t *testing.T) {
 			t.Errorf("%s: the scene changed %d times, want %d", tt.name, changes, tt.want)
 		}
 	}
+}
+
+// TestAFloatTargetOfOneSampleWhenTheDeviceHasNoMultisampledOne checks the float target of a device that refuses a multisampled
+// RGBA16Float (a WebGL context with no 4 samples of the format, step 67.9): the target is made with one sample, with a depth
+// target of one sample of the view's format for the PBR pass, the PBR items still draw, the pass of the other items clears the
+// view's depth, and the next frame does not ask again.
+func TestAFloatTargetOfOneSampleWhenTheDeviceHasNoMultisampledOne(t *testing.T) {
+	eachDevice(t, func(t *testing.T, compat bool) {
+		scene := viewport3d.NewScene()
+		scene.SetStyle(viewport3d.SceneStyle{Lights: sun()})
+		rig := newDrawRig(t, compat, scene, frontCamera())
+		refused := 0
+		rig.rec.Device().RefuseTexture = func(desc explicit.TextureDesc) error {
+			if desc.Format == explicit.TextureFormatRGBA16Float && desc.SampleCount > 1 {
+				refused++
+				return errors.New(gpu.TagGPUInvalidDescriptor, "the context has no 4 samples of the format", "format", int(desc.Format))
+			}
+			return nil
+		}
+		scene.Add(viewport3d.NewItem(scenetest.Sphere(0.5, 12, 6), viewport3d.NewPBRMaterial()),
+			viewport3d.NewItem(scenetest.Box(0.5, 0.5, 0.5), viewport3d.NewPhongMaterial(), viewport3d.ItemOpts{Transform: foundation.Some(vecmath.NewMat4Translation(vecmath.Vec3{X: 1}))}))
+		calls := rig.redraw()
+		if refused != 1 {
+			t.Errorf("the multisampled float target was asked for %d times, want 1", refused)
+		}
+		f16 := "format=" + strconv.Itoa(int(explicit.TextureFormatRGBA16Float))
+		depth := "format=" + strconv.Itoa(int(explicit.TextureFormatDepth32Float))
+		var target, ownDepth bool
+		for _, c := range calls {
+			if strings.HasPrefix(c, "NewTexture(") && strings.Contains(c, f16+" ") && strings.Contains(c, "samples=1") {
+				target = true
+			}
+			if strings.HasPrefix(c, "NewTexture(") && strings.Contains(c, depth+" ") && strings.Contains(c, "samples=1") {
+				ownDepth = true
+			}
+		}
+		if !target || !ownDepth {
+			t.Errorf("a float target of one sample %v, a depth target of one sample %v:\n%s", target, ownDepth, strings.Join(calls, "\n"))
+		}
+		var last string
+		for _, c := range calls {
+			if strings.HasPrefix(c, "BeginRenderPass(") {
+				last = c
+			}
+		}
+		if !strings.Contains(last, "color0={1 load=1") || !strings.Contains(last, "depth={9 load=0") {
+			t.Errorf("the pass of the other items is %s: want the color loaded and the depth cleared", last)
+		}
+		if st := rig.r.Stats(); st.Draws < 2 {
+			t.Errorf("the frame drew %d times, want the sphere and the box", st.Draws)
+		}
+		calls = rig.redraw()
+		if refused != 1 || countPrefix(calls, "NewTexture(") != 0 {
+			t.Errorf("the next frame asked %d times in all and made %d textures", refused, countPrefix(calls, "NewTexture("))
+		}
+		if got, want := strings.Join(pipelinesOf(calls), ","), strings.Join(modulesOf(compat, []string{"pbr", "tonemap", "mesh"}), ","); got != want {
+			t.Errorf("the pipelines of the next frame are %s, want %s", got, want)
+		}
+	})
 }

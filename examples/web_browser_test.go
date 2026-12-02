@@ -78,7 +78,9 @@ func hasTwoColors(img image.Image) bool {
 
 // TestBrowserThe3DExamplesDrawOnWebGL draws the 3D examples, each held still, in Chromium with WebGPU, in Chromium with
 // WebGL 2 (GLUTTER_RENDERER=webgl) and in Firefox with WebGL 2: examples/gpu-triangle (GLUTTER_DEV_TRIANGLE=still, step
-// 67.6) and examples/cad (GLUTTER_DEV_CAD=proof: the bracket cut by a plane, with its edges, and a pick; step 67.7). The
+// 67.6), examples/cad (GLUTTER_DEV_CAD=proof: the bracket cut by a plane, with its edges, and a pick; step 67.7) and
+// examples/game3d (GLUTTER_DEV_GAME3D=paused: the level, the character and the coins behind the pause menu, still; step
+// 67.9). The
 // WebGL frames are not the fallback (the view has enough colored pixels) and match the WebGPU frame within the tolerance
 // measured on the owner's machine: the two devices rasterize and resolve the same triangles a little differently at the
 // edges.
@@ -96,6 +98,8 @@ func TestBrowserThe3DExamplesDrawOnWebGL(t *testing.T) {
 			gputest.Tolerance{Over8Permille: triangleTolerance8, Over32Permille: triangleTolerance32, Over96: triangleTolerance96}},
 		{"cad", "GLUTTER_DEV_CAD", "proof", cadView, cadColored,
 			gputest.Tolerance{Over8Permille: cadTolerance8, Over32Permille: cadTolerance32, Over96: cadTolerance96}},
+		{"game3d", "GLUTTER_DEV_GAME3D", "paused", gameView, gameColored,
+			gputest.Tolerance{Over8Permille: gameTolerance8, Over32Permille: gameTolerance32, Over96: gameTolerance96}},
 	} {
 		t.Run(ex.name, func(t *testing.T) {
 			out, err := os.MkdirTemp("", "glutter-example-web-")
@@ -157,6 +161,20 @@ const (
 	triangleTolerance8  = 1
 	triangleTolerance32 = 1
 	triangleTolerance96 = 50
+)
+
+// The band of examples/game3d's view above the pause menu and right of the HUD (the sky, the walls, the grass and the coins), how
+// many of its pixels at least are colored, and the tolerance of its WebGL 2 frames against the WebGPU frame. Measured on
+// 2026-12-02 (as gpu-triangle's): 1,086 colored pixels in each frame (the fallback is gray text); Chromium's WebGL 2 frame is its
+// WebGPU frame within 1 level, Firefox's has 14 pixels more than 8 levels apart and none more than 32 (at most 22). The
+// tolerance is gpu-triangle's.
+var gameView = image.Rect(200, 80, 640, 120)
+
+const (
+	gameColored     = 500
+	gameTolerance8  = 1
+	gameTolerance32 = 1
+	gameTolerance96 = 50
 )
 
 // The view of examples/cad in a frame of 640 by 480 (the narrow layout: the view under the app bar, the panel under it),

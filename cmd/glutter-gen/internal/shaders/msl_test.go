@@ -125,6 +125,50 @@ func TestRewriteMSLPutsTheResourcesAtTheirIndexes(t *testing.T) {
 	}
 }
 
+// helperMSL is a function as naga writes it when it reads a runtime-sized array: it takes the table of the lengths, and the
+// entry point passes it on.
+const helperMSL = `metal::float4x4 joint_matrix(
+    uint i,
+    device type_2 const& joint_matrices,
+    constant _mslBufferSizes& _buffer_sizes
+) {
+    BODY
+}
+
+`
+
+// TestRewriteMSLDropsTheLengthsThatAFunctionIsGiven: the table of the lengths of runtime-sized arrays that naga passes to a
+// function (step 67.9) is dropped from its parameters and from its calls when nothing reads it, and a function that reads it
+// is refused.
+func TestRewriteMSLDropsTheLengthsThatAFunctionIsGiven(t *testing.T) {
+	m, err := Parse(mslModule, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := nagaStyleMSL(t, mslModule)
+	call := "metal::float4x4 _e48 = joint_matrix(jb + joints.x, joint_matrices, _buffer_sizes);\n"
+	with := func(body string) string {
+		return strings.Replace(helperMSL, "BODY", body, 1) + strings.Replace(good, "    return 0;", "    "+call+"    return 0;", 1)
+	}
+	got, err := rewriteMSL(with("return joint_matrices[i];"), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"    device type_2 const& joint_matrices\n) {", "joint_matrix(jb + joints.x, joint_matrices);"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("the MSL lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "_buffer_sizes") || strings.Contains(got, "_mslBufferSizes") {
+		t.Errorf("the MSL still names the lengths:\n%s", got)
+	}
+	_, err = rewriteMSL(with("return joint_matrices[i] * float(_buffer_sizes.size0);"), m)
+	appErr, ok := errors.FromError(err)
+	if !ok || appErr.Tag != tagShadersMSLUnexpected || !appErr.HasRoute("rewriteMSL.ShadersMSLUnexpected") {
+		t.Fatalf("a function that reads the lengths: got %v", err)
+	}
+}
+
 func TestRewriteMSLFailures(t *testing.T) {
 	m, err := Parse(mslModule, false)
 	if err != nil {

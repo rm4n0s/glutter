@@ -3,6 +3,7 @@ package viewport3d
 import (
 	"log/slog"
 
+	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/gpu"
 	"github.com/rm4n0s/glutter/viewport3d/shaders"
@@ -62,8 +63,13 @@ type hdrState struct {
 	// color is the target, multisampled like the view's, and resolve its single sample copy (nil when the view has one sample).
 	color, resolve *gpu.Texture
 	w, h, samples  int
-	toneBuf        *gpu.Buffer
-	toneGroup      *gpu.BindGroup
+	// depth is the depth target of the PBR pass when the float target has one sample and the view more: a device with no
+	// multisampled RGBA16Float (step 67.9). Otherwise the pass uses the view's.
+	depth *gpu.Texture
+	// one says that the device refused a multisampled float target: the PBR pass has one sample from then on.
+	one       bool
+	toneBuf   *gpu.Buffer
+	toneGroup *gpu.BindGroup
 	// pipe owns the layout of toneGroup.
 	pipe *gpu.RenderPipeline
 }
@@ -72,7 +78,7 @@ func (h *hdrState) release(r *Renderer) {
 	if h.toneGroup != nil {
 		r.later(h.toneGroup)
 	}
-	for _, t := range []*gpu.Texture{h.color, h.resolve} {
+	for _, t := range []*gpu.Texture{h.color, h.resolve, h.depth} {
 		if t != nil {
 			r.later(t)
 		}
@@ -80,12 +86,19 @@ func (h *hdrState) release(r *Renderer) {
 	if h.toneBuf != nil {
 		r.later(h.toneBuf)
 	}
-	*h = hdrState{}
+	*h = hdrState{one: h.one}
 }
 
-// ensureHDR makes the float target of the size and the group that reads it for the tone mapping.
-func (r *Renderer) ensureHDR(w, h, samples int, tonePipe *gpu.RenderPipeline) bool {
+// ensureHDR makes the float target of the size and the group that reads it for the tone mapping, multisampled as the view's depth
+// target. A device that refuses a multisampled RGBA16Float (GPUInvalidDescriptor: a WebGL context with no 4 samples of the format,
+// step 67.9) gets a target of one sample, logged once, and a depth target of one sample for the PBR pass; the items of the other
+// materials are then not hidden by the PBR items.
+func (r *Renderer) ensureHDR(w, h int, depth *gpu.Texture, tonePipe *gpu.RenderPipeline) bool {
 	s := &r.pbr.hdr
+	samples := depth.SampleCount()
+	if s.one {
+		samples = 1
+	}
 	if s.color != nil && s.w == w && s.h == h && s.samples == samples && s.pipe == tonePipe {
 		return true
 	}
@@ -96,10 +109,27 @@ func (r *Renderer) ensureHDR(w, h, samples int, tonePipe *gpu.RenderPipeline) bo
 		desc.Usage |= gpu.TextureUsageTextureBinding
 	}
 	var err error
-	if s.color, err = r.dev.NewTexture(desc); err != nil {
+	if s.color, err = r.dev.NewTexture(desc); err != nil && samples > 1 && errors.Is(err, &errors.Error{Tag: gpu.TagGPUInvalidDescriptor}) {
+		s.one, samples = true, 1
+		if !r.warnedHDR {
+			r.warnedHDR = true
+			slog.Info("viewport3d: the device has no multisampled RGBA16Float: the PBR items are drawn with one sample, and the items of the other materials are not hidden by them", "err", err)
+		}
+		desc.SampleCount, desc.Usage = 1, gpu.TextureUsageRenderAttachment|gpu.TextureUsageTextureBinding
+		s.color, err = r.dev.NewTexture(desc)
+	}
+	if err != nil {
 		slog.Error("viewport3d: the float target could not be made", "err", err)
 		s.release(r)
 		return false
+	}
+	if samples != depth.SampleCount() {
+		if s.depth, err = r.dev.NewTexture(gpu.TextureDesc{Label: "viewport3d pbr depth", Size: desc.Size, Format: depth.Format(),
+			SampleCount: 1, Usage: gpu.TextureUsageRenderAttachment}); err != nil {
+			slog.Error("viewport3d: the float target could not be made", "err", err)
+			s.release(r)
+			return false
+		}
 	}
 	sampled := s.color
 	if samples > 1 {

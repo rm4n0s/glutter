@@ -21,10 +21,14 @@ var (
 	// mslBufferSizesParam is the parameter that carries the lengths of runtime-sized arrays, which naga adds
 	// to every entry point of a module that has a storage buffer, whether a body reads it or not.
 	mslBufferSizesParam = regexp.MustCompile(`(?m)^,[ \t]*constant _mslBufferSizes& _buffer_sizes \[\[user\(fake\d+\)\]\]\n`)
-	mslBufferSizesDecl  = regexp.MustCompile(`(?s)struct _mslBufferSizes \{.*?\};\n`)
-	mslRenamed          = regexp.MustCompile(`_\d+$`)
-	mslUserLeft         = regexp.MustCompile(`\[\[user\(fake`)
-	mslIndexAttr        = regexp.MustCompile(`\[\[(buffer|texture|sampler)\((\d+)\)\]\]`)
+	// mslBufferSizesHelper and mslBufferSizesArg are the same parameter of a function that a body calls and
+	// that touches a runtime-sized array (viewport3d's joint_matrix, step 67.9), and the argument of each call.
+	mslBufferSizesHelper = regexp.MustCompile(`,\n[ \t]*constant _mslBufferSizes& _buffer_sizes\n\)`)
+	mslBufferSizesArg    = regexp.MustCompile(`, _buffer_sizes\)`)
+	mslBufferSizesDecl   = regexp.MustCompile(`(?s)struct _mslBufferSizes \{.*?\};\n`)
+	mslRenamed           = regexp.MustCompile(`_\d+$`)
+	mslUserLeft          = regexp.MustCompile(`\[\[user\(fake`)
+	mslIndexAttr         = regexp.MustCompile(`\[\[(buffer|texture|sampler)\((\d+)\)\]\]`)
 )
 
 // maxMetalBuffers is how many buffers a module may bind: the vertex buffers are above them
@@ -53,6 +57,8 @@ func rewriteMSL(src string, m Module) (string, error) {
 			"buffers", buffers, "limit", maxMetalBuffers)
 	}
 	text := mslBufferSizesParam.ReplaceAllString(src, "")
+	text = mslBufferSizesHelper.ReplaceAllString(text, "\n)")
+	text = mslBufferSizesArg.ReplaceAllString(text, ")")
 	if strings.Contains(text, "_buffer_sizes") {
 		// The declaration is dropped only when nothing is left that reads it.
 		declLess := mslBufferSizesDecl.ReplaceAllString(text, "")

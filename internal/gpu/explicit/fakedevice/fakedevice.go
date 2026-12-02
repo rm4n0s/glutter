@@ -37,6 +37,9 @@ type Device struct {
 	closed      bool
 	// Err, when set, is what the next call that can fail returns, once.
 	Err error
+	// RefuseTexture, when set, is asked about each texture: an error it returns is what NewTexture returns, as a device that
+	// has no such texture does (a WebGL context with no 4 samples of a format, step 67.9).
+	RefuseTexture func(desc explicit.TextureDesc) error
 	// AcquireErrs are the errors that the next calls of Swapchain.Acquire return, one
 	// each, before it succeeds again.
 	AcquireErrs []error
@@ -211,6 +214,11 @@ func (d *Device) NewTexture(desc explicit.TextureDesc) (explicit.Texture, error)
 	d.limits.CheckTexture(desc)
 	if err := d.fail(); err != nil {
 		return nil, err
+	}
+	if d.RefuseTexture != nil {
+		if err := d.RefuseTexture(desc); err != nil {
+			return nil, err
+		}
 	}
 	desc = desc.Normalized()
 	bpp := desc.Format.BytesPerPixel()

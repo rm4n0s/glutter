@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"image/png"
-	"strings"
 	"time"
 
 	"github.com/rm4n0s/glutter/gpu"
@@ -21,8 +20,7 @@ import (
 type viewport3DResult struct {
 	// Error says what failed before the scenes could be drawn.
 	Error string `json:"error"`
-	// Scenes are the pictures, one for each case of internal/scenetest that draws no PBR material, in the order of
-	// scenetest.Cases.
+	// Scenes are the pictures, one for each case of internal/scenetest, in the order of scenetest.Cases.
 	Scenes []viewport3DScene `json:"scenes"`
 	// Picks are the picks of internal/scenetest (SPEC §27.8), each with what was wrong with it, or nothing.
 	Picks []viewport3DPick `json:"picks"`
@@ -43,9 +41,10 @@ type viewport3DScene struct {
 	Error string `json:"error"`
 }
 
-// viewport3D draws the scenes of internal/scenetest that use no PBR material through package gpu on the GPU device
-// that the renderer opens over WebGL 2 (step 67.7), and makes the pick checks, for the test to compare with the
-// goldens of viewport3d. The frames of the renderer poll the device, so that the reads finish.
+// viewport3D draws the scenes of internal/scenetest through package gpu on the GPU device that the renderer opens over
+// WebGL 2 (steps 67.7 to 67.9: the PBR scenes take the environment of render passes and the skins in textures), and
+// makes the pick checks, for the test to compare with the goldens of viewport3d. The frames of the renderer poll the
+// device, so that the reads finish.
 func viewport3D() viewport3DResult {
 	var res viewport3DResult
 	canvas := newCanvas(0, 64, 64)
@@ -99,9 +98,6 @@ func viewport3D() viewport3DResult {
 		}
 	}
 	for _, c := range scenetest.Cases() {
-		if strings.HasPrefix(c.Name, "pbr-") { // steps 67.8 and 67.9
-			continue
-		}
 		scene := viewport3DScene{Name: c.Name}
 		img, err := scenetest.Render(d, wait, c)
 		if err != nil {

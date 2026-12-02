@@ -656,9 +656,7 @@ func TestBrowserViewport3DScenesOnWebGL(t *testing.T) {
 		}
 		var want []string
 		for _, c := range scenetest.Cases() {
-			if !strings.HasPrefix(c.Name, "pbr-") {
-				want = append(want, c.Name)
-			}
+			want = append(want, c.Name)
 		}
 		var got []string
 		for _, s := range res.Scenes {

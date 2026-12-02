@@ -23,9 +23,9 @@
 //     after the restoration, and a leak (step 67.6)
 //   - texture: draws the texture layers of step 30.5 (8-bit, BGRA, half float) with the renderer and
 //     its GPU device, and compares each frame with the software renderer's (step 67.6)
-//   - viewport3d: draws the scenes of internal/scenetest that use no PBR material through package gpu
-//     on the renderer's GPU device, posts each picture as a PNG for the test to compare with the
-//     goldens of viewport3d, and makes the pick checks (step 67.7)
+//   - viewport3d: draws the scenes of internal/scenetest through package gpu on the renderer's GPU
+//     device, posts each picture as a PNG for the test to compare with the goldens of viewport3d, and
+//     makes the pick checks (steps 67.7 to 67.9)
 //   - choose: runs a small Material app through the engine and reports the kind of context its
 //     canvas ended up with, and what RunApp returned (the query parameter "poison" makes
 //     getContext("webgl2") answer null, as a browser without WebGL 2 does)

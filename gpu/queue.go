@@ -206,12 +206,21 @@ func (q *Queue) WriteTexture(dst TextureCopy, data []byte, layout DataLayout, si
 		bytesPerRow = size.Width * bpp
 	}
 	misuse(!t.desc.Format.IsDepthStencil() && t.desc.SampleCount == 1, "Queue.WriteTexture", "the texture is not a depth texture and not multisampled")
-	misuse(t.boxInside(region), "Queue.WriteTexture", "the box is inside the mip level", "level", dst.MipLevel)
-	misuse(bytesPerRow >= size.Width*bpp && rowsPerImage >= size.Height, "Queue.WriteTexture", "the rows of the layout hold the box",
-		"bytes_per_row", bytesPerRow, "rows_per_image", rowsPerImage)
-	misuse(layout.Offset >= 0 && layout.Offset <= len(data), "Queue.WriteTexture", "the layout starts inside the data", "offset", layout.Offset, "length", len(data))
+	// (The numbers of a failed check are given only when it fails: boxing them would allocate in every write, and a game writes
+	// its skins into textures each frame on a device without storage buffers.)
+	if !t.boxInside(region) {
+		misuse(false, "Queue.WriteTexture", "the box is inside the mip level", "level", dst.MipLevel)
+	}
+	if bytesPerRow < size.Width*bpp || rowsPerImage < size.Height {
+		misuse(false, "Queue.WriteTexture", "the rows of the layout hold the box", "bytes_per_row", bytesPerRow, "rows_per_image", rowsPerImage)
+	}
+	if layout.Offset < 0 || layout.Offset > len(data) {
+		misuse(false, "Queue.WriteTexture", "the layout starts inside the data", "offset", layout.Offset, "length", len(data))
+	}
 	need := bytesPerRow*(size.Height-1) + size.Width*bpp + (size.DepthOrArrayLayers-1)*bytesPerRow*rowsPerImage
-	misuse(len(data)-layout.Offset >= need, "Queue.WriteTexture", "the data holds the box", "need", need, "have", len(data)-layout.Offset)
+	if len(data)-layout.Offset < need {
+		misuse(false, "Queue.WriteTexture", "the data holds the box", "need", need, "have", len(data)-layout.Offset)
+	}
 	d.dev.WriteTextureRegion(t.exp, region, data[layout.Offset:], bytesPerRow, rowsPerImage)
 }
 

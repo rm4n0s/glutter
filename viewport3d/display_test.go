@@ -55,6 +55,43 @@ func TestTheEnvironmentOfRenderPassesIsTheOneOfComputePasses(t *testing.T) {
 	}
 }
 
+// TestSkinsFromTexturesAreTheSkinsFromStorageBuffers draws the PBR scenes with skins and morph targets twice on the same device,
+// once with them in storage buffers and once in the textures of a device without storage buffers (step 67.9), and compares the
+// pictures within skinPathsTolerance.
+func TestSkinsFromTexturesAreTheSkinsFromStorageBuffers(t *testing.T) {
+	app, d := deviceApp(t)
+	names := map[string]bool{"pbr-skin-a": true, "pbr-skin-b": true, "pbr-morph": true, "pbr-sample-skin-a": true, "pbr-sample-skin-b": true}
+	n := 0
+	for _, c := range scenetest.Cases() {
+		if !names[c.Name] {
+			continue
+		}
+		n++
+		storage, err := scenetest.Render(d, waitFor(app), c)
+		if err != nil {
+			t.Errorf("%s: %v", c.Name, err)
+			continue
+		}
+		textures, err := scenetest.RenderAsking(d, waitFor(app), c, func(r *viewport3d.Renderer, _ *viewport3d.Scene, _ *viewport3d.Camera) func() bool {
+			r.ForceSkinTextures()
+			return func() bool { return true }
+		})
+		if err != nil {
+			t.Errorf("%s with textures: %v", c.Name, err)
+			continue
+		}
+		skinPathsTolerance.Check(t, c.Name, gputest.DiffRect(textures, storage, storage.Bounds()))
+	}
+	if n != len(names) {
+		t.Errorf("%d of the %d scenes were found", n, len(names))
+	}
+}
+
+// skinPathsTolerance is how far a scene whose skins and morph targets were read from textures may be from the same scene read
+// from storage buffers, on one device. Measured on 2026-12-02 on Vulkan with lavapipe: the five pictures are equal to the pixel.
+// Joint matrices and weights left out of their textures (tried by hand) made up to 40,612 pixels differ by more than 96 levels.
+var skinPathsTolerance = gputest.Tolerance{Over8Permille: 1, Over32Permille: 1, Over96: 0}
+
 // envPathsTolerance is how far a PBR scene whose environment was made by render passes may be from the same scene with the
 // environment of compute passes, on one device. Measured on 2026-12-02 on Vulkan with lavapipe: the six pictures are equal to
 // the pixel (the same math, compiled by the same compiler). A face of the render passes that took the wrong record (every pass

@@ -481,8 +481,10 @@ type meshGPU struct {
 
 	// The rest is made when the mesh is first drawn with a PBR material (pbrdraw.go): its vertices in one buffer of the layout of the
 	// PBR shader, the changes of the morph targets, and the groups that name them.
-	full       *gpu.Buffer
-	deltas     *gpu.Buffer
+	full   *gpu.Buffer
+	deltas *gpu.Buffer
+	// deltaTex is deltas in a texture, on a device without storage buffers (skintex.go).
+	deltaTex   *gpu.Texture
 	fullFailed bool
 	// flags are the bits of what the mesh has (pbrHasNormal and the others), targets the number of its morph targets, joints whether it
 	// has joints and weights, and maxJoint the highest joint with a weight.
@@ -505,6 +507,9 @@ func (g *meshGPU) release() {
 		if b != nil {
 			b.Release()
 		}
+	}
+	if g.deltaTex != nil {
+		g.deltaTex.Release()
 	}
 	*g = meshGPU{}
 }

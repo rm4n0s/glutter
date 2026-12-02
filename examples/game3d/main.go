@@ -9,12 +9,13 @@
 //
 // Run it with: go run ./examples/game3d
 //
-// It needs a GPU renderer (Vulkan, Direct3D 12 or WebGPU); with another one the view shows its fallback, a line of text.
+// It needs a GPU renderer (Vulkan, Direct3D 12, Metal, WebGPU, or WebGL 2 where the browser has no WebGPU); with another one
+// the view shows its fallback, a line of text.
 //
 // On Windows: go run ./cmd/glutter-windows run ./examples/game3d. On the web: go run ./cmd/glutter-web serve ./examples/game3d. On
 // Android: go run ./cmd/glutter-android run ./examples/game3d.
 //
-// Environment: GLUTTER_BACKEND=x11|wayland (Linux) or win32 (Windows), GLUTTER_RENDERER=vulkan|d3d12|webgpu,
+// Environment: GLUTTER_BACKEND=x11|wayland (Linux) or win32 (Windows), GLUTTER_RENDERER=vulkan|d3d12|webgpu|webgl,
 // GLUTTER_SCREENSHOT=<file.png>, GLUTTER_SCREENSHOT_AFTER=<duration>. In debug builds GLUTTER_DEV_GAME3D=proof puts the character on the
 // second stepping stone with four coins picked up and the camera turned towards the level (the state of the proof pictures), and
 // =paused shows the pause menu.
@@ -420,7 +421,7 @@ func (s *gameState) Build(bc m.BuildContext) m.Widget {
 		Continuous:     true,
 		SemanticsLabel: "Coin Run: a 3D level with a character and coins",
 		Fallback: m.NewCenter(m.NewPadding(m.NewEdgeInsetsAll(24), m.NewText(
-			"This app needs a GPU renderer: Vulkan, Direct3D 12 or WebGPU.", m.TextOpts{TextAlign: m.TextAlignCenter}))),
+			"This app needs a GPU renderer: Vulkan, Direct3D 12, Metal, WebGPU or WebGL 2.", m.TextOpts{TextAlign: m.TextAlignCenter}))),
 	})
 	game := m.NewLayoutBuilder(func(bc m.BuildContext, c m.BoxConstraints) m.Widget {
 		return m.NewListener(view, m.ListenerOpts{

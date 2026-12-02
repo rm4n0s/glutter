@@ -1415,3 +1415,16 @@ Step 67.7 (Glutter 1.18) checked that the 3D view draws its CAD scenes on the We
 Answers:
 - Firefox: _(not yet recorded)_
 - Chrome with WebGL 2: _(not yet recorded)_
+
+## 67.9 Coin Run on WebGL 2
+
+Step 67.9 (Glutter 1.18) draws the PBR materials, the skins and the morph targets on the WebGL 2 device: in the headless Chromium and Firefox of the Linux machine every PBR scene matched its golden, and the still frame of `examples/game3d` matched the WebGPU frame. What only the owner's browser, pad and hands show (from Glutter's module root):
+
+1. `go run ./cmd/glutter-web serve ./examples/game3d`, and open the address it prints in Firefox (no WebGPU on Linux), or in Chrome with `?GLUTTER_RENDERER=webgl` added to the address.
+2. Play one round with the keys (WASD or the arrows, Space, Esc): the character runs and jumps smoothly, its arms and legs move (the skin), its shadow follows it, and the coins can be picked up.
+3. Play again with a pad (the left stick moves, the right stick looks, A jumps, Start pauses): the same, and the pause menu answers the D-pad and A.
+
+Answers:
+- Firefox, keys: _(not yet recorded)_
+- Firefox, pad: _(not yet recorded)_
+- Chrome with WebGL 2: _(not yet recorded)_

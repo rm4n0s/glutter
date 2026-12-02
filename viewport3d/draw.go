@@ -64,7 +64,13 @@ type Renderer struct {
 	// environment with render passes even then (a test compares the two ways, step 67.8).
 	compute        bool
 	forceEnvRender bool
-	mods           struct {
+	// storage is whether the device has storage buffers (gpu.Features.StorageBuffers), read once in Init; forceSkinTextures keeps
+	// the skins and the morph targets in textures even then (a test compares the two ways, step 67.9).
+	storage           bool
+	forceSkinTextures bool
+	// warnedHDR says that the float target of one sample was logged (ensureHDR).
+	warnedHDR bool
+	mods      struct {
 		mesh, line, point, section, pick, sel, grid, pbr, shadow, tone, env, envRender *gpu.ShaderModule
 	}
 	// pipes are the pipelines by key; a key whose pipeline failed has nil.
@@ -184,6 +190,7 @@ func (r *Renderer) Init(d *gpu.Device) {
 	}
 	r.dev = d
 	r.compute = d.Features().Compute
+	r.storage = d.Features().StorageBuffers
 }
 
 // Dispose releases everything the renderer holds on the GPU: pipelines, buffers, bind groups, and the GPU copies of the meshes
@@ -751,6 +758,11 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 		loadOp = gpu.LoadOpLoad
 	}
 	r.colors[0] = gpu.RenderPassColorAttachment{View: f.Color.View(), LoadOp: loadOp, ClearValue: bg}
+	// The depth that the PBR pass drew is loaded too, unless that pass had a depth target of its own (ensureHDR).
+	depthLoad := loadOp
+	if r.pbr.hdr.depth != nil {
+		depthLoad = gpu.LoadOpClear
+	}
 	if f.Resolve != nil {
 		r.colors[0].ResolveTarget = f.Resolve.View()
 		r.colors[0].StoreOp = gpu.StoreOpDiscard
@@ -758,7 +770,7 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 	pass := f.Encoder.BeginRenderPass(gpu.RenderPassDesc{
 		Label:            "viewport3d",
 		ColorAttachments: r.colors[:],
-		DepthStencilAttachment: &gpu.RenderPassDepthStencilAttachment{View: f.Depth.View(), DepthLoadOp: loadOp, StencilLoadOp: loadOp,
+		DepthStencilAttachment: &gpu.RenderPassDepthStencilAttachment{View: f.Depth.View(), DepthLoadOp: depthLoad, StencilLoadOp: depthLoad,
 			DepthClearValue: 0, StencilClearValue: 0},
 	})
 	pass.SetBindGroup(0, r.frameGroup, 0)

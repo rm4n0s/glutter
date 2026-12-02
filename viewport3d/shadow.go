@@ -111,6 +111,11 @@ func (r *Renderer) fitShadow(style *resolvedStyle, size int) (shadowLight, bool)
 	return s, true
 }
 
+// shadowSize is the size of the shadow map of the style, no larger than the device's textures (2,048 on WebGL 2, step 67.9).
+func (r *Renderer) shadowSize(style *resolvedStyle) int {
+	return min(style.shadow.size, r.dev.Limits().MaxTextureDimension2D)
+}
+
 // ensureShadowTargets makes the map and its depth buffer of the size.
 func (r *Renderer) ensureShadowTargets(size int) bool {
 	s := &r.pbr.shadow
@@ -152,8 +157,12 @@ func (r *Renderer) ensureShadowModule() error {
 	if r.mods.shadow != nil {
 		return nil
 	}
+	shader := shaders.Shadow
+	if r.skinTextures() {
+		shader = shaders.ShadowTex
+	}
 	var err error
-	r.mods.shadow, err = r.dev.NewShaderModule(shaders.Shadow)
+	r.mods.shadow, err = r.dev.NewShaderModule(shader)
 	return err
 }
 
