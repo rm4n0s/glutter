@@ -174,4 +174,14 @@ const (
 	glDepthAttachment   = 0x8D00     // GL_DEPTH_ATTACHMENT
 	glRgbaInteger       = 0x8D99     // GL_RGBA_INTEGER
 	glInvalidIndex      = 0xFFFFFFFF // GL_INVALID_INDEX (0xFFFFFFFFu, which the header test does not read)
+
+	// The GPU device's copies and reads (gpucopy.go, step 67.5).
+	glPixelPackBuffer         = 0x88EB // GL_PIXEL_PACK_BUFFER
+	glPixelUnpackBuffer       = 0x88EC // GL_PIXEL_UNPACK_BUFFER
+	glStreamRead              = 0x88E1 // GL_STREAM_READ
+	glSyncGPUCommandsComplete = 0x9117 // GL_SYNC_GPU_COMMANDS_COMPLETE
+	glAlreadySignaled         = 0x911A // GL_ALREADY_SIGNALED
+	glConditionSatisfied      = 0x911C // GL_CONDITION_SATISFIED
+	glWaitFailed              = 0x911D // GL_WAIT_FAILED
+	glMapReadBit              = 0x0001 // GL_MAP_READ_BIT
 )

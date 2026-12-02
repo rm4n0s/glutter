@@ -16,8 +16,8 @@ import (
 // the GPU device binds it unbinds again, and it tells the 2D device when it changed what that one
 // caches.
 //
-// Step 67.3 made buffers, textures and samplers, and step 67.4 pipelines, bind groups, passes and draws;
-// the copies and the reads without blocking come in step 67.5.
+// Step 67.3 made buffers, textures and samplers, step 67.4 pipelines, bind groups, passes and draws, and
+// step 67.5 the copies, the reads without blocking and the loss of the context.
 //
 // Flutter: no counterpart
 type GPUDevice struct {
@@ -41,13 +41,19 @@ type GPUDevice struct {
 	fbos map[fboKey]uint32
 	// st is the GL state that the open encoder set (gpustate.go).
 	st gpuState
-	// open is the encoder between Begin and Submit; ready are the functions that Poll runs.
-	open  *gpuEncoder
-	ready []func()
+	// open is the encoder between Begin and Submit; pending are the reads and the OnComplete functions
+	// of the submissions behind their fences, in order, which Poll hands over (gpuread.go); polling
+	// says that Poll is running.
+	open    *gpuEncoder
+	pending []pendingWork
+	polling bool
 	// swapped is reused for the BGRA pixels of an upload with the bytes swapped, and packed for the rows
 	// of an upload that are not whole pixels apart.
 	swapped, packed []byte
 	closed          bool
+	// lost says that the context was lost (Lose), and lostCause is the tag of the error that said so.
+	lost      bool
+	lostCause string
 }
 
 var _ explicit.Device = (*GPUDevice)(nil)
@@ -61,8 +67,9 @@ type GPUDeviceOpts struct {
 	// CheckErrors makes the device call getError after each submission and log what it says. It is
 	// slow on the web (getError waits for the GPU process), so the tests turn it on.
 	CheckErrors bool
-	// Soon runs fn on the UI thread a little later (the completion of read-backs, from step 67.5).
-	// It may be nil.
+	// Soon runs fn on the UI thread a little later: the device asks it to call Poll while reads or
+	// OnComplete functions wait for their fences. It may be nil: the owner then calls Poll (the 2D
+	// renderer does at each frame).
 	Soon func(fn func())
 }
 
@@ -155,12 +162,38 @@ func (d *GPUDevice) Features() explicit.Features { return d.features }
 // Flutter: no counterpart
 func (d *GPUDevice) GLError() uint32 { return d.gl.getError() }
 
-// usable returns GLDeviceClosed for a device that is closed.
+// usable returns GPUDeviceLost for a device whose context was lost, and GLDeviceClosed for a device that
+// is closed.
 func (d *GPUDevice) usable() error {
+	if d.lost {
+		return errors.New(explicit.TagGPUDeviceLost, "the WebGL context was lost", "cause", d.lostCause)
+	}
 	if d.closed {
 		return errors.New(tagGLDeviceClosed, "the GL device is closed")
 	}
 	return nil
+}
+
+// gone reports whether the device makes no more GL calls: it is closed, or its context was lost.
+func (d *GPUDevice) gone() bool { return d.closed || d.lost }
+
+// Lose marks the device lost, because its context was: every call that makes something fails with
+// GPUDeviceLost (metadata cause, the tag of err when it has one), the others do nothing, and the reads
+// that wait get GPUDeviceLost at the next Poll. No GL object is deleted: they went with the context. The
+// renderer calls it, and opens a new device on the restored context (SPEC §27.13, "Loss").
+//
+// Flutter: no counterpart
+func (d *GPUDevice) Lose(err error) {
+	if d.lost || d.closed {
+		return
+	}
+	d.lost = true
+	if appErr, ok := errors.FromError(err); ok {
+		d.lostCause = appErr.Tag
+	}
+	if len(d.pending) > 0 && d.opts.Soon != nil {
+		d.opts.Soon(d.Poll)
+	}
 }
 
 // NewComputePipeline implements explicit.Device: WebGL 2 has no compute, so it fails with
@@ -187,8 +220,9 @@ func (d *GPUDevice) NewSwapchain(gpu.SurfaceHandle) (explicit.Swapchain, error) 
 	return nil, errors.New(tagGLDeviceNoSwapchain, "the GL device draws into textures only; the 2D renderer draws the window")
 }
 
-// Close deletes every GL object that the device still has. It can be called twice. The context stays:
-// it is the 2D renderer's.
+// Close deletes every GL object that the device still has (none after Lose: they went with the context),
+// and gives the reads that wait GLDeviceClosed and runs the OnComplete functions. It can be called twice.
+// The context stays: it is the 2D renderer's.
 //
 // Flutter: no counterpart
 func (d *GPUDevice) Close() error {
@@ -210,13 +244,18 @@ func (d *GPUDevice) Close() error {
 	for s := range d.samplers {
 		s.Destroy()
 	}
-	if d.defaultSampler != 0 {
+	if d.defaultSampler != 0 && !d.lost {
 		d.gl.deleteSampler(d.defaultSampler)
-		d.defaultSampler = 0
 	}
+	d.defaultSampler = 0
 	for key, fbo := range d.fbos {
-		d.gl.deleteFramebuffer(fbo)
+		if !d.lost {
+			d.gl.deleteFramebuffer(fbo)
+		}
 		delete(d.fbos, key)
+	}
+	for key := range d.programs {
+		delete(d.programs, key) // a lost device's pipelines did not release theirs
 	}
 	d.closed = true
 	d.Poll() // the reads and OnComplete of the last submissions
@@ -236,8 +275,8 @@ const (
 	tagGLDeviceExtensionMissing = "GLDeviceExtensionMissing"
 	// tagGLDeviceNoSwapchain: NewSwapchain, which the device has not.
 	tagGLDeviceNoSwapchain = "GLDeviceNoSwapchain"
-	// tagGLDeviceNotImplemented: a call that step 67.5 implements.
-	tagGLDeviceNotImplemented = "GLDeviceNotImplemented"
+	// tagGLDeviceReadFailed: a read whose fence failed, or of a buffer destroyed before it was read.
+	tagGLDeviceReadFailed = "GLDeviceReadFailed"
 	// tagGLDeviceClosed: a call on a device that is closed, or a device of a closed context.
 	tagGLDeviceClosed = "GLDeviceClosed"
 	// tagGLDeviceForeignResource: a resource of another device (a programmer error: a panic).

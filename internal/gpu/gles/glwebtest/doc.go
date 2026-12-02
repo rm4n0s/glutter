@@ -15,6 +15,9 @@
 //     after each call, the features and the limits (step 67.3, SPEC §27.13)
 //   - scenes: runs the scenes of explicit/devicetest on the GPU device over the renderer's context,
 //     with the GL errors that the device logged after its submissions (step 67.4, SPEC §27.13)
+//   - gpuloss: starts a read on the GPU device, loses the context, tells the device (Lose), reports
+//     what the read and Begin got, has the context restored and draws a scene of devicetest on a
+//     new device over it (step 67.5, SPEC §27.13)
 //   - choose: runs a small Material app through the engine and reports the kind of context its
 //     canvas ended up with, and what RunApp returned (the query parameter "poison" makes
 //     getContext("webgl2") answer null, as a browser without WebGL 2 does)

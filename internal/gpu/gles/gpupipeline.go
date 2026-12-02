@@ -79,7 +79,7 @@ func (p *gpuPipeline) Destroy() {
 	p.destroyed = true
 	d := p.d
 	delete(d.pipelines, p)
-	if d.closed {
+	if d.gone() {
 		return
 	}
 	if p.vao != 0 {

@@ -147,6 +147,16 @@ type glLib struct {
 	blendEquationSeparateiFn func(buf, modeRGB, modeAlpha uint32)
 	colorMaskiFn             func(buf, r, g, b, a uint32)
 
+	// The copies and reads of the GPU device (step 67.5). A GLsync is a pointer, which syncs keeps
+	// under the uint32 name that glAPI uses.
+	fenceSyncFn      func(condition, flags uint32) uintptr
+	clientWaitSyncFn func(sync uintptr, flags uint32, timeout uint64) uint32
+	deleteSyncFn     func(sync uintptr)
+	mapBufferRangeFn func(target uint32, offset, length int, access uint32) uintptr
+	unmapBufferFn    func(target uint32) uint8
+	syncs            map[uint32]uintptr
+	nextSync         uint32
+
 	flushFn  func()
 	finishFn func()
 
@@ -214,6 +224,8 @@ func (g *glLib) glSymbols() []struct {
 		{&g.stencilFuncSeparateFn, "glStencilFuncSeparate"}, {&g.stencilOpSeparateFn, "glStencilOpSeparate"},
 		{&g.stencilMaskSeparateFn, "glStencilMaskSeparate"}, {&g.blendEquationSeparateFn, "glBlendEquationSeparate"},
 		{&g.blendColorFn, "glBlendColor"},
+		{&g.fenceSyncFn, "glFenceSync"}, {&g.clientWaitSyncFn, "glClientWaitSync"}, {&g.deleteSyncFn, "glDeleteSync"},
+		{&g.mapBufferRangeFn, "glMapBufferRange"}, {&g.unmapBufferFn, "glUnmapBuffer"},
 		{&g.flushFn, "glFlush"}, {&g.finishFn, "glFinish"},
 	}
 }
@@ -273,6 +285,7 @@ func (g *glLib) release() {
 		dl.Free(g.ids)
 		g.ids = 0
 	}
+	g.syncs = nil
 }
 
 // put copies data into the scratch memory and returns its address; 0 for no data.
@@ -662,6 +675,68 @@ func (g *glLib) colorMaski(buf uint32, r, gr, b, a bool) {
 	if g.colorMaskiFn != nil {
 		g.colorMaskiFn(buf, b2u(r), b2u(gr), b2u(b), b2u(a))
 	}
+}
+
+func (g *glLib) fenceSync() uint32 {
+	sync := g.fenceSyncFn(glSyncGPUCommandsComplete, 0)
+	if sync == 0 {
+		return 0
+	}
+	if g.syncs == nil {
+		g.syncs = map[uint32]uintptr{}
+	}
+	g.nextSync++
+	if g.nextSync == 0 {
+		g.nextSync = 1
+	}
+	g.syncs[g.nextSync] = sync
+	return g.nextSync
+}
+
+func (g *glLib) clientWaitSync(sync uint32) (signaled, failed bool) {
+	s, ok := g.syncs[sync]
+	if !ok {
+		return false, true
+	}
+	switch g.clientWaitSyncFn(s, 0, 0) {
+	case glAlreadySignaled, glConditionSatisfied:
+		return true, false
+	case glWaitFailed:
+		return false, true
+	}
+	return false, false
+}
+
+func (g *glLib) deleteSync(sync uint32) {
+	if s, ok := g.syncs[sync]; ok {
+		g.deleteSyncFn(s)
+		delete(g.syncs, sync)
+	}
+}
+
+// getBufferSubData maps the range for reading (GL ES has no glGetBufferSubData) and copies it.
+func (g *glLib) getBufferSubData(target uint32, offset int, dst []byte) {
+	if len(dst) == 0 {
+		return
+	}
+	mem := g.mapBufferRangeFn(target, offset, len(dst), glMapReadBit)
+	if mem == 0 {
+		return
+	}
+	copy(dst, dl.Bytes(mem, len(dst)))
+	g.unmapBufferFn(target)
+}
+
+// The pixel buffer variants pass the offset where the pointer to the pixels goes: with a pixel
+// buffer bound, GL reads the pointer as an offset into it.
+func (g *glLib) readPixelsToBuffer(x, y, w, h int32, format, kind uint32, offset int) {
+	g.readPixelsFn(x, y, w, h, format, kind, uintptr(offset))
+}
+func (g *glLib) texSubImage2DFromBuffer(target uint32, level, x, y, w, h int32, format, kind uint32, offset int) {
+	g.texSubImage2DFn(target, level, x, y, w, h, format, kind, uintptr(offset))
+}
+func (g *glLib) texSubImage3DFromBuffer(target uint32, level, x, y, z, w, h, d int32, format, kind uint32, offset int) {
+	g.texSubImage3DFn(target, level, x, y, z, w, h, d, format, kind, uintptr(offset))
 }
 
 func (g *glLib) flush()  { g.flushFn() }

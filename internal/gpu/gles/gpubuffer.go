@@ -17,8 +17,11 @@ type gpuBuffer struct {
 	// the buffer does not have.
 	data, index uint32
 	// shadow keeps the bytes of a buffer that is only copied into and out of: a read-back buffer,
-	// which a texture is read into on the CPU (SPEC §27.13 rule 5).
+	// which a texture is read into on the CPU (SPEC §27.13 rule 5), or a staging buffer, which a copy
+	// into an index buffer or a texture takes its bytes from (gpucopy.go). stale says that a copy from
+	// a buffer without one wrote into it on the GPU, so that it no longer holds the bytes.
 	shadow    []byte
+	stale     bool
 	destroyed bool
 }
 
@@ -37,6 +40,9 @@ func (b *gpuBuffer) Destroy() {
 	}
 	b.destroyed = true
 	b.d.st.forgetBuffer(b.data)
+	if b.d.lost {
+		b.data, b.index = 0, 0 // they went with the context
+	}
 	if b.data != 0 {
 		b.d.gl.deleteBuffer(b.data)
 		b.data = 0
@@ -103,14 +109,33 @@ func (d *GPUDevice) WriteBuffer(b explicit.Buffer, offset int, data []byte) {
 	if offset < 0 || offset+len(data) > gb.size {
 		panic(errors.New(tagGLDeviceWriteOutOfRange, "the write is outside the buffer", "offset", offset, "bytes", len(data), "size", gb.size))
 	}
-	if len(data) == 0 || gb.destroyed || d.closed {
+	if len(data) == 0 || gb.destroyed || d.gone() {
 		return
 	}
+	d.writeBufferGL(gb, offset, data)
+}
+
+// bytes returns the bytes of a buffer that keeps them in Go, or nil.
+func (b *gpuBuffer) bytes() []byte {
+	if b.stale {
+		return nil
+	}
+	return b.shadow
+}
+
+// writeIndex writes data into the index buffer of a buffer at offset. The element array binding is state
+// of the vertex array, so the 2D renderer's vertex array is unbound first.
+func (d *GPUDevice) writeIndex(b *gpuBuffer, offset int, data []byte) {
+	d.dev.BindVertexArray(0)
+	d.gl.bindBuffer(glElementArrayBuffer, b.index)
+	d.gl.bufferSubData(glElementArrayBuffer, offset, data)
+	d.gl.bindBuffer(glElementArrayBuffer, 0)
+}
+
+// writeBufferGL writes data into each GL buffer of a buffer at offset, and into its copy in Go.
+func (d *GPUDevice) writeBufferGL(gb *gpuBuffer, offset int, data []byte) {
 	if gb.index != 0 {
-		d.dev.BindVertexArray(0)
-		d.gl.bindBuffer(glElementArrayBuffer, gb.index)
-		d.gl.bufferSubData(glElementArrayBuffer, offset, data)
-		d.gl.bindBuffer(glElementArrayBuffer, 0)
+		d.writeIndex(gb, offset, data)
 	}
 	if gb.data != 0 {
 		d.gl.bindBuffer(glArrayBuffer, gb.data)

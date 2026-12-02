@@ -31,6 +31,17 @@ type fakeGL struct {
 	fbStatus      uint32 // glFramebufferComplete when 0
 	// formatSamples are the sample counts of an internal format; {4} for a format not in it.
 	formatSamples map[uint32][]int32
+	// Fences: a fence is signaled at its signalAfter+1-th clientWaitSync, never with neverSignal;
+	// failWait makes every wait fail (a lost context).
+	signalAfter int
+	neverSignal bool
+	failWait    bool
+	waits       map[uint32]int
+	// keepData makes the fake keep the bytes of its buffers (bound, data), so that what is copied
+	// and read back can be checked; off, a benchmark of the 2D renderer allocates nothing for them.
+	keepData bool
+	bound    map[uint32]uint32
+	data     map[uint32][]byte
 	// ints are the answers of getInteger for the names that the switch below does not know;
 	// 0 for a name not in it.
 	ints map[uint32]int32
@@ -294,14 +305,42 @@ func (g *fakeGL) uniform4fv(l int32, v []float32)       { g.rec("uniform4fv", l,
 func (g *fakeGL) uniformMatrix3fv(l int32, v []float32) { g.rec("uniformMatrix3fv", l, len(v)) }
 func (g *fakeGL) uniformMatrix4fv(l int32, v []float32) { g.rec("uniformMatrix4fv", l, len(v)) }
 
-func (g *fakeGL) genBuffer() uint32      { g.rec("genBuffer"); return g.gen("buffer") }
-func (g *fakeGL) deleteBuffer(b uint32)  { g.rec("deleteBuffer", b); g.del("buffer", b) }
-func (g *fakeGL) bindBuffer(t, b uint32) { g.rec("bindBuffer", t, b) }
+func (g *fakeGL) genBuffer() uint32 { g.rec("genBuffer"); return g.gen("buffer") }
+func (g *fakeGL) deleteBuffer(b uint32) {
+	g.rec("deleteBuffer", b)
+	g.del("buffer", b)
+	delete(g.data, b)
+	for t, bound := range g.bound {
+		if bound == b {
+			delete(g.bound, t)
+		}
+	}
+}
+func (g *fakeGL) bindBuffer(t, b uint32) {
+	g.rec("bindBuffer", t, b)
+	if g.keepData {
+		if g.bound == nil {
+			g.bound = map[uint32]uint32{}
+		}
+		g.bound[t] = b
+	}
+}
 func (g *fakeGL) bufferData(t uint32, size int, data []byte, u uint32) {
 	g.rec("bufferData", t, size, len(data), u)
+	if g.keepData {
+		if g.data == nil {
+			g.data = map[uint32][]byte{}
+		}
+		buf := make([]byte, size)
+		copy(buf, data)
+		g.data[g.bound[t]] = buf
+	}
 }
 func (g *fakeGL) bufferSubData(t uint32, off int, data []byte) {
 	g.rec("bufferSubData", t, off, len(data))
+	if buf := g.data[g.bound[t]]; buf != nil {
+		copy(buf[off:], data)
+	}
 }
 func (g *fakeGL) genVertexArray() uint32            { g.rec("genVertexArray"); return g.gen("vao") }
 func (g *fakeGL) deleteVertexArray(a uint32)        { g.rec("deleteVertexArray", a); g.del("vao", a) }
@@ -385,6 +424,10 @@ func (g *fakeGL) bindBufferRange(t, i, b uint32, off, size int) {
 }
 func (g *fakeGL) copyBufferSubData(rt, wt uint32, ro, wo, size int) {
 	g.rec("copyBufferSubData", rt, wt, ro, wo, size)
+	src, dst := g.data[g.bound[rt]], g.data[g.bound[wt]]
+	if src != nil && dst != nil {
+		copy(dst[wo:wo+size], src[ro:ro+size])
+	}
 }
 func (g *fakeGL) genSampler() uint32      { g.rec("genSampler"); return g.gen("sampler") }
 func (g *fakeGL) deleteSampler(s uint32)  { g.rec("deleteSampler", s); g.del("sampler", s) }
@@ -472,6 +515,43 @@ func (g *fakeGL) blendFuncSeparatei(buf, a, b, c, d uint32) {
 }
 func (g *fakeGL) blendEquationSeparatei(buf, a, b uint32) { g.rec("blendEquationSeparatei", buf, a, b) }
 func (g *fakeGL) colorMaski(buf uint32, r, gr, b, a bool) { g.rec("colorMaski", buf, r, gr, b, a) }
+
+func (g *fakeGL) fenceSync() uint32 { g.rec("fenceSync"); return g.gen("sync") }
+func (g *fakeGL) clientWaitSync(sync uint32) (signaled, failed bool) {
+	g.rec("clientWaitSync", sync)
+	if g.failWait {
+		return false, true
+	}
+	if g.waits == nil {
+		g.waits = map[uint32]int{}
+	}
+	n := g.waits[sync]
+	g.waits[sync] = n + 1
+	return !g.neverSignal && n >= g.signalAfter, false
+}
+func (g *fakeGL) deleteSync(sync uint32) {
+	g.rec("deleteSync", sync)
+	g.del("sync", sync)
+	delete(g.waits, sync)
+}
+func (g *fakeGL) getBufferSubData(t uint32, off int, dst []byte) {
+	g.rec("getBufferSubData", t, off, len(dst))
+	if buf := g.data[g.bound[t]]; buf != nil {
+		copy(dst, buf[off:])
+	}
+}
+func (g *fakeGL) readPixelsToBuffer(x, y, w, h int32, format, kind uint32, off int) {
+	g.rec("readPixelsToBuffer", x, y, w, h, format, kind, off)
+	if buf := g.data[g.bound[glPixelPackBuffer]]; buf != nil {
+		copy(buf[off:], g.pixels)
+	}
+}
+func (g *fakeGL) texSubImage2DFromBuffer(t uint32, level, x, y, w, h int32, format, kind uint32, off int) {
+	g.rec("texSubImage2DFromBuffer", t, level, x, y, w, h, format, kind, off)
+}
+func (g *fakeGL) texSubImage3DFromBuffer(t uint32, level, x, y, z, w, h, d int32, format, kind uint32, off int) {
+	g.rec("texSubImage3DFromBuffer", t, level, x, y, z, w, h, d, format, kind, off)
+}
 
 func (g *fakeGL) flush()  { g.rec("flush") }
 func (g *fakeGL) finish() { g.rec("finish") }

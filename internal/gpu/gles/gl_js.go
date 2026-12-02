@@ -162,6 +162,10 @@ type glFns struct {
 	stencilMaskSeparate            js.Value
 	blendEquationSeparate          js.Value
 	blendColor                     js.Value
+	fenceSync                      js.Value
+	clientWaitSync                 js.Value
+	deleteSync                     js.Value
+	getBufferSubData               js.Value
 	flush                          js.Value
 	finish                         js.Value
 }
@@ -296,6 +300,10 @@ func loadWebGL(gl js.Value) (*glJS, error) {
 		stencilMaskSeparate:            bind("stencilMaskSeparate"),
 		blendEquationSeparate:          bind("blendEquationSeparate"),
 		blendColor:                     bind("blendColor"),
+		fenceSync:                      bind("fenceSync"),
+		clientWaitSync:                 bind("clientWaitSync"),
+		deleteSync:                     bind("deleteSync"),
+		getBufferSubData:               bind("getBufferSubData"),
 		flush:                          bind("flush"),
 		finish:                         bind("finish"),
 	}
@@ -845,6 +853,44 @@ func enums(v []uint32) []any {
 		out[i] = n
 	}
 	return out
+}
+
+// A WebGLSync is kept in the table of objects, as the others are.
+func (g *glJS) fenceSync() uint32 {
+	return g.create(g.f.fenceSync.Invoke(glSyncGPUCommandsComplete, 0))
+}
+func (g *glJS) clientWaitSync(sync uint32) (signaled, failed bool) {
+	s := g.obj(sync)
+	if !s.Truthy() {
+		return false, true
+	}
+	switch uint32(g.f.clientWaitSync.Invoke(s, 0, 0).Int()) {
+	case glAlreadySignaled, glConditionSatisfied:
+		return true, false
+	case glWaitFailed:
+		return false, true
+	}
+	return false, false
+}
+func (g *glJS) deleteSync(sync uint32) { g.drop(g.f.deleteSync, sync) }
+func (g *glJS) getBufferSubData(target uint32, offset int, dst []byte) {
+	if len(dst) == 0 {
+		return
+	}
+	g.scratch.ensure(len(dst))
+	g.f.getBufferSubData.Invoke(target, offset, g.scratch.u8, 0, len(dst))
+	js.CopyBytesToGo(dst, g.scratch.u8)
+}
+
+// The pixel buffer variants are WebGL 2's overloads that take a GLintptr offset.
+func (g *glJS) readPixelsToBuffer(x, y, w, h int32, format, kind uint32, offset int) {
+	g.f.readPixels.Invoke(x, y, w, h, format, kind, offset)
+}
+func (g *glJS) texSubImage2DFromBuffer(target uint32, level, x, y, w, h int32, format, kind uint32, offset int) {
+	g.f.texSubImage2D.Invoke(target, level, x, y, w, h, format, kind, offset)
+}
+func (g *glJS) texSubImage3DFromBuffer(target uint32, level, x, y, z, w, h, d int32, format, kind uint32, offset int) {
+	g.f.texSubImage3D.Invoke(target, level, x, y, z, w, h, d, format, kind, offset)
 }
 
 func (g *glJS) flush()  { g.f.flush.Invoke() }

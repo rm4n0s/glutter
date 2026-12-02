@@ -17,8 +17,10 @@ type gpuEncoder struct {
 	pass *gpuPass
 	// err is the first thing that failed (a framebuffer that is not complete); Submit returns it.
 	err error
-	// done are the functions that run from Poll after Submit: the reads and OnComplete, in order.
-	done []func()
+	// pending are the reads of the encoder, which Submit hands to Poll, and complete its OnComplete
+	// functions, for which Submit makes a fence after its commands (gpuread.go).
+	pending  []pendingWork
+	complete []func()
 }
 
 var _ explicit.Encoder = (*gpuEncoder)(nil)
@@ -89,7 +91,7 @@ func (e *gpuEncoder) BeginRenderPass(desc explicit.PassDesc) explicit.Pass {
 	d.limits.CheckTimestamps(d.features, desc.Timestamps)
 	p := &gpuPass{e: e, desc: desc}
 	e.pass = p
-	if d.closed {
+	if d.gone() {
 		p.broken = true
 		return p
 	}
@@ -409,7 +411,7 @@ func (p *gpuPass) End() {
 	e := p.e
 	e.pass = nil
 	d := e.d
-	if p.broken {
+	if p.broken || d.gone() {
 		return
 	}
 	g := d.gl
@@ -430,10 +432,7 @@ func (p *gpuPass) End() {
 			g.bindFramebuffer(glDrawFramebuffer, dst)
 			d.dev.state.framebuffer = unknownFramebuffer
 			g.readBuffer(glColorAttachment0 + uint32(i))
-			if d.st.scissorSet && d.st.scissorOn || !d.st.scissorSet {
-				g.disable(glScissorTest)
-				d.st.scissorOn, d.st.scissorSet = false, true
-			}
+			d.scissorOff()
 			g.blitFramebuffer(0, 0, int32(p.size.X), int32(p.size.Y), 0, 0, int32(p.size.X), int32(p.size.Y), glColorBufferBit, glNearest)
 			g.readBuffer(glColorAttachment0)
 			d.bindFramebuffer(p.fbo)
@@ -462,7 +461,7 @@ func (p *gpuPass) End() {
 func (p *gpuPass) prepare(baseVertex, firstInstance int) bool {
 	d := p.e.d
 	pl := p.pipeline
-	if p.broken || pl == nil || pl.destroyed || d.closed {
+	if p.broken || pl == nil || pl.destroyed || d.gone() {
 		return false
 	}
 	g := d.gl
@@ -740,13 +739,11 @@ func vertexFormat(f explicit.VertexFormat) (size int32, kind uint32, normalized,
 	return 4, glFloat, false, false
 }
 
-// OnComplete implements explicit.Encoder: fn runs from Poll after Submit (GL runs the commands in order,
-// and the device's reads wait for them).
-func (e *gpuEncoder) OnComplete(fn func()) { e.done = append(e.done, fn) }
-
 // Submit implements explicit.Encoder: it puts the context back as the 2D renderer expects it, then hands
-// the reads and the OnComplete functions to Poll. It returns what failed while encoding
-// (GLDeviceFramebufferIncomplete), and GLDeviceFrameNotOpen for an encoder that is not the open one.
+// the reads and a fence for the OnComplete functions to Poll, and asks opts.Soon for it. It returns what
+// failed while encoding (GLDeviceFramebufferIncomplete, GPUFeatureUnavailable), GPUDeviceLost when the
+// context was lost while the encoder was open, and GLDeviceFrameNotOpen for an encoder that is not the
+// open one. No done or OnComplete function runs inside it.
 func (e *gpuEncoder) Submit() error {
 	d := e.d
 	if d.open != e {
@@ -756,13 +753,31 @@ func (e *gpuEncoder) Submit() error {
 		e.pass.End()
 	}
 	d.open = nil
-	if !d.closed {
+	if !d.gone() {
 		d.restore()
 	}
-	d.ready = append(d.ready, e.done...)
-	e.done = nil
-	if len(d.ready) > 0 && d.opts.Soon != nil {
+	if len(e.complete) > 0 {
+		fns := e.complete
+		w := pendingWork{sync: lostFence, done: func([]byte, error) {
+			for _, fn := range fns {
+				fn()
+			}
+		}}
+		switch {
+		case d.closed:
+			w.sync = 0
+		case !d.lost:
+			w.sync = d.fence()
+		}
+		e.pending = append(e.pending, w)
+	}
+	d.pending = append(d.pending, e.pending...)
+	e.pending, e.complete = nil, nil
+	if len(d.pending) > 0 && d.opts.Soon != nil {
 		d.opts.Soon(d.Poll)
+	}
+	if d.lost && e.err == nil {
+		return errors.New(explicit.TagGPUDeviceLost, "the WebGL context was lost while the encoder was open", "cause", d.lostCause)
 	}
 	return e.err
 }
@@ -819,72 +834,6 @@ func (d *GPUDevice) restore() {
 			d.opts.Log.Error("the GL device made a GL error", "gl_error", fmt.Sprintf("0x%x", code))
 		}
 	}
-}
-
-// Poll runs the functions that are ready: the done functions of the reads and the OnComplete functions
-// of the submissions so far. Nothing runs inside the call that asked for it; Poll is called from the
-// event loop (opts.Soon) or by the owner.
-//
-// Flutter: no counterpart
-func (d *GPUDevice) Poll() {
-	ready := d.ready
-	d.ready = nil
-	for _, fn := range ready {
-		fn()
-	}
-}
-
-// ReadTexture implements explicit.Encoder: the rectangle is read when the call is made (the commands
-// before it have run, GL being in order) and done gets it from Poll after Submit.
-func (e *gpuEncoder) ReadTexture(src explicit.Texture, r image.Rectangle, done func(*image.RGBA, error)) {
-	t := e.d.texture(src)
-	e.d.limits.CheckRead(t.desc, false)
-	data, rowBytes, err := e.d.readPixels(t, r)
-	e.done = append(e.done, func() {
-		if err != nil {
-			done(nil, err)
-			return
-		}
-		done(unpackRGBA(data, rowBytes, r.Dx(), r.Dy(), t.desc.Format), nil)
-	})
-}
-
-// ReadTextureBytes implements explicit.Encoder: as ReadTexture, with the bytes of the format.
-func (e *gpuEncoder) ReadTextureBytes(src explicit.Texture, r image.Rectangle, done func([]byte, int, error)) {
-	t := e.d.texture(src)
-	e.d.limits.CheckRead(t.desc, true)
-	data, rowBytes, err := e.d.readPixels(t, r)
-	e.done = append(e.done, func() { done(data, rowBytes, err) })
-}
-
-// readPixels reads the rectangle of a texture (a level or layer view) as the bytes of its format, the
-// rows packed, the top row first. readPixels in WebGL 2 promises four channels of bytes, floats or
-// unsigned integers, so the pixels are read in one of those and repacked (gpuread.go).
-// TODO(step 67.5): read into a pixel pack buffer behind a fence, without blocking.
-func (d *GPUDevice) readPixels(t *gpuTexture, r image.Rectangle) ([]byte, int, error) {
-	f := t.desc.Format
-	rowBytes := r.Dx() * f.BytesPerPixel()
-	if d.closed || t.destroyed || (t.parent != nil && t.parent.destroyed) || r.Empty() {
-		return make([]byte, rowBytes*max(r.Dy(), 0)), rowBytes, nil
-	}
-	var key fboKey
-	key.colors[0] = attachmentOf(t)
-	fbo, err := d.framebuffer(key, 1)
-	if err != nil {
-		return nil, 0, err
-	}
-	format, kind, bpp := readFormat(f)
-	raw := make([]byte, r.Dx()*r.Dy()*bpp)
-	g := d.gl
-	g.bindFramebuffer(glReadFramebuffer, fbo)
-	d.dev.state.framebuffer = unknownFramebuffer // the read and draw bindings differ now
-	g.readPixels(int32(r.Min.X), int32(r.Min.Y), int32(r.Dx()), int32(r.Dy()), format, kind, raw)
-	if p := d.open; p != nil && p.pass != nil && !p.pass.broken {
-		d.bindFramebuffer(p.pass.fbo)
-	} else {
-		d.bindFramebuffer(0)
-	}
-	return repack(raw, f, r.Dx()*r.Dy()), rowBytes, nil
 }
 
 // unknownFramebuffer is what the 2D device's cache of the framebuffer binding holds when the read and the

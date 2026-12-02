@@ -73,9 +73,9 @@ func compatPass(h *harness) (*gpu.RenderPass, *gpu.Buffer) {
 	return h.d.NewCommandEncoder().BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.RenderPassColorAttachment{{View: color.View()}}}), buf
 }
 
-// TestTheRulesOfACompatibilityDeviceForTheEncoding: rule 2 (one range of mip levels of a texture in a draw) and rule
-// 5 (a texture is copied only into a read-back buffer) of SPEC §27.13 are programmer errors on a compatibility device
-// and nothing on a full one.
+// TestTheRulesOfACompatibilityDeviceForTheEncoding: rule 2 (one range of mip levels of a texture in a draw), rule
+// 5 (a texture is copied only into a read-back buffer) and the copies into an index buffer (only from a buffer of
+// copies) of SPEC §27.13 are programmer errors on a compatibility device and nothing on a full one.
 func TestTheRulesOfACompatibilityDeviceForTheEncoding(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -93,6 +93,12 @@ func TestTheRulesOfACompatibilityDeviceForTheEncoding(t *testing.T) {
 		}, true},
 		{"rule 5: a copy into a read-back buffer", func(h *harness) func() {
 			return h.copyInto(gpu.BufferUsageCopySrc | gpu.BufferUsageCopyDst)
+		}, false},
+		{"a copy into an index buffer from a vertex buffer", func(h *harness) func() {
+			return h.copyIntoIndex(gpu.BufferUsageCopySrc | gpu.BufferUsageVertex)
+		}, true},
+		{"a copy into an index buffer from a buffer of copies", func(h *harness) func() {
+			return h.copyIntoIndex(gpu.BufferUsageCopySrc | gpu.BufferUsageCopyDst)
 		}, false},
 	}
 	for _, tt := range tests {
@@ -141,6 +147,13 @@ func (h *harness) copyInto(usage gpu.BufferUsage) func() {
 	return func() {
 		h.d.NewCommandEncoder().CopyTextureToBuffer(gpu.TextureCopy{Texture: tex}, gpu.BufferCopy{Buffer: buf, Layout: gpu.DataLayout{BytesPerRow: 256}}, gpu.Extent3D{Width: 4, Height: 4, DepthOrArrayLayers: 1})
 	}
+}
+
+// copyIntoIndex returns a copy from a new buffer of the usage into an index buffer.
+func (h *harness) copyIntoIndex(usage gpu.BufferUsage) func() {
+	src := must(h.d.NewBuffer(gpu.BufferDesc{Size: 64, Usage: usage}))
+	dst := must(h.d.NewBuffer(gpu.BufferDesc{Size: 64, Usage: gpu.BufferUsageIndex | gpu.BufferUsageCopyDst}))
+	return func() { h.d.NewCommandEncoder().CopyBufferToBuffer(src, 0, dst, 0, 64) }
 }
 
 // The calls that a frame makes many times (the commands of a pass, the views of a texture, the writes of the queue)

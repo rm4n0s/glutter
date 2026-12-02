@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/explicit/devicetest"
 	"github.com/rm4n0s/glutter/internal/gpu/gles/resourcetest"
 	"github.com/rm4n0s/glutter/internal/gpu/gputest"
@@ -270,13 +271,9 @@ func TestBrowserGPUDeviceResources(t *testing.T) {
 	})
 }
 
-// copiesStep is the scene of devicetest that step 67.5 makes pass: the copies between buffers and
-// textures, which the device of step 67.4 has not.
-const copiesStep = "copies between buffers and textures"
-
-// TestBrowserGPUDeviceScenes runs the scenes that every backend runs (SPEC §27.12) on the GPU device of
-// step 67.4 over WebGL 2 in each browser: every scene passes or is skipped by a feature that WebGL 2 has
-// not (named in the output), with no GL error after any submission. The copies are step 67.5's.
+// TestBrowserGPUDeviceScenes runs the scenes that every backend runs (SPEC §27.12) on the GPU device over
+// WebGL 2 in each browser: every scene passes or is skipped by a feature that WebGL 2 has not (named in
+// the output), with no GL error after any submission.
 func TestBrowserGPUDeviceScenes(t *testing.T) {
 	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
 		var res struct {
@@ -304,9 +301,6 @@ func TestBrowserGPUDeviceScenes(t *testing.T) {
 				if r.Skipped != "" {
 					skipped = append(skipped, r.Name+" ("+r.Skipped+")")
 					t.Skip(r.Skipped)
-				}
-				if strings.HasPrefix(r.Name, copiesStep) {
-					t.Skip("the copies are step 67.5's")
 				}
 				for _, f := range r.Failures {
 					t.Error(f)
@@ -464,6 +458,40 @@ func TestBrowserRestoreAsksForAFrame(t *testing.T) {
 		}
 		if got.FramesAfter <= got.FramesWhileOff {
 			t.Errorf("no frame was asked for after the restoration: %d while lost, %d after", got.FramesWhileOff, got.FramesAfter)
+		}
+	})
+}
+
+// TestBrowserGPUDeviceLost loses the WebGL context under the GPU device while a read waits, in each
+// browser: the read gets GPUDeviceLost from Poll, Begin fails with it, and after the restoration a new
+// device over the context draws a scene of devicetest (SPEC §27.13, "Loss"; step 67.5).
+func TestBrowserGPUDeviceLost(t *testing.T) {
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Error      string                      `json:"error"`
+			ReadDone   bool                        `json:"readDone"`
+			ReadError  struct{ Tag, Route string } `json:"readError"`
+			BeginError struct{ Tag string }        `json:"beginError"`
+			Restored   int                         `json:"restored"`
+			Scene      devicetest.Result           `json:"scene"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"gpuloss"}}, 2*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.Error != "" {
+			t.Fatal(res.Error)
+		}
+		if !res.ReadDone || res.ReadError.Tag != explicit.TagGPUDeviceLost || !strings.Contains(res.ReadError.Route, "GPUDevice.Poll.GPUDeviceLost") {
+			t.Errorf("the waiting read: done %v, error %+v; want GPUDeviceLost from GPUDevice.Poll", res.ReadDone, res.ReadError)
+		}
+		if res.BeginError.Tag != explicit.TagGPUDeviceLost {
+			t.Errorf("Begin on the lost device: %q, want GPUDeviceLost", res.BeginError.Tag)
+		}
+		if res.Restored != 1 {
+			t.Errorf("the restoration reached the renderer %d times, want 1", res.Restored)
+		}
+		if res.Scene.Name == "" || res.Scene.Skipped != "" || len(res.Scene.Failures) > 0 {
+			t.Errorf("the scene on the new device: %+v", res.Scene)
 		}
 	})
 }

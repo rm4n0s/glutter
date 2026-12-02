@@ -89,6 +89,11 @@ func (t *gpuTexture) Destroy() {
 		return
 	}
 	t.destroyed = true
+	delete(t.d.textures, t)
+	if t.d.lost {
+		t.id, t.fbos = 0, nil // they went with the context
+		return
+	}
 	if !t.d.closed {
 		t.d.dropFramebuffers(t)
 		t.d.st.forgetTexture(t.id)
@@ -99,7 +104,6 @@ func (t *gpuTexture) Destroy() {
 		t.d.gl.deleteTexture(t.id)
 	}
 	t.id = 0
-	delete(t.d.textures, t)
 }
 
 // textureTarget is the GL target of a texture of the kind.
@@ -206,7 +210,7 @@ func (d *GPUDevice) texture(t explicit.Texture) *gpuTexture {
 // a time; arrays and 3D textures in one call. A texture that cannot be written (a depth format, a
 // renderbuffer) is left alone.
 func (d *GPUDevice) upload(t *gpuTexture, level int, origin, size [3]int, data []byte, bytesPerRow, rowsPerImage int) {
-	if t.destroyed || d.closed || t.target == glRenderbuffer || !t.desc.Format.CanBeWritten() || len(data) == 0 {
+	if t.destroyed || d.gone() || t.target == glRenderbuffer || !t.desc.Format.CanBeWritten() || len(data) == 0 {
 		return
 	}
 	if p := t.parent; p != nil && p.destroyed {
@@ -294,10 +298,12 @@ func (s *gpuSampler) Destroy() {
 		return
 	}
 	s.destroyed = true
-	s.d.st.forgetSampler(s.id)
-	s.d.gl.deleteSampler(s.id)
-	s.id = 0
 	delete(s.d.samplers, s)
+	if !s.d.lost {
+		s.d.st.forgetSampler(s.id)
+		s.d.gl.deleteSampler(s.id)
+	}
+	s.id = 0
 }
 
 // NewSampler implements explicit.Device.

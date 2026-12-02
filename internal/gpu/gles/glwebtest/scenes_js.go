@@ -22,7 +22,7 @@ type scenesResult struct {
 	GLErrors []string `json:"glErrors"`
 }
 
-// scenes runs the scenes of devicetest on the GPU device of step 67.4 over the WebGL 2 context of a
+// scenes runs the scenes of devicetest on the GPU device over the WebGL 2 context of a
 // renderer (SPEC §27.13), as gpuwebtest runs them on WebGPU: a scene that needs a feature the device has
 // not is skipped by that feature. The reads are delivered by Poll, which Settle calls between the
 // browser's tasks.

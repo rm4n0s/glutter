@@ -40,10 +40,12 @@ func run() error {
 		postResult(resources())
 	case "scenes":
 		postResult(scenes())
+	case "gpuloss":
+		postResult(gpuLoss())
 	case "choose", "restore":
 		return engineApp(mode)
 	default:
-		return errors.New(tagGLWebTestModeUnknown, "the query parameter mode is not parity, issue, unavailable, loss, glsl, resources, scenes, choose or restore", "mode", mode)
+		return errors.New(tagGLWebTestModeUnknown, "the query parameter mode is not parity, issue, unavailable, loss, glsl, resources, scenes, gpuloss, choose or restore", "mode", mode)
 	}
 	// The result is posted by an asynchronous call: the program stays until the test has it, so
 	// that its ending is not taken for the program's failure.

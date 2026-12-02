@@ -173,6 +173,20 @@ type glAPI interface {
 	blendEquationSeparatei(buf, modeRGB, modeAlpha uint32)
 	colorMaski(buf uint32, r, g, b, a bool)
 
+	// The GPU device's copies and reads (step 67.5). fenceSync makes a fence after the commands so far
+	// (SYNC_GPU_COMMANDS_COMPLETE); clientWaitSync asks it without waiting (a timeout of 0) whether
+	// it is signaled, and failed says the wait failed (a lost context); deleteSync deletes it.
+	// getBufferSubData reads the buffer bound to the target into dst (WebGL's call; GL ES maps the
+	// range for reading and copies it). The ...FromBuffer calls and readPixelsToBuffer take a byte
+	// offset into the PIXEL_UNPACK_BUFFER or PIXEL_PACK_BUFFER that is bound instead of the pixels.
+	fenceSync() uint32
+	clientWaitSync(sync uint32) (signaled, failed bool)
+	deleteSync(sync uint32)
+	getBufferSubData(target uint32, offset int, dst []byte)
+	readPixelsToBuffer(x, y, w, h int32, format, kind uint32, offset int)
+	texSubImage2DFromBuffer(target uint32, level, x, y, w, h int32, format, kind uint32, offset int)
+	texSubImage3DFromBuffer(target uint32, level, x, y, z, w, h, depth int32, format, kind uint32, offset int)
+
 	flush()
 	finish()
 }

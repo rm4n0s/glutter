@@ -119,7 +119,9 @@ func (b *Buffer) sameDevice(d *Device) bool { return b != nil && b.d == d }
 
 // CopyBufferToBuffer copies size bytes (WebGPU's GPUCommandEncoder.copyBufferToBuffer). The source has
 // BufferUsageCopySrc and the destination BufferUsageCopyDst; the offsets and the size are multiples of 4, the
-// ranges are inside the buffers, and the buffers are two.
+// ranges are inside the buffers, and the buffers are two. On a compatibility device (Features.Compatibility) an index buffer
+// is copied into only from a buffer whose usage is BufferUsageCopySrc|BufferUsageCopyDst and nothing else: WebGL
+// copies nothing between an index buffer and another on the GPU (SPEC §27.13).
 //
 // Flutter: no counterpart
 func (e *CommandEncoder) CopyBufferToBuffer(src *Buffer, srcOffset int, dst *Buffer, dstOffset, size int) {
@@ -136,6 +138,11 @@ func (e *CommandEncoder) CopyBufferToBuffer(src *Buffer, srcOffset int, dst *Buf
 	misuse(srcOffset >= 0 && dstOffset >= 0 && size >= 0 && srcOffset+size <= src.size && dstOffset+size <= dst.size, call,
 		"the ranges of a copy are inside the buffers", "src_offset", srcOffset, "dst_offset", dstOffset, "size", size, "src", src.size, "dst", dst.size)
 	misuse(src != dst, call, "a buffer is not copied onto itself")
+	if e.d.feat.Compatibility && dst != nil && src != nil && dst.usage&BufferUsageIndex != 0 && src.usage&^(BufferUsageCopySrc|BufferUsageCopyDst) != 0 {
+		misuse(false, call, "on a compatibility device an index buffer is copied into only from a buffer of copies (BufferUsageCopySrc|BufferUsageCopyDst)",
+			"feature", "index-buffer-copy", "src_usage", int(src.usage))
+		return
+	}
 	if size == 0 {
 		return
 	}

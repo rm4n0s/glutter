@@ -522,7 +522,7 @@ func TestSubmitPutsTheContextBack(t *testing.T) {
 }
 
 func TestReadsAndOnCompleteRunFromPoll(t *testing.T) {
-	g := &fakeGL{pixels: []byte{10, 20, 30, 40, 50, 60, 70, 80}}
+	g := &fakeGL{keepData: true, pixels: []byte{10, 20, 30, 40, 50, 60, 70, 80}}
 	d := newTestGPUDevice(t, g)
 	bgra := mustTexture(t, d, explicit.TextureDesc{Width: 2, Height: 1, Format: explicit.TextureFormatBGRA8Unorm, Usage: explicit.TextureRenderTarget | explicit.TextureCopySource})
 	enc := mustBegin(t, d)
