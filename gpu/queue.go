@@ -151,7 +151,7 @@ func (q *Queue) flushPending(r *replay) {
 // Flutter: no counterpart
 func (q *Queue) WriteBuffer(b *Buffer, offset int, data []byte) {
 	d := q.d
-	d.assertThread("Queue.WriteBuffer")
+	d.assertThreadHot("Queue.WriteBuffer")
 	if len(data) == 0 || d.lostErr != nil {
 		return
 	}
@@ -188,7 +188,7 @@ func (q *Queue) WriteBuffer(b *Buffer, offset int, data []byte) {
 // Flutter: no counterpart
 func (q *Queue) WriteTexture(dst TextureCopy, data []byte, layout DataLayout, size Extent3D) {
 	d := q.d
-	d.assertThread("Queue.WriteTexture")
+	d.assertThreadHot("Queue.WriteTexture")
 	if d.lostErr != nil || size.Width == 0 || size.Height == 0 || size.DepthOrArrayLayers == 0 {
 		return
 	}

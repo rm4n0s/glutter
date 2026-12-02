@@ -599,6 +599,52 @@ The targets of SPEC §28.6, measured on the Ryzen 9 6900HX with the Radeon RX 68
 
 What was changed for the numbers: `Gamepads.AppendPads` (a frame of a game no longer makes a slice of the pads), and the pad's listeners are no longer copied for each event (`internal/pads`).
 
+## A game on the web (step 67.13)
+
+The owner's request of 2026-12-02: the speed of a game on WebGPU in Chrome. `examples/game3d` (Coin Run: a skinned character, a PBR level with a shadow, coins, a Material HUD; the view draws at every frame) measured with `glutter-web perf` in headless Chromium 158 on WebGPU on the Radeon RX 6800M (RADV, through `--enable-features=Vulkan --use-angle=vulkan`), 15 s, through `.claude/no-nvidia.sh`. "UI thread" is the engine's build and raster of a frame (`GLUTTER_FRAME_STATS=1`): the Go code and the calls into the browser that it makes. Headless Chromium calls `requestAnimationFrame` at most 120 times a second, so the frame rate stops there; the UI thread is the number to read.
+
+| | Before | After |
+|---|---|---|
+| Release, 1536x864 at 1.25: UI thread a frame | 7.97 ms (build 3.79, raster 4.18) | **3.05 ms** (build 1.10, raster 1.95) |
+| Release, 1536x864 at 1.25: worst second, average frame | 10.18 ms | 3.37 ms |
+| Release, 1536x864 at 1.25: longest gap between two frames | 116 ms (7 gaps over 33 ms) | 46 ms (3) |
+| Release, 1536x864 at 1.25: CPU of the browser | 131% of a core | 84% |
+| Release, 1920x1080 at 1: UI thread a frame | 6.37 ms | **2.77 ms** |
+| Debug: frames a second | 16 | **120** |
+| Debug: UI thread a frame | 61.7 ms | **3.6 ms** |
+| Native Vulkan (`BenchmarkDisplayGame`, for comparison) | 0.284 ms of CPU | 0.284 ms (unchanged) |
+
+What the time went to, from a V8 profile of the release build (share of the main thread's samples), and what was done:
+
+| Before | What it was | Done |
+|---|---|---|
+| 29% | `webgpu.Device.makeBindGroup`: the explicit contract makes bind groups for one frame, so every group was made again in every frame, a descriptor built in Go property by property | the WebGPU device keeps its groups between frames (`groupcache.go`) |
+| 15% | `BeginRenderPass`: the descriptor was Go maps | the helper builds it from numbers (`beginPass`) |
+| 17% | `runtime.addspecial` and `SetFinalizer`: every JavaScript object or string that `syscall/js` makes gets a Go finalizer | gone with the two above |
+| 27% | the calls of the 3D view's draws (five a draw), each one crossing into JavaScript | a render pass is a command stream that the helper replays at `End` (`handles_js.go`); now 6% |
+| 7% | `frameBuilder.intern` hashed a paint spec of about 130 floats for every paint | a plain paint gets the zero spec without hashing it |
+| 4% (and growing with the square of the moving items) | every `Item.SetTransform` made `Scene.Bounds` walk every item, because the view gives the bounds to the camera at each change | the bounds stay exact with a union when the item was inside them: `BenchmarkMoveAThousandItemsInsideALevel`, 389 ms → 0.93 ms natively |
+| debug: 91% | `gpu`'s goroutine check walked the stack on wasm (`goid.ID`) for every command, view and write | those calls check it only where `goid.TokenIsCheap` (amd64, arm64) |
+
+What is left, after: half of the main thread is the browser's own WebGPU work (Dawn's encoding and its bindings), the 2D renderer flattens the whole scene again in every frame (24%, most of it the HUD's glyphs: `textdraw.expandIn`, 17%), and a few gaps of 40 ms a run, which the profile does not tie to a function.
+
+How to measure and how to profile:
+
+```
+# the numbers (release; -debug for a debug build; -width 1920 -height 1080 -scale 1 for the other size)
+.claude/no-nvidia.sh -- go run ./cmd/glutter-web perf -browser chromium -renderer webgpu -loads 2 -measure 15s ./examples/game3d
+
+# a V8 profile of the page: -symbols keeps the names of Go's functions in a release build, and V8 writes
+# isolate-*-v8.log into the current directory (the biggest one is the page's); the processor is Node's
+GLUTTER_WEBTEST_FLAGS="--no-sandbox --js-flags=--prof" .claude/no-nvidia.sh -- go run ./cmd/glutter-web perf -browser chromium -renderer webgpu -symbols -loads 1 -measure 15s ./examples/game3d
+node --prof-process isolate-<the biggest>-v8.log          # bottom-up, with the callers
+node --prof-process --preprocess isolate-<...>-v8.log      # JSON of every sample with its stack, for inclusive shares
+rm isolate-*-v8.log
+
+# the bounds of a scene with a thousand moving items, natively
+go test ./viewport3d -run '^$' -bench MoveAThousand
+```
+
 ## The software renderer on Linux (step 32.3)
 
 The goal of M32: on a machine with no GPU an idle app whose only change is a blinking text caret must cost at least several times less CPU with `soft` than with `gles` (Mesa's llvmpipe), which is what the Emetos report found slow (SPEC §9.6, "Decided in step 32.3"). The app is `examples/editor` (a release build), whose caret blinks twice a second; each case runs 4 seconds to settle and 20 seconds of measurement, three times. The CPU time is the user and system time of the whole process (every thread, llvmpipe's included) from `/proc/<pid>/stat`, so it is what `top` shows. The display is a headless Sway (pixman, 1280x800, the window 820x460) or Xvfb, and the GL is llvmpipe (LLVM 23.1.2, 256 bits) on both: the machine has 16 threads, so a virtual machine with a few CPUs pays more for `gles`, not less. The machine is the Ryzen 9 6900HX of "Games", through `.claude/no-nvidia.sh`, 2026-11-08.

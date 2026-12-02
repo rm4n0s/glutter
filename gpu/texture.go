@@ -211,7 +211,7 @@ type TextureView struct {
 //
 // Flutter: no counterpart
 func (t *Texture) View() *TextureView {
-	t.d.assertThread("Texture.View")
+	t.d.assertThreadHot("Texture.View")
 	t.usable("Texture.View")
 	return t.view(whole, func() explicit.Texture { return t.exp })
 }
@@ -221,7 +221,7 @@ func (t *Texture) View() *TextureView {
 //
 // Flutter: no counterpart
 func (t *Texture) LevelView(level int) *TextureView {
-	t.d.assertThread("Texture.LevelView")
+	t.d.assertThreadHot("Texture.LevelView")
 	t.usable("Texture.LevelView")
 	misuse(level >= 0 && level < t.desc.MipLevels, "Texture.LevelView", "the texture has the mip level", "level", level, "levels", t.desc.MipLevels)
 	return t.view(viewKey{level, -1}, func() explicit.Texture { return t.exp.Level(level) })
@@ -233,7 +233,7 @@ func (t *Texture) LevelView(level int) *TextureView {
 //
 // Flutter: no counterpart
 func (t *Texture) LayerView(level, layer int) *TextureView {
-	t.d.assertThread("Texture.LayerView")
+	t.d.assertThreadHot("Texture.LayerView")
 	t.usable("Texture.LayerView")
 	misuse(t.desc.Kind == explicit.TextureKind2DArray || t.desc.Kind == explicit.TextureKindCube, "Texture.LayerView", "the texture is an array or a cube")
 	misuse(level >= 0 && level < t.desc.MipLevels && layer >= 0 && layer < t.desc.Layers(), "Texture.LayerView", "the texture has the level and the layer",

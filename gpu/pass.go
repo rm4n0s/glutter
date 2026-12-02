@@ -356,9 +356,10 @@ func (p *RenderPass) SetPipeline(pipe *RenderPipeline) {
 	p.ops = append(p.ops, op{kind: opSetPipeline, rp: pipe})
 }
 
-// live checks that the pass can record.
+// live checks that the pass can record; the goroutine only where it is cheap (assertThreadHot). BeginRenderPass and
+// Submit check it everywhere.
 func (p *RenderPass) live(call string) {
-	p.d.assertThread(call)
+	p.d.assertThreadHot(call)
 	misuse(!p.ended, call, "the pass is not ended")
 }
 
@@ -717,8 +718,9 @@ func (e *CommandEncoder) BeginComputePass(desc ComputePassDesc) *ComputePass {
 	return p
 }
 
+// live checks that the pass can record; the goroutine as RenderPass.live does.
 func (p *ComputePass) live(call string) {
-	p.d.assertThread(call)
+	p.d.assertThreadHot(call)
 	misuse(!p.ended, call, "the pass is not ended")
 }
 

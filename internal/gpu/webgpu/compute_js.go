@@ -80,7 +80,7 @@ func (d *Device) NewComputeBindGroup(p explicit.ComputePipeline, group int, entr
 	if !ok || cp.d != d {
 		panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "compute pipeline"))
 	}
-	return d.makeBindGroup(cp.layouts, cp.bindings, group, entries)
+	return d.makeBindGroup(cp, cp.layouts, cp.bindings, group, entries)
 }
 
 // querySet is a GPUQuerySet of timestamps.
@@ -346,7 +346,8 @@ func (p *pass) SetIndexBuffer32(b explicit.Buffer, offset int) {
 	if !ok || ib.d != p.e.d {
 		panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "buffer"))
 	}
-	p.p.Call("setIndexBuffer", ib.buf, "uint32", offset)
+	d := p.e.d
+	d.put(opSetIndexBuffer, handleOf(d.p, ib, &ib.h, ib.buf), 1, uint32(offset))
 }
 
 // DrawIndirect implements explicit.Pass.
@@ -356,7 +357,8 @@ func (p *pass) DrawIndirect(b explicit.Buffer, offset int) {
 	if !ok || ib.d != p.e.d {
 		panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "buffer"))
 	}
-	p.p.Call("drawIndirect", ib.buf, offset)
+	d := p.e.d
+	d.put(opDrawIndirect, handleOf(d.p, ib, &ib.h, ib.buf), uint32(offset))
 }
 
 // DrawIndexedIndirect implements explicit.Pass.
@@ -366,7 +368,8 @@ func (p *pass) DrawIndexedIndirect(b explicit.Buffer, offset int) {
 	if !ok || ib.d != p.e.d {
 		panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "buffer"))
 	}
-	p.p.Call("drawIndexedIndirect", ib.buf, offset)
+	d := p.e.d
+	d.put(opDrawIndexedIndirect, handleOf(d.p, ib, &ib.h, ib.buf), uint32(offset))
 }
 
 // The tags of the errors that this file makes (rm4n0s/errors, R5).

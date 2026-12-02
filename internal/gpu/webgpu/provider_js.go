@@ -25,6 +25,8 @@ type Provider struct {
 	funcs  []js.Func
 	sup    *supply
 	codes  js.Value // the WGSL of every shader, by name
+	// handles are the handles of the helper's table that wait to be freed (handles_js.go).
+	handles handles
 
 	mu      sync.Mutex
 	devices map[int]*Device

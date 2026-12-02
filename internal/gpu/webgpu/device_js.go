@@ -33,6 +33,15 @@ type Device struct {
 	scratch    js.Value                      // a Uint8Array that data crosses into JavaScript in, reused
 	scratchLen int
 	dynamic    js.Value // a Uint32Array of the dynamic offsets of a bind group, reused
+	// groups are the bind groups made before, kept between frames (groupcache.go).
+	groups groupCache[*bindGroup]
+	// passArgs are the arguments of the helper's beginPass, reused.
+	passArgs []any
+	// cmds is the command stream of the render pass being recorded, and cmdBuf the Uint8Array of cmdLen bytes that it
+	// crosses into JavaScript in (handles_js.go).
+	cmds   []byte
+	cmdBuf js.Value
+	cmdLen int
 }
 
 var _ explicit.Device = (*Device)(nil)
@@ -123,6 +132,7 @@ func (d *Device) Close() error {
 	d.p.forget(d.id)
 	_, _ = tryCall("destroy", func() js.Value { return d.dev.Call("destroy") })
 	d.open, d.after = nil, nil
+	d.groups.forget()
 	return nil
 }
 
@@ -139,6 +149,7 @@ func (d *Device) ensureScratch(n int) {
 // buffer is a GPUBuffer.
 type buffer struct {
 	d         *Device
+	h         objHandle
 	buf       js.Value
 	size      int
 	usage     explicit.BufferUsage
@@ -159,7 +170,10 @@ func (b *buffer) Destroy() {
 		return
 	}
 	b.destroyed = true
-	b.d.retire(func() { _, _ = tryCall("destroy", func() js.Value { return b.buf.Call("destroy") }) })
+	b.d.retire(func() {
+		b.d.p.release(&b.h)
+		_, _ = tryCall("destroy", func() js.Value { return b.buf.Call("destroy") })
+	})
 }
 
 // NewBuffer implements explicit.Device. The browser's buffers are sized in multiples of four
@@ -410,6 +424,7 @@ func (d *Device) NewSampler(desc explicit.SamplerDesc) (explicit.Sampler, error)
 // pipeline is a GPURenderPipeline with the layouts of its bind groups.
 type pipeline struct {
 	d        *Device
+	h        objHandle
 	desc     explicit.PipelineDesc
 	pipe     js.Value
 	layouts  []js.Value
@@ -424,8 +439,10 @@ var _ explicit.Pipeline = (*pipeline)(nil)
 func (p *pipeline) Desc() explicit.PipelineDesc { return p.desc }
 
 // Destroy implements explicit.Pipeline: pipelines have nothing to release before the garbage
-// collector takes them.
-func (p *pipeline) Destroy() {}
+// collector takes them but their handle in the helper's table (handles_js.go).
+func (p *pipeline) Destroy() {
+	p.d.retire(func() { p.d.p.release(&p.h) })
+}
 
 // layoutEntry is the JavaScript description of one binding of a bind group layout.
 func layoutEntry(b bindingPlan) map[string]any {
@@ -560,11 +577,15 @@ func (d *Device) NewPipeline(desc explicit.PipelineDesc) (explicit.Pipeline, err
 }
 
 // bindGroup is a GPUBindGroup.
-type bindGroup struct{ g js.Value }
+type bindGroup struct {
+	g js.Value
+	h objHandle
+}
 
 var _ explicit.BindGroup = (*bindGroup)(nil)
 
-// Destroy implements explicit.BindGroup: nothing to release before the garbage collector takes it.
+// Destroy implements explicit.BindGroup: nothing to release before the garbage collector takes it. The device may
+// keep the group for a later frame (groupcache.go).
 func (b *bindGroup) Destroy() {}
 
 // NewBindGroup implements explicit.Device.
@@ -574,17 +595,24 @@ func (d *Device) NewBindGroup(p explicit.Pipeline, group int, entries []explicit
 	if !ok || vp.d != d {
 		panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "pipeline"))
 	}
-	return d.makeBindGroup(vp.layouts, vp.bindings, group, entries)
+	return d.makeBindGroup(vp, vp.layouts, vp.bindings, group, entries)
 }
 
-// makeBindGroup makes the GPUBindGroup of a group of a pipeline, a render or a compute pipeline, from
-// the layouts and the bindings it was made with.
-func (d *Device) makeBindGroup(layouts []js.Value, bindings []map[int]bindingPlan, group int, entries []explicit.Binding) (explicit.BindGroup, error) {
+// makeBindGroup makes the GPUBindGroup of a group of a pipeline (owner), a render or a compute pipeline, from
+// the layouts and the bindings it was made with, or gives the one it made before for the same entries
+// (groupcache.go).
+func (d *Device) makeBindGroup(owner any, layouts []js.Value, bindings []map[int]bindingPlan, group int, entries []explicit.Binding) (explicit.BindGroup, error) {
 	if err := d.usable(); err != nil {
 		return nil, err
 	}
 	if group < 0 || group >= len(layouts) {
 		return nil, errors.New(tagWebGPUBindGroupInvalid, "the pipeline has no such bind group", "group", group, "groups", len(layouts))
+	}
+	key, cacheable := makeGroupKey(owner, group, entries)
+	if cacheable {
+		if bg, ok := d.groups.get(key); ok {
+			return bg, nil
+		}
 	}
 	resources := make([]any, 0, len(entries))
 	for _, e := range entries {
@@ -644,7 +672,11 @@ func (d *Device) makeBindGroup(layouts []js.Value, bindings []map[int]bindingPla
 	if err != nil {
 		return nil, err
 	}
-	return &bindGroup{g: v}, nil
+	bg := &bindGroup{g: v}
+	if cacheable {
+		d.groups.put(key, bg)
+	}
+	return bg, nil
 }
 
 // NewSwapchain implements explicit.Device: the canvas of the view and its webgpu context.

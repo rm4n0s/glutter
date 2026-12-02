@@ -5272,6 +5272,7 @@ WGSL shader ──> glutter-gen ──> SPIR-V, HLSL, MSL                   (exi
 |---|---|---|
 | 67.1 | The shader generator also writes GLSL ES 3.00 | |
 | 67.2 | `gpu.Features` says what a device lacks; `GPUFeatureUnavailable` | |
+| 67.13 | The speed of a game on the web (the owner's request of 2026-12-02; done after 67.2, before 67.3) | `game3d` in Chromium |
 | 67.3 | The WebGL device: buffers, textures, samplers, limits | |
 | 67.4 | The WebGL device: pipelines, bind groups, passes, draws | |
 | 67.5 | The WebGL device: copies, read-back, a lost context | |
@@ -5468,6 +5469,23 @@ WGSL shader ──> glutter-gen ──> SPIR-V, HLSL, MSL                   (exi
 **Proof:** none. **Manual checks:** none.
 
 ---
+
+### 67.13 The speed of a game on the web (done after 67.2)
+
+**Goal:** a game on the web spends its frames on drawing, not on crossing from wasm into JavaScript; a debug build of a game runs at the display's rate.
+
+**Why:** the owner's request of 2026-12-02: "Benchmark glutter on webgpu on chrome and optimize it for FPS game". Measured with `glutter-web perf` in headless Chromium, WebGPU on the AMD GPU, `examples/game3d` (1536x864 at a ratio of 1.25): 7.97 ms of the UI thread a frame (native Vulkan: 0.28 ms of CPU), frames of up to 116 ms, and a debug build at 16 frames a second. Its number is after 67.12 so that the steps of the plan keep theirs; it was done between 67.2 and 67.3.
+
+**What was done** (SPEC §9.5 "Decided in step 67.13", §23.1, §27.2 "Threads", §27.8):
+1. `glutter-web build`, `serve` and `perf` take `-symbols`: a release build that keeps the names of the functions, for a V8 profile (`docs/PERFORMANCE.md`, "A game on the web", says how).
+2. `internal/gpu/webgpu` keeps its bind groups between frames (`groupcache.go`), begins a render pass from numbers in the helper (`beginPass`), and writes the commands of a render pass into a stream that the helper replays at `End` (`handles_js.go`), the objects named by handles.
+3. `internal/gpu/explicit`: a paint with no shader, no color filter and a fixed blend gets the zero spec without hashing it (`plainSpec`).
+4. `viewport3d`: `Scene.Bounds` stays exact without a walk over every item when an item moves inside them.
+5. `gpu`: the calls that a frame makes many times and that neither make, release nor submit check the goroutine only where `goid.TokenIsCheap` (new) says it costs nanoseconds; on wasm it walked the stack for every command.
+
+**Tests:** `internal/gpu/webgpu` `TestGroupKeysNameTheEntriesByIdentity`, `TestTheGroupCacheForgetsWhatIsNotUsed`, and the browser suite (the device scenes draw through the stream, Chromium and Firefox); `viewport3d` `TestTheBoundsOfTheSceneStayExact` and `BenchmarkMoveAThousandItemsInsideALevel`; `gpu` `TestFrequentCallsCheckTheGoroutineWhereItIsCheap`; `internal/goid` `TestTheTokenIsCheapWhenTheCalibrationFoundTheOffset` and `TestTheTokenIsNotCheapWithoutTheAssembly` (wasm).
+
+**Proof:** none (the numbers are in `docs/PERFORMANCE.md`). **Manual checks:** none.
 
 ### 67.3 The WebGL device: buffers, textures, samplers and limits
 
@@ -6046,7 +6064,7 @@ This step comes after 67.9 so that the page that `auto` falls back to (WebGL 2) 
 
 ### 67.12 Release 1.18
 
-**Goal:** 1.18 is released with steps 67.1 to 67.11.
+**Goal:** 1.18 is released with steps 67.1 to 67.11 and 67.13.
 
 **Tasks**
 1. SPEC: the version paragraph of §1 gets a 1.18 sentence; the "Scope of 1.18" paragraph says "built" instead of "planned on 2026-12-01, not built yet"; §27.13's first paragraph no longer says that nothing of it exists.

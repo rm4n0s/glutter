@@ -71,6 +71,12 @@ func tokenSlow() uint64 {
 	return ID()
 }
 
+// TokenIsCheap says whether [Token] costs nanoseconds: here, whether the calibration found the offset of the number
+// in the g. A check that runs for every command of a pass is made only when it is (package gpu).
+//
+// Flutter: no counterpart
+func TokenIsCheap() bool { return fastPath() }
+
 // fastPath is whether Token reads the number from the g (after the calibration
 // ran, and found its offset).
 func fastPath() bool {

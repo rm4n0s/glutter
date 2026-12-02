@@ -177,3 +177,10 @@ func TestTokenFallsBackToID(t *testing.T) {
 		})
 	}
 }
+
+// TokenIsCheap is the fast path of Token: true once the calibration found the offset.
+func TestTheTokenIsCheapWhenTheCalibrationFoundTheOffset(t *testing.T) {
+	if got, want := TokenIsCheap(), fastPath(); got != want {
+		t.Errorf("TokenIsCheap is %v, the fast path %v", got, want)
+	}
+}

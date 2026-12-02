@@ -151,6 +151,8 @@ type frameBuilder struct {
 	reasons map[string]bool
 	// specs interns the paint specs of the frame.
 	specs map[gpu.PaintSpec]*gpu.PaintSpec
+	// zeroSpec is the interned zero spec (plainSpec), nil until a frame asks for it.
+	zeroSpec *gpu.PaintSpec
 	// seq numbers the draw calls that read the pixels under them, which are never merged.
 	seq int
 	// layers are the groups being drawn, innermost last; culled is the depth of a group with
@@ -185,6 +187,7 @@ func (b *frameBuilder) reset(w, h int, skip bool, res *resources) {
 	// grow the table for ever.
 	if len(b.specs) > maxInternedSpecs || b.res != res {
 		clear(b.specs)
+		b.zeroSpec = nil
 	}
 	clear(b.reasons)
 	b.w, b.h, b.skip, b.res = w, h, skip, res
@@ -209,6 +212,16 @@ func (b *frameBuilder) context(c gpu.Command, outer image.Rectangle) *shapeConte
 
 // release gives back the context that the last call of context returned.
 func (b *frameBuilder) release() { b.depth-- }
+
+// plainSpec returns the interned spec of a paint with no shader, no color filter and a blend that the blend unit does:
+// the zero spec, found without hashing it. Most paints are such a color, and a spec is about 130 floats, which the map
+// of intern hashes one by one (slow in wasm: in a game's frame in Chromium the hashing was 7% of the main thread).
+func (b *frameBuilder) plainSpec() *gpu.PaintSpec {
+	if b.zeroSpec == nil {
+		b.zeroSpec = b.intern(&gpu.PaintSpec{})
+	}
+	return b.zeroSpec
+}
 
 // intern returns the one PaintSpec that equals sp.
 func (b *frameBuilder) intern(sp *gpu.PaintSpec) *gpu.PaintSpec {
@@ -478,7 +491,9 @@ func (s *shapeContext) paintWith(p *ui.Paint, useShader bool, toDevice gpu.Affin
 		return info, paintUnsupported, s.b.unsupported("blend mode " + mode.String())
 	}
 	col := p.Color()
+	plain := p.ColorFilter() == nil && !p.InvertColors() && sp.ReadBlend == 0
 	if sh := p.Shader(); useShader && sh != nil {
+		plain = false
 		if status, err := s.shaderSpec(&sp, sh, toDevice); status != paintDraw {
 			return info, status, err
 		}
@@ -491,7 +506,11 @@ func (s *shapeContext) paintWith(p *ui.Paint, useShader bool, toDevice gpu.Affin
 		a := col.A
 		info.color = [4]float32{col.R * a, col.G * a, col.B * a, a}
 	}
-	info.spec = s.b.intern(&sp)
+	if plain {
+		info.spec = s.b.plainSpec()
+	} else {
+		info.spec = s.b.intern(&sp)
+	}
 	return info, paintDraw, nil
 }
 

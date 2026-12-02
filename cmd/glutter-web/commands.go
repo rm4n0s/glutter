@@ -21,13 +21,15 @@ import (
 
 // buildFlags are the flags the commands share.
 type buildFlags struct {
-	debug bool
-	host  string
+	debug   bool
+	symbols bool
+	host    string
 }
 
 // add declares the flags; debug is the default of -debug (true for shot, whose hooks only debug builds read).
 func (b *buildFlags) add(fs *flag.FlagSet, debug bool) {
 	fs.BoolVar(&b.debug, "debug", debug, "build with -tags debug_mode, not stripped (a release build, stripped with -ldflags=-s -w, otherwise)")
+	fs.BoolVar(&b.symbols, "symbols", false, "keep the names of the functions in a release build (for a CPU profile of the browser), so it is not stripped with -s -w")
 	fs.StringVar(&b.host, "host", "", "CSS selector of the element the view fills (default: the whole page)")
 }
 
@@ -53,7 +55,7 @@ func runBuild(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	if err != nil {
 		return err
 	}
-	res, err := webtool.Build(ctx, webtool.BuildOptions{Package: pkg, OutDir: *out, Debug: bf.debug, HostElement: bf.host})
+	res, err := webtool.Build(ctx, webtool.BuildOptions{Package: pkg, OutDir: *out, Debug: bf.debug, Symbols: bf.symbols, HostElement: bf.host})
 	if err != nil {
 		return err
 	}
@@ -76,7 +78,7 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 		return errors.NewErr(tagWebServeFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }() // a temporary directory: a leftover is harmless
-	if _, err := webtool.Build(ctx, webtool.BuildOptions{Package: pkg, OutDir: dir, Debug: bf.debug, HostElement: bf.host}); err != nil {
+	if _, err := webtool.Build(ctx, webtool.BuildOptions{Package: pkg, OutDir: dir, Debug: bf.debug, Symbols: bf.symbols, HostElement: bf.host}); err != nil {
 		return err
 	}
 	ln, err := net.Listen("tcp", *addr)
@@ -167,7 +169,7 @@ func runShot(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return errors.NewErr(tagWebServeFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }() // a temporary directory: a leftover is harmless
-	if _, err := webtool.Build(ctx, webtool.BuildOptions{Package: pkg, OutDir: dir, Debug: bf.debug, HostElement: bf.host}); err != nil {
+	if _, err := webtool.Build(ctx, webtool.BuildOptions{Package: pkg, OutDir: dir, Debug: bf.debug, Symbols: bf.symbols, HostElement: bf.host}); err != nil {
 		return err
 	}
 	q := url.Values(query)
@@ -231,7 +233,7 @@ func runPerf(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			return errors.NewErr(tagWebServeFailed, err)
 		}
 		defer func() { _ = os.RemoveAll(dir) }() // a temporary directory: a leftover is harmless
-		if _, err := webtool.Build(ctx, webtool.BuildOptions{Package: fs.Arg(0), OutDir: dir, Debug: bf.debug, HostElement: bf.host}); err != nil {
+		if _, err := webtool.Build(ctx, webtool.BuildOptions{Package: fs.Arg(0), OutDir: dir, Debug: bf.debug, Symbols: bf.symbols, HostElement: bf.host}); err != nil {
 			return err
 		}
 	}

@@ -2,7 +2,8 @@
 # Measures the web numbers of SPEC §15 (the "Web" table) with release builds: the sizes of the
 # counter's and the gallery's app.wasm, the time to the first frame, the idle CPU, the frame times of
 # the gallery, a full rebuild of a gallery page, and the response of the gallery to clicks on its
-# navigation rail, in Chromium (WebGPU) and in Firefox (WebGL 2). The benchmarks of the framework alone
+# navigation rail, in Chromium (WebGPU) and in Firefox (WebGL 2); and the frames of the game
+# (examples/game3d) in Chromium. The benchmarks of the framework alone
 # are `go test -bench` (docs/PERFORMANCE.md lists them).
 #
 # Usage: scripts/perf-web.sh [-s seconds] [-l loads] [-b chromium|firefox ...]
@@ -99,6 +100,10 @@ for browser in "${browsers[@]}"; do
   perf rebuild "$browser" "$renderer" gallery -query "GLUTTER_GALLERY_PAGE=buttons&GLUTTER_GALLERY_REBUILD=1"
   # The rail is clicked twice through: the first time each page is built for the first time.
   perf clicks "$browser" "$renderer" gallery -clicks "$clicks;$clicks"
+  # The game draws at every frame and needs WebGPU (step 67.13; Firefox draws WebGL 2 here).
+  if [[ $browser == chromium ]]; then
+    perf game "$browser" "$renderer" game3d
+  fi
 done
 
 echo
@@ -151,6 +156,14 @@ cell_clicks() {
        }
        END { h = n / 2; printf "first visit of each page (%d clicks): %s; second visit (%d clicks): %s", h, stats(1, h), h, stats(h + 1, n) }' "$f"
 }
+cell_game() {
+  local f="$tmp/$1-game.txt"
+  if [[ ! -f $f ]]; then
+    echo "(WebGPU only)"
+    return
+  fi
+  echo "$(val "$f" ui_avg_ms) ms (build $(val "$f" build_avg_ms), raster $(val "$f" raster_avg_ms)); worst second $(val "$f" ui_worst_second_avg_ms) ms; $(val "$f" fps) frames per second; longest gap $(val "$f" raf_interval_max_ms) ms"
+}
 row "Renderer" "" cell_renderer
 row "Idle CPU, counter" "~0%: nothing asked for while nothing is scheduled" cell_idle
 row "Gallery animation: frame rate" "the display's refresh rate with no dropped frames" cell_anim_fps
@@ -159,6 +172,7 @@ row "UI thread per frame, full rebuild of a gallery page" "< 16 ms" cell_rebuild
 row "Start to first frame, counter, app.wasm cached" "< 1 s" cell_start
 row "Start to first frame, gallery, app.wasm cached" "< 1 s" cell_gallery_start
 row "Gallery navigation: from the release of the click to the end of the next frame" "(no target)" cell_clicks
+row "Game (examples/game3d), UI thread per frame" "(no target; docs/PERFORMANCE.md, \"A game on the web\")" cell_game
 echo
 echo "Raw output of every measurement:"
 for f in "$tmp"/*.txt; do

@@ -162,12 +162,6 @@ func TestPrimitiveAndDepthNames(t *testing.T) {
 			t.Errorf("stencilOpName(%d) = %q, want %q", o, got, want)
 		}
 	}
-	if loadOpName(explicit.LoadClear) != "clear" || loadOpName(explicit.LoadLoad) != "load" || loadOpName(explicit.LoadDontCare) != "clear" {
-		t.Error("loadOpName")
-	}
-	if storeOpName(explicit.StoreStore) != "store" || storeOpName(explicit.StoreDiscard) != "discard" {
-		t.Error("storeOpName")
-	}
 	for m, want := range map[explicit.ColorWriteMask]int{
 		explicit.ColorWriteAll: 15, explicit.ColorWriteNone: 0, explicit.ColorWriteRed: 1,
 		explicit.ColorWriteRed | explicit.ColorWriteAlpha: 9, explicit.ColorWriteGreen | explicit.ColorWriteBlue: 6,

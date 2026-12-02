@@ -40,6 +40,8 @@ func (d *Device) Begin() (explicit.Encoder, error) {
 	}
 	e := &encoder{d: d, enc: v}
 	d.open = e
+	d.groups.nextFrame()
+	d.p.freeDead()
 	return e, nil
 }
 
@@ -57,63 +59,81 @@ func (e *encoder) BeginRenderPass(desc explicit.PassDesc) explicit.Pass {
 	if e.pass != nil || e.cpass != nil {
 		panic(errors.New(tagWebGPUPassNotEnded, "BeginPass was called before the previous pass ended"))
 	}
-	attachments := make([]explicit.Texture, 0, 2*len(desc.Color)+1)
+	owned := true
 	for _, c := range desc.Color {
-		attachments = append(attachments, c.Target)
-		if c.Resolve != nil {
-			attachments = append(attachments, c.Resolve)
-		}
+		owned = owned && e.d.owns(c.Target) && (c.Resolve == nil || e.d.owns(c.Resolve))
 	}
 	if desc.Depth != nil {
-		attachments = append(attachments, desc.Depth.Target)
+		owned = owned && e.d.owns(desc.Depth.Target)
 	}
-	for _, tex := range attachments {
-		if t, ok := tex.(*texture); !ok || t.d != e.d {
-			panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "texture"))
-		}
+	if !owned {
+		panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "texture"))
 	}
 	e.d.limits.CheckPass(desc)
 	e.d.limits.CheckTimestamps(e.d.features, desc.Timestamps)
+	first, args := e.d.beginPassArgs(e.enc, desc)
+	p := e.d.p.helper.Call("beginPass", args...)
+	clear(args) // the slice is kept for the next pass, not what it held
+	e.d.passArgs = args[:0]
+	e.pass = &pass{e: e, p: p, target: first}
+	return e.pass
+}
+
+// owns reports whether the texture was made by this device.
+func (d *Device) owns(tex explicit.Texture) bool {
+	t, ok := tex.(*texture)
+	return ok && t.d == d
+}
+
+// beginPassArgs returns the arguments of the helper's beginPass for the pass (script_js.go), in the device's reused
+// slice, and the first attachment, whose size clips the scissor: the encoder; the number of color attachments, then for
+// each its view, its resolve view or null, 1 to load, 1 to discard and the four floats of the clear color; the depth
+// view or null, then 1 to load, 1 to discard, the clear depth, 1 when the format has stencil, 1 to load the stencil,
+// 1 to discard it and the clear stencil; the query set of the timestamps or null, then the indices of the beginning
+// and the end (-1 for none).
+func (d *Device) beginPassArgs(enc js.Value, desc explicit.PassDesc) (*texture, []any) {
 	var first *texture
-	colors := make([]any, len(desc.Color))
-	for i, c := range desc.Color {
+	args := append(d.passArgs[:0], enc, len(desc.Color))
+	for _, c := range desc.Color {
 		t := c.Target.(*texture)
 		if first == nil {
 			first = t
 		}
-		att := map[string]any{"view": t.targetView(), "loadOp": loadOpName(c.Load), "storeOp": storeOpName(c.Store)}
-		if att["loadOp"] == "clear" {
-			att["clearValue"] = map[string]any{"r": c.Clear[0], "g": c.Clear[1], "b": c.Clear[2], "a": c.Clear[3]}
-		}
+		resolve := js.Null()
 		if c.Resolve != nil {
-			att["resolveTarget"] = c.Resolve.(*texture).targetView()
+			resolve = c.Resolve.(*texture).targetView()
 		}
-		colors[i] = att
-	}
-	passDesc := map[string]any{"colorAttachments": colors}
-	if w := timestampWrites(desc.Timestamps); w != nil {
-		passDesc["timestampWrites"] = w
+		args = append(args, t.targetView(), resolve, flag(c.Load == explicit.LoadLoad), flag(c.Store == explicit.StoreDiscard),
+			c.Clear[0], c.Clear[1], c.Clear[2], c.Clear[3])
 	}
 	if dp := desc.Depth; dp != nil {
 		t := dp.Target.(*texture)
 		if first == nil {
 			first = t
 		}
-		depth := map[string]any{"view": t.targetView(), "depthLoadOp": loadOpName(dp.DepthLoad), "depthStoreOp": storeOpName(dp.DepthStore)}
-		if depth["depthLoadOp"] == "clear" {
-			depth["depthClearValue"] = dp.ClearDepth
-		}
-		if t.desc.Format.HasStencil() {
-			depth["stencilLoadOp"], depth["stencilStoreOp"] = loadOpName(dp.StencilLoad), storeOpName(dp.StencilStore)
-			if depth["stencilLoadOp"] == "clear" {
-				depth["stencilClearValue"] = float64(dp.ClearStencil)
-			}
-		}
-		passDesc["depthStencilAttachment"] = depth
+		args = append(args, t.targetView(), flag(dp.DepthLoad == explicit.LoadLoad), flag(dp.DepthStore == explicit.StoreDiscard), dp.ClearDepth,
+			flag(t.desc.Format.HasStencil()), flag(dp.StencilLoad == explicit.LoadLoad), flag(dp.StencilStore == explicit.StoreDiscard), float64(dp.ClearStencil))
+	} else {
+		args = append(args, js.Null())
 	}
-	p := e.enc.Call("beginRenderPass", passDesc)
-	e.pass = &pass{e: e, p: p, target: first}
-	return e.pass
+	if ts := desc.Timestamps; ts != nil && (ts.Begin >= 0 || ts.End >= 0) {
+		q, ok := ts.Set.(*querySet)
+		if !ok {
+			panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "query set"))
+		}
+		args = append(args, q.set, ts.Begin, ts.End)
+	} else {
+		args = append(args, js.Null())
+	}
+	return first, args
+}
+
+// flag is 1 for true and 0 for false, as the helper's beginPass takes its switches.
+func flag(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // CopyTexture implements explicit.Encoder.
@@ -309,10 +329,12 @@ func (p *pass) SetPipeline(pl explicit.Pipeline) {
 		panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "pipeline"))
 	}
 	p.pipeline = pp
-	p.p.Call("setPipeline", pp.pipe)
+	d := p.e.d
+	d.put(opSetPipeline, handleOf(d.p, pp, &pp.h, pp.pipe))
 }
 
-// SetBindGroup implements explicit.Pass. The dynamic offsets cross in the reused Uint32Array.
+// SetBindGroup implements explicit.Pass. The dynamic offsets go in the command stream, which the helper hands to
+// setBindGroup as they are.
 func (p *pass) SetBindGroup(group int, g explicit.BindGroup, dynamicOffsets ...uint32) {
 	d := p.e.d
 	d.limits.CheckSetBindGroup(group, dynamicOffsets)
@@ -320,14 +342,8 @@ func (p *pass) SetBindGroup(group int, g explicit.BindGroup, dynamicOffsets ...u
 	if !ok {
 		panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "bind group"))
 	}
-	if len(dynamicOffsets) == 0 {
-		p.p.Call("setBindGroup", group, bg.g)
-		return
-	}
-	for i, o := range dynamicOffsets {
-		d.dynamic.SetIndex(i, o)
-	}
-	p.p.Call("setBindGroup", group, bg.g, d.dynamic, 0, len(dynamicOffsets))
+	d.put(opSetBindGroup, uint32(group), handleOf(d.p, bg, &bg.h, bg.g), uint32(len(dynamicOffsets)))
+	d.put(dynamicOffsets...)
 }
 
 // SetVertexBuffer implements explicit.Pass.
@@ -338,7 +354,7 @@ func (p *pass) SetVertexBuffer(slot int, b explicit.Buffer, offset int) {
 	if !ok || vb.d != d {
 		panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "buffer"))
 	}
-	p.p.Call("setVertexBuffer", slot, vb.buf, offset)
+	d.put(opSetVertexBuffer, uint32(slot), handleOf(d.p, vb, &vb.h, vb.buf), uint32(offset))
 }
 
 // SetIndexBuffer implements explicit.Pass.
@@ -347,35 +363,36 @@ func (p *pass) SetIndexBuffer(b explicit.Buffer, offset int) {
 	if !ok || ib.d != p.e.d {
 		panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "buffer"))
 	}
-	p.p.Call("setIndexBuffer", ib.buf, "uint16", offset)
+	d := p.e.d
+	d.put(opSetIndexBuffer, handleOf(d.p, ib, &ib.h, ib.buf), 0, uint32(offset))
 }
 
 // SetScissor implements explicit.Pass. The rectangle is clipped to the target.
 func (p *pass) SetScissor(r image.Rectangle) {
 	r = r.Intersect(image.Rect(0, 0, p.target.desc.Width, p.target.desc.Height))
-	p.p.Call("setScissorRect", r.Min.X, r.Min.Y, r.Dx(), r.Dy())
+	p.e.d.put(opSetScissor, uint32(r.Min.X), uint32(r.Min.Y), uint32(r.Dx()), uint32(r.Dy()))
 }
 
 // SetStencilReference implements explicit.Pass.
 func (p *pass) SetStencilReference(ref uint32) {
-	p.p.Call("setStencilReference", float64(ref))
+	p.e.d.put(opSetStencilReference, ref)
 }
 
 // Draw implements explicit.Pass.
 func (p *pass) Draw(vertices, instances, firstVertex, firstInstance int) {
 	p.checkFirstIndices(firstVertex, 0, firstInstance)
-	p.p.Call("draw", vertices, instances, firstVertex, firstInstance)
+	p.e.d.put(opDraw, uint32(vertices), uint32(instances), uint32(firstVertex), uint32(firstInstance))
 }
 
 // DrawIndexed implements explicit.Pass.
 func (p *pass) DrawIndexed(indices, instances, firstIndex, baseVertex, firstInstance int) {
 	p.checkFirstIndices(0, baseVertex, firstInstance)
-	p.p.Call("drawIndexed", indices, instances, firstIndex, baseVertex, firstInstance)
+	p.e.d.put(opDrawIndexed, uint32(indices), uint32(instances), uint32(firstIndex), uint32(int32(baseVertex)), uint32(firstInstance))
 }
 
-// End implements explicit.Pass.
+// End implements explicit.Pass: the helper makes the calls of the command stream and ends the pass.
 func (p *pass) End() {
-	p.p.Call("end")
+	p.e.d.flushAndEnd(p.p)
 	p.e.pass = nil
 }
 

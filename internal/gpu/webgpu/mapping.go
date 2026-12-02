@@ -331,22 +331,6 @@ func stencilOpName(o explicit.StencilOp) string {
 	return "keep"
 }
 
-// loadOpName returns the GPULoadOp of an operation: WebGPU has no "don't care", so it clears.
-func loadOpName(l explicit.LoadOp) string {
-	if l == explicit.LoadLoad {
-		return "load"
-	}
-	return "clear"
-}
-
-// storeOpName returns the GPUStoreOp of an operation.
-func storeOpName(s explicit.StoreOp) string {
-	if s == explicit.StoreDiscard {
-		return "discard"
-	}
-	return "store"
-}
-
 // writeMaskBits returns the GPUColorWrite flags of a mask: the red, green, blue and alpha bits that
 // explicit.ColorWriteMask.Bits gives are WebGPU's own (1, 2, 4 and 8).
 func writeMaskBits(m explicit.ColorWriteMask) int { return int(m.Bits()) }

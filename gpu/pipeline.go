@@ -206,7 +206,7 @@ func (p *RenderPipeline) newGroup(dev explicit.Device, i int, entries []explicit
 //
 // Flutter: no counterpart
 func (p *RenderPipeline) BindGroupLayout(i int) *BindGroupLayout {
-	p.d.assertThread("RenderPipeline.BindGroupLayout")
+	p.d.assertThreadHot("RenderPipeline.BindGroupLayout")
 	p.usable("RenderPipeline.BindGroupLayout")
 	misuse(i >= 0 && i < p.d.limits.MaxBindGroups, "RenderPipeline.BindGroupLayout", "the group is below Limits.MaxBindGroups", "group", i)
 	return p.layout(i)
@@ -478,7 +478,7 @@ func (p *ComputePipeline) newGroup(dev explicit.Device, i int, entries []explici
 //
 // Flutter: no counterpart
 func (p *ComputePipeline) BindGroupLayout(i int) *BindGroupLayout {
-	p.d.assertThread("ComputePipeline.BindGroupLayout")
+	p.d.assertThreadHot("ComputePipeline.BindGroupLayout")
 	p.usable("ComputePipeline.BindGroupLayout")
 	misuse(i >= 0 && i < p.d.limits.MaxBindGroups, "ComputePipeline.BindGroupLayout", "the group is below Limits.MaxBindGroups", "group", i)
 	return p.layout(i)

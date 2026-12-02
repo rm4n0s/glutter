@@ -7,7 +7,9 @@
 //	go run ./cmd/glutter-web perf -browser chromium|firefox [-renderer r] [-debug] [-query k=v] <package>
 //
 // build, serve and perf make release builds unless -debug is given; shot makes a debug build, since
-// the hooks of its events and queries (GLUTTER_DEV_*) are read only by debug builds.
+// the hooks of its events and queries (GLUTTER_DEV_*) are read only by debug builds. -symbols keeps the
+// names of the functions in a release build (it is not stripped with -s -w), so that a CPU profile of
+// the browser names Go's functions (docs/PERFORMANCE.md, "A game on the web").
 //
 // perf prints "key value" lines (sizes of times in milliseconds) that scripts/perf-web.sh reads.
 //

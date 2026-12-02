@@ -9,3 +9,10 @@ package goid
 //
 // Flutter: no counterpart
 func Token() uint64 { return ID() }
+
+// TokenIsCheap says whether [Token] costs nanoseconds: never here, where it walks the stack (on wasm a debug frame of a
+// game spent 91% of its time in it, from the checks of package gpu). A check that runs for every command of a pass is
+// made only when it is.
+//
+// Flutter: no counterpart
+func TokenIsCheap() bool { return false }

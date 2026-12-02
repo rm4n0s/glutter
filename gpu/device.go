@@ -8,6 +8,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/foundation"
+	"github.com/rm4n0s/glutter/internal/goid"
 	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/widgets"
 )
@@ -321,6 +322,16 @@ func (d *Device) OnLost(fn func(err error)) (remove func()) {
 }
 
 func (d *Device) assertThread(call string) { assertThread(d.thread, call) }
+
+// assertThreadHot is assertThread for the calls that a frame makes many times and that neither make, release nor submit
+// (the commands of a pass, the views of a texture, the writes of the queue): it checks only where telling goroutines
+// apart costs nanoseconds (goid.TokenIsCheap: amd64 and arm64). On wasm it walks the stack, and a debug frame of a game
+// in Chromium spent 91% of its time in these checks (SPEC §27.2, "Threads").
+func (d *Device) assertThreadHot(call string) {
+	if goid.TokenIsCheap() {
+		assertThread(d.thread, call)
+	}
+}
 
 // lose marks the device lost and calls the OnLost functions from the event loop. A closed device (the app ends, or
 // the engine went on to another renderer) reports the resources that were not released first. It makes the

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/glutter/gpu"
+	"github.com/rm4n0s/glutter/internal/goid"
 	"github.com/rm4n0s/glutter/internal/gpu/explicit/fakedevice"
 	"github.com/rm4n0s/glutter/internal/gpuhost"
 )
@@ -139,5 +140,48 @@ func (h *harness) copyInto(usage gpu.BufferUsage) func() {
 	buf := must(h.d.NewBuffer(gpu.BufferDesc{Size: 4 * 256, Usage: usage}))
 	return func() {
 		h.d.NewCommandEncoder().CopyTextureToBuffer(gpu.TextureCopy{Texture: tex}, gpu.BufferCopy{Buffer: buf, Layout: gpu.DataLayout{BytesPerRow: 256}}, gpu.Extent3D{Width: 4, Height: 4, DepthOrArrayLayers: 1})
+	}
+}
+
+// The calls that a frame makes many times (the commands of a pass, the views of a texture, the writes of the queue)
+// check the goroutine where telling goroutines apart is cheap (amd64 and arm64), and leave it to BeginRenderPass and
+// Submit where it walks the stack (wasm): SPEC §27.2, "Threads".
+func TestFrequentCallsCheckTheGoroutineWhereItIsCheap(t *testing.T) {
+	h := newHarness(t)
+	color := must(h.d.NewTexture(gpu.TextureDesc{Size: gpu.Extent3D{Width: 4, Height: 4}, Format: gpu.TextureFormatRGBA8Unorm,
+		Usage: gpu.TextureUsageRenderAttachment | gpu.TextureUsageTextureBinding}))
+	buf := must(h.d.NewBuffer(gpu.BufferDesc{Size: 16, Usage: gpu.BufferUsageVertex | gpu.BufferUsageCopyDst}))
+	pipe := must(h.d.NewRenderPipeline(h.pipelineDesc(h.module(), nil)))
+	pass := h.d.NewCommandEncoder().BeginRenderPass(gpu.RenderPassDesc{ColorAttachments: []gpu.RenderPassColorAttachment{{View: color.View()}}})
+	tests := []struct {
+		name string
+		call func()
+	}{
+		{"RenderPass.SetStencilReference", func() { pass.SetStencilReference(1) }},
+		{"Texture.View", func() { color.View() }},
+		{"Texture.LevelView", func() { color.LevelView(0) }},
+		{"Queue.WriteBuffer", func() { h.d.Queue().WriteBuffer(buf, 0, make([]byte, 16)) }},
+		{"RenderPipeline.BindGroupLayout", func() { pipe.BindGroupLayout(0) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got error
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				got = panicOf(tt.call)
+			}()
+			<-done
+			if !goid.TokenIsCheap() {
+				if got != nil {
+					t.Fatalf("the call on another goroutine panicked where the goroutine is not checked: %v", got)
+				}
+				return
+			}
+			if got == nil {
+				t.Fatal("the call on another goroutine did not panic")
+			}
+			wantTag(t, got, gpu.TagGPUWrongThread, "")
+		})
 	}
 }

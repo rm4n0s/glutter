@@ -17,11 +17,91 @@ package webgpu
 //   - done(queue, id): calls workDone(id) or workFailed(id, message) when the queue has finished
 //     everything submitted so far
 //   - preferredFormat(): the format of the canvas
+//   - beginPass(encoder, ...): begins a render pass whose descriptor is made here from numbers and
+//     views (encoder.go's beginPassArgs says the order), so that Go builds no object for it: a map
+//     that crosses into JavaScript is made property by property, each object with a finalizer.
+//     WebGPU has no "don't care": an attachment that is not loaded is cleared
+//   - reg(object): puts the object in the table of handles and returns its handle; unreg(handle...)
+//     frees handles (handles_js.go)
+//   - commands(arrayBuffer): the buffer that the command streams of the passes are copied into
+//   - end(pass, words): makes the calls of the command stream of a render pass (the op constants of
+//     handles_js.go say what each word is) and ends the pass
 const helperScript = `
 var cb = null;
 var h = {};
 h.init = function (callbacks) { cb = callbacks; };
 h.preferredFormat = function () { return navigator.gpu.getPreferredCanvasFormat(); };
+var objs = [null], free = [], u32 = null, i32 = null;
+h.reg = function (v) {
+	var id = free.length > 0 ? free.pop() : objs.length;
+	objs[id] = v;
+	return id;
+};
+h.unreg = function () {
+	for (var k = 0; k < arguments.length; k++) {
+		objs[arguments[k]] = undefined;
+		free.push(arguments[k]);
+	}
+};
+h.commands = function (buf) { u32 = new Uint32Array(buf); i32 = new Int32Array(buf); };
+h.end = function (pass, n) {
+	var c = u32, o = objs, i = 0, k;
+	while (i < n) {
+		switch (c[i++]) {
+		case 1: pass.setPipeline(o[c[i++]]); break;
+		case 2:
+			var g = c[i++], bg = o[c[i++]];
+			k = c[i++];
+			if (k > 0) { pass.setBindGroup(g, bg, c, i, k); i += k; } else { pass.setBindGroup(g, bg); }
+			break;
+		case 3: pass.setVertexBuffer(c[i], o[c[i + 1]], c[i + 2]); i += 3; break;
+		case 4: pass.setIndexBuffer(o[c[i]], c[i + 1] ? 'uint32' : 'uint16', c[i + 2]); i += 3; break;
+		case 5: pass.setScissorRect(c[i], c[i + 1], c[i + 2], c[i + 3]); i += 4; break;
+		case 6: pass.setStencilReference(c[i++]); break;
+		case 7: pass.draw(c[i], c[i + 1], c[i + 2], c[i + 3]); i += 4; break;
+		case 8: pass.drawIndexed(c[i], c[i + 1], c[i + 2], i32[i + 3], c[i + 4]); i += 5; break;
+		case 9: pass.drawIndirect(o[c[i]], c[i + 1]); i += 2; break;
+		case 10: pass.drawIndexedIndirect(o[c[i]], c[i + 1]); i += 2; break;
+		default: throw new Error('glutter: unknown command ' + c[i - 1] + ' in the stream of a pass');
+		}
+	}
+	pass.end();
+};
+h.beginPass = function (enc) {
+	var a = arguments, i = 1, n = a[i++], colors = new Array(n);
+	for (var c = 0; c < n; c++) {
+		var att = {view: a[i++]};
+		var resolve = a[i++];
+		if (resolve) { att.resolveTarget = resolve; }
+		var load = a[i++];
+		att.loadOp = load ? 'load' : 'clear';
+		att.storeOp = a[i++] ? 'discard' : 'store';
+		if (!load) { att.clearValue = {r: a[i], g: a[i + 1], b: a[i + 2], a: a[i + 3]}; }
+		i += 4;
+		colors[c] = att;
+	}
+	var desc = {colorAttachments: colors};
+	var dv = a[i++];
+	if (dv) {
+		var dl = a[i++], ds = a[i++], cd = a[i++], st = a[i++], sl = a[i++], ss = a[i++], cs = a[i++];
+		var depth = {view: dv, depthLoadOp: dl ? 'load' : 'clear', depthStoreOp: ds ? 'discard' : 'store'};
+		if (!dl) { depth.depthClearValue = cd; }
+		if (st) {
+			depth.stencilLoadOp = sl ? 'load' : 'clear';
+			depth.stencilStoreOp = ss ? 'discard' : 'store';
+			if (!sl) { depth.stencilClearValue = cs; }
+		}
+		desc.depthStencilAttachment = depth;
+	}
+	var qs = a[i++];
+	if (qs) {
+		var tb = a[i++], te = a[i++], tw = {querySet: qs};
+		if (tb >= 0) { tw.beginningOfPassWriteIndex = tb; }
+		if (te >= 0) { tw.endOfPassWriteIndex = te; }
+		desc.timestampWrites = tw;
+	}
+	return enc.beginRenderPass(desc);
+};
 h.request = function (codes, job) {
 	(async function () {
 		var gpu = (typeof navigator !== 'undefined') ? navigator.gpu : undefined;

@@ -25,6 +25,10 @@ type BuildOptions struct {
 	// Debug builds with -tags debug_mode (foundation.DebugMode) and does not strip the
 	// program; without it the build is a release, stripped with -ldflags=-s -w (SPEC §23.1).
 	Debug bool
+	// Symbols keeps the names of the functions (the wasm name section) in a release build: it
+	// is built without -ldflags=-s -w, so that a CPU profile of the browser names Go's
+	// functions. A debug build always keeps them.
+	Symbols bool
 	// Dir is the directory to run the go command in, which Package is relative to. The
 	// default is the current directory.
 	Dir string
@@ -70,7 +74,7 @@ func Build(ctx context.Context, o BuildOptions) (*BuildResult, error) {
 	args := []string{"build", "-o", wasm}
 	if o.Debug {
 		args = append(args, "-tags", "debug_mode")
-	} else {
+	} else if !o.Symbols {
 		args = append(args, "-ldflags=-s -w")
 	}
 	args = append(args, o.Package)

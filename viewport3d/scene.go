@@ -196,6 +196,8 @@ type Item struct {
 	model vecmath.Mat4
 	// sphere is the bounding sphere of the item in the world, for culling and for sorting transparent items.
 	sphere vecmath.Sphere
+	// world is the box of the mesh in the world (Bounds), made with model.
+	world vecmath.Box3
 }
 
 // ItemOpts are the optional parameters of NewItem.
@@ -256,7 +258,9 @@ func checkItem(mesh *Mesh, material Material) {
 func (it *Item) update() {
 	it.model = it.transform.Mul(vecmath.NewMat4Translation(it.mesh.data.Origin))
 	it.sphere = vecmath.Sphere{}
+	it.world = it.mesh.local
 	if b := it.mesh.local; !b.IsEmpty() {
+		it.world = b.Transform(it.model)
 		// The bounds in the item's own coordinates with its transform: the sphere around the box's center.
 		s := vecmath.Box3{Min: b.Min, Max: b.Max}.BoundingSphere()
 		c := it.model.TransformPoint(s.Center)
@@ -270,6 +274,21 @@ func (it *Item) update() {
 func (it *Item) changed(boundsChanged bool) {
 	if it.scene != nil {
 		it.scene.itemChanged(boundsChanged)
+	}
+}
+
+// visibleBounds is the box that the item adds to the bounds of its scene: Bounds when it is visible, empty when not.
+func (it *Item) visibleBounds() vecmath.Box3 {
+	if !it.visible {
+		return vecmath.EmptyBox3()
+	}
+	return it.world
+}
+
+// moved tells the scene that the box the item adds to its bounds was old and is now visibleBounds.
+func (it *Item) moved(old vecmath.Box3) {
+	if it.scene != nil {
+		it.scene.itemMoved(old, it.visibleBounds())
 	}
 }
 
@@ -307,9 +326,10 @@ func (it *Item) SetMesh(m *Mesh) {
 		return
 	}
 	checkItem(m, it.material)
+	old := it.visibleBounds()
 	it.mesh = m
 	it.update()
-	it.changed(true)
+	it.moved(old)
 }
 
 // Transform is the item's transform in the world.
@@ -324,9 +344,10 @@ func (it *Item) SetTransform(t vecmath.Mat4) {
 	if it.transform == t {
 		return
 	}
+	old := it.visibleBounds()
 	it.transform = t
 	it.update()
-	it.changed(true)
+	it.moved(old)
 }
 
 // Visible says whether the item is drawn.
@@ -339,8 +360,9 @@ func (it *Item) Visible() bool { return it.visible }
 // Flutter: no counterpart
 func (it *Item) SetVisible(v bool) {
 	if it.visible != v {
+		old := it.visibleBounds()
 		it.visible = v
-		it.changed(true)
+		it.moved(old)
 	}
 }
 
@@ -433,13 +455,7 @@ func slicesEqual(a, b []float32) bool {
 // Bounds is the box of the item in the world, in float64: the mesh's bounds under the item's transform.
 //
 // Flutter: no counterpart
-func (it *Item) Bounds() vecmath.Box3 {
-	b := it.mesh.local
-	if b.IsEmpty() {
-		return b
-	}
-	return b.Transform(it.model)
-}
+func (it *Item) Bounds() vecmath.Box3 { return it.world }
 
 // Scene is a flat list of items that the app owns and changes (SPEC §27.8): it is not a scene graph, and an app's own tree of
 // parts becomes items with their world transforms. A Scene is a Listenable: any change (an item added, removed or changed,
@@ -483,8 +499,11 @@ func (s *Scene) Add(items ...*Item) {
 		if it.scene == s {
 			continue
 		}
-		if it.scene != nil {
-			it.scene.remove(it)
+		if prev := it.scene; prev != nil {
+			if !insideFaces(it.visibleBounds(), prev.bounds) {
+				prev.boundsValid = false
+			}
+			prev.remove(it)
 		}
 		it.scene = s
 		s.items = append(s.items, it)
@@ -492,8 +511,8 @@ func (s *Scene) Add(items ...*Item) {
 		if it.skin != nil {
 			s.retainListenable(it.skin)
 		}
+		s.bounds = s.bounds.Union(it.visibleBounds())
 	}
-	s.boundsValid = false
 	s.NotifyListeners()
 }
 
@@ -502,9 +521,11 @@ func (s *Scene) Add(items ...*Item) {
 // Flutter: no counterpart
 func (s *Scene) Remove(items ...*Item) {
 	for _, it := range items {
+		if it.scene == s && !insideFaces(it.visibleBounds(), s.bounds) {
+			s.boundsValid = false
+		}
 		s.remove(it)
 	}
-	s.boundsValid = false
 	s.NotifyListeners()
 }
 
@@ -580,6 +601,30 @@ func (s *Scene) itemChanged(boundsChanged bool) {
 		s.boundsValid = false
 	}
 	s.NotifyListeners()
+}
+
+// itemMoved is told that the box an item adds to the bounds was old and is now cur. The bounds stay exact without a
+// walk over every item when they can: a box that was off every face of the bounds took no part in making them, so the
+// bounds of the other items are the same and cur is added to them; only a box that made a face makes the walk again
+// (Bounds). A game whose level makes the bounds moves its characters at no cost for the size of the scene.
+func (s *Scene) itemMoved(old, cur vecmath.Box3) {
+	if s.boundsValid {
+		if insideFaces(old, s.bounds) {
+			s.bounds = s.bounds.Union(cur)
+		} else {
+			s.boundsValid = false
+		}
+	}
+	s.NotifyListeners()
+}
+
+// insideFaces says whether b takes no part in making the bounds: it is empty, or inside them and off all their faces.
+func insideFaces(b, bounds vecmath.Box3) bool {
+	if b.IsEmpty() {
+		return true
+	}
+	return b.Min.X > bounds.Min.X && b.Min.Y > bounds.Min.Y && b.Min.Z > bounds.Min.Z &&
+		b.Max.X < bounds.Max.X && b.Max.Y < bounds.Max.Y && b.Max.Z < bounds.Max.Z
 }
 
 // retainMaterial counts an item's use of a material, and listens to it while any item uses it.
