@@ -36,6 +36,7 @@ func (b *gpuBuffer) Destroy() {
 		return
 	}
 	b.destroyed = true
+	b.d.st.forgetBuffer(b.data)
 	if b.data != 0 {
 		b.d.gl.deleteBuffer(b.data)
 		b.data = 0

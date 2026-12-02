@@ -24,7 +24,9 @@ type gpuTexture struct {
 	parent          *gpuTexture
 	levels          []*gpuTexture
 	layers          map[[2]int]*gpuTexture
-	destroyed       bool
+	// fbos are the framebuffers the texture is attached to, which go with it (gpupass.go).
+	fbos      []fboKey
+	destroyed bool
 }
 
 var _ explicit.Texture = (*gpuTexture)(nil)
@@ -87,6 +89,10 @@ func (t *gpuTexture) Destroy() {
 		return
 	}
 	t.destroyed = true
+	if !t.d.closed {
+		t.d.dropFramebuffers(t)
+		t.d.st.forgetTexture(t.id)
+	}
 	if t.target == glRenderbuffer {
 		t.d.gl.deleteRenderbuffer(t.id)
 	} else {
@@ -159,6 +165,9 @@ func (d *GPUDevice) NewTexture(desc explicit.TextureDesc) (explicit.Texture, err
 // device does not change), and tells the 2D device when it is the 2D target that it caches.
 func (d *GPUDevice) unbindTexture(target uint32) {
 	d.gl.bindTexture(target, 0)
+	if u := d.dev.state.activeUnit; u < maxGPUUnits {
+		d.st.unitKnown[u] = false
+	}
 	if target == glTexture2D && d.dev.state.activeUnit < maxTrackedUnits {
 		d.dev.state.texture[d.dev.state.activeUnit] = 0
 	}
@@ -210,6 +219,12 @@ func (d *GPUDevice) upload(t *gpuTexture, level int, origin, size [3]int, data [
 	if rowsPerImage <= 0 {
 		rowsPerImage = size[1]
 	}
+	if bytesPerRow%bpp != 0 {
+		// UNPACK_ROW_LENGTH counts pixels: rows whose distance is not whole pixels (an RGBA32Float row
+		// with 8 bytes of padding) are packed first.
+		d.packed = packBox(d.packed, data, size, bytesPerRow, rowsPerImage, bpp)
+		data, bytesPerRow, rowsPerImage = d.packed, size[0]*bpp, size[1]
+	}
 	if t.f.swapRB {
 		d.swapped = swapRedBlue(d.swapped, data)
 		data = d.swapped
@@ -242,6 +257,28 @@ func (d *GPUDevice) upload(t *gpuTexture, level int, origin, size [3]int, data [
 	g.pixelStorei(glUnpackRowLength, 0)
 }
 
+// packBox copies the rows of a box (size[0] pixels of bpp bytes, size[1] rows of each of size[2] images)
+// out of data, whose rows are bytesPerRow apart and images rowsPerImage rows apart, into dst with no gap,
+// and returns dst, grown when it is shorter. A row that data does not hold whole is left as it is.
+func packBox(dst, data []byte, size [3]int, bytesPerRow, rowsPerImage, bpp int) []byte {
+	row := size[0] * bpp
+	n := row * size[1] * size[2]
+	if cap(dst) < n {
+		dst = make([]byte, n)
+	}
+	dst = dst[:n]
+	for z := 0; z < size[2]; z++ {
+		for y := 0; y < size[1]; y++ {
+			src := (z*rowsPerImage + y) * bytesPerRow
+			if src >= len(data) {
+				return dst
+			}
+			copy(dst[(z*size[1]+y)*row:(z*size[1]+y+1)*row], data[src:min(src+row, len(data))])
+		}
+	}
+	return dst
+}
+
 // gpuSampler is a GL sampler object.
 type gpuSampler struct {
 	d         *GPUDevice
@@ -257,6 +294,7 @@ func (s *gpuSampler) Destroy() {
 		return
 	}
 	s.destroyed = true
+	s.d.st.forgetSampler(s.id)
 	s.d.gl.deleteSampler(s.id)
 	s.id = 0
 	delete(s.d.samplers, s)

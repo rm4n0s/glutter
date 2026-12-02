@@ -3,6 +3,8 @@
 package gles
 
 import (
+	"unsafe"
+
 	"github.com/ebitengine/purego"
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/platform/linux/dl"
@@ -116,6 +118,35 @@ type glLib struct {
 	renderbufferStorageMultisampleFn func(target uint32, samples int32, format uint32, w, h int32)
 	getInternalformativFn            func(target, format, name uint32, bufSize int32, params uintptr)
 
+	getUniformBlockIndexFn    func(program uint32, name uintptr) uint32
+	uniformBlockBindingFn     func(program, index, binding uint32)
+	uniform1uiFn              func(loc int32, v uint32)
+	framebufferTextureLayerFn func(target, attachment, texture uint32, level, layer int32)
+	drawBuffersFn             func(n int32, bufs uintptr)
+	readBufferFn              func(src uint32)
+	clearBufferfvFn           func(buffer uint32, drawBuffer int32, values uintptr)
+	clearBufferivFn           func(buffer uint32, drawBuffer int32, values uintptr)
+	clearBufferuivFn          func(buffer uint32, drawBuffer int32, values uintptr)
+	clearBufferfiFn           func(buffer uint32, drawBuffer int32, depth float32, stencil int32)
+	invalidateFramebufferFn   func(target uint32, n int32, attachments uintptr)
+	depthFuncFn               func(fn uint32)
+	depthMaskFn               func(on uint32)
+	polygonOffsetFn           func(factor, units float32)
+	cullFaceFn                func(mode uint32)
+	frontFaceFn               func(mode uint32)
+	stencilFuncSeparateFn     func(face, fn uint32, ref int32, mask uint32)
+	stencilOpSeparateFn       func(face, fail, zfail, zpass uint32)
+	stencilMaskSeparateFn     func(face, mask uint32)
+	blendEquationSeparateFn   func(modeRGB, modeAlpha uint32)
+	blendColorFn              func(r, g, b, a float32)
+	// The calls of OES_draw_buffers_indexed, which only a GL ES 3.2 driver (or one with the
+	// extension) has: bound when eglGetProcAddress finds them, nil otherwise.
+	enableiFn                func(capability, index uint32)
+	disableiFn               func(capability, index uint32)
+	blendFuncSeparateiFn     func(buf, srcRGB, dstRGB, srcAlpha, dstAlpha uint32)
+	blendEquationSeparateiFn func(buf, modeRGB, modeAlpha uint32)
+	colorMaskiFn             func(buf, r, g, b, a uint32)
+
 	flushFn  func()
 	finishFn func()
 
@@ -173,7 +204,36 @@ func (g *glLib) glSymbols() []struct {
 		{&g.texStorage2DFn, "glTexStorage2D"}, {&g.texStorage3DFn, "glTexStorage3D"}, {&g.texSubImage3DFn, "glTexSubImage3D"},
 		{&g.texParameterfFn, "glTexParameterf"}, {&g.renderbufferStorageMultisampleFn, "glRenderbufferStorageMultisample"},
 		{&g.getInternalformativFn, "glGetInternalformativ"},
+		{&g.getUniformBlockIndexFn, "glGetUniformBlockIndex"}, {&g.uniformBlockBindingFn, "glUniformBlockBinding"},
+		{&g.uniform1uiFn, "glUniform1ui"}, {&g.framebufferTextureLayerFn, "glFramebufferTextureLayer"},
+		{&g.drawBuffersFn, "glDrawBuffers"}, {&g.readBufferFn, "glReadBuffer"},
+		{&g.clearBufferfvFn, "glClearBufferfv"}, {&g.clearBufferivFn, "glClearBufferiv"}, {&g.clearBufferuivFn, "glClearBufferuiv"},
+		{&g.clearBufferfiFn, "glClearBufferfi"}, {&g.invalidateFramebufferFn, "glInvalidateFramebuffer"},
+		{&g.depthFuncFn, "glDepthFunc"}, {&g.depthMaskFn, "glDepthMask"}, {&g.polygonOffsetFn, "glPolygonOffset"},
+		{&g.cullFaceFn, "glCullFace"}, {&g.frontFaceFn, "glFrontFace"},
+		{&g.stencilFuncSeparateFn, "glStencilFuncSeparate"}, {&g.stencilOpSeparateFn, "glStencilOpSeparate"},
+		{&g.stencilMaskSeparateFn, "glStencilMaskSeparate"}, {&g.blendEquationSeparateFn, "glBlendEquationSeparate"},
+		{&g.blendColorFn, "glBlendColor"},
 		{&g.flushFn, "glFlush"}, {&g.finishFn, "glFinish"},
+	}
+}
+
+// glOptionalSymbols are the functions of OES_draw_buffers_indexed: their GL ES 3.2 names, then their
+// names in the extension. A driver without either leaves them nil, and hasExtension says it has not
+// the extension.
+func (g *glLib) glOptionalSymbols() []struct {
+	fptr    any
+	symbols []string
+} {
+	return []struct {
+		fptr    any
+		symbols []string
+	}{
+		{&g.enableiFn, []string{"glEnablei", "glEnableiOES"}},
+		{&g.disableiFn, []string{"glDisablei", "glDisableiOES"}},
+		{&g.blendFuncSeparateiFn, []string{"glBlendFuncSeparatei", "glBlendFuncSeparateiOES"}},
+		{&g.blendEquationSeparateiFn, []string{"glBlendEquationSeparatei", "glBlendEquationSeparateiOES"}},
+		{&g.colorMaskiFn, []string{"glColorMaski", "glColorMaskiOES"}},
 	}
 }
 
@@ -190,6 +250,14 @@ func loadGL(egl eglAPI) (glAPI, error) {
 				"library", "eglGetProcAddress", "symbol", b.symbol)
 		}
 		purego.RegisterFunc(b.fptr, address)
+	}
+	for _, b := range g.glOptionalSymbols() {
+		for _, symbol := range b.symbols {
+			if address := egl.getProcAddress(symbol); address != 0 {
+				purego.RegisterFunc(b.fptr, address)
+				break
+			}
+		}
 	}
 	g.ids = dl.Calloc(1, 16)
 	return g, nil
@@ -221,6 +289,14 @@ func (g *glLib) put(data []byte) uintptr {
 	}
 	copy(dl.Bytes(g.scratch, len(data)), data)
 	return g.scratch
+}
+
+// int32Bytes is the memory of the values, which put copies into C memory.
+func int32Bytes(v []int32) []byte {
+	if len(v) == 0 {
+		return nil
+	}
+	return unsafe.Slice((*byte)(unsafe.Pointer(&v[0])), len(v)*4)
 }
 
 func b2u(b bool) uint32 {
@@ -502,6 +578,10 @@ func (g *glLib) getInternalformatSamples(target, f uint32) []int32 {
 // hasExtension finds the WebGL name of an extension (EXT_color_buffer_float) or its GL name
 // (GL_EXT_color_buffer_float) in the list of the driver's extensions.
 func (g *glLib) hasExtension(name string) bool {
+	if name == extDrawBuffersIndexed && (g.enableiFn == nil || g.disableiFn == nil || g.blendFuncSeparateiFn == nil ||
+		g.blendEquationSeparateiFn == nil || g.colorMaskiFn == nil) {
+		return false
+	}
 	n := g.getInteger(glNumExtensions)
 	for i := int32(0); i < n; i++ {
 		if e := g.getStringi(glExtensions, uint32(i)); e == name || e == "GL_"+name {
@@ -509,6 +589,79 @@ func (g *glLib) hasExtension(name string) bool {
 		}
 	}
 	return false
+}
+
+func (g *glLib) getUniformBlockIndex(program uint32, name string) uint32 {
+	s := dl.CString(name)
+	defer dl.Free(s)
+	return g.getUniformBlockIndexFn(program, s)
+}
+func (g *glLib) uniformBlockBinding(program, index, binding uint32) {
+	g.uniformBlockBindingFn(program, index, binding)
+}
+func (g *glLib) uniform1ui(loc int32, v uint32) { g.uniform1uiFn(loc, v) }
+func (g *glLib) framebufferTextureLayer(target, attachment, texture uint32, level, layer int32) {
+	g.framebufferTextureLayerFn(target, attachment, texture, level, layer)
+}
+func (g *glLib) drawBuffers(bufs []uint32) {
+	g.drawBuffersFn(int32(len(bufs)), g.put(uint32Bytes(bufs)))
+}
+func (g *glLib) readBuffer(src uint32) { g.readBufferFn(src) }
+func (g *glLib) clearBufferfv(buffer uint32, drawBuffer int32, v []float32) {
+	g.clearBufferfvFn(buffer, drawBuffer, g.put(floatBytes(v)))
+}
+func (g *glLib) clearBufferiv(buffer uint32, drawBuffer int32, v []int32) {
+	g.clearBufferivFn(buffer, drawBuffer, g.put(int32Bytes(v)))
+}
+func (g *glLib) clearBufferuiv(buffer uint32, drawBuffer int32, v []uint32) {
+	g.clearBufferuivFn(buffer, drawBuffer, g.put(uint32Bytes(v)))
+}
+func (g *glLib) clearBufferfi(buffer uint32, drawBuffer int32, depth float32, stencil int32) {
+	g.clearBufferfiFn(buffer, drawBuffer, depth, stencil)
+}
+func (g *glLib) invalidateFramebuffer(target uint32, attachments []uint32) {
+	g.invalidateFramebufferFn(target, int32(len(attachments)), g.put(uint32Bytes(attachments)))
+}
+func (g *glLib) depthFunc(fn uint32)                 { g.depthFuncFn(fn) }
+func (g *glLib) depthMask(on bool)                   { g.depthMaskFn(b2u(on)) }
+func (g *glLib) polygonOffset(factor, units float32) { g.polygonOffsetFn(factor, units) }
+func (g *glLib) cullFace(mode uint32)                { g.cullFaceFn(mode) }
+func (g *glLib) frontFace(mode uint32)               { g.frontFaceFn(mode) }
+func (g *glLib) stencilFuncSeparate(face, fn uint32, ref int32, mask uint32) {
+	g.stencilFuncSeparateFn(face, fn, ref, mask)
+}
+func (g *glLib) stencilOpSeparate(face, fail, zfail, zpass uint32) {
+	g.stencilOpSeparateFn(face, fail, zfail, zpass)
+}
+func (g *glLib) stencilMaskSeparate(face, mask uint32) { g.stencilMaskSeparateFn(face, mask) }
+func (g *glLib) blendEquationSeparate(modeRGB, modeAlpha uint32) {
+	g.blendEquationSeparateFn(modeRGB, modeAlpha)
+}
+func (g *glLib) blendColor(r, gr, b, a float32) { g.blendColorFn(r, gr, b, a) }
+func (g *glLib) enablei(c, i uint32) {
+	if g.enableiFn != nil {
+		g.enableiFn(c, i)
+	}
+}
+func (g *glLib) disablei(c, i uint32) {
+	if g.disableiFn != nil {
+		g.disableiFn(c, i)
+	}
+}
+func (g *glLib) blendFuncSeparatei(buf, srcRGB, dstRGB, srcAlpha, dstAlpha uint32) {
+	if g.blendFuncSeparateiFn != nil {
+		g.blendFuncSeparateiFn(buf, srcRGB, dstRGB, srcAlpha, dstAlpha)
+	}
+}
+func (g *glLib) blendEquationSeparatei(buf, modeRGB, modeAlpha uint32) {
+	if g.blendEquationSeparateiFn != nil {
+		g.blendEquationSeparateiFn(buf, modeRGB, modeAlpha)
+	}
+}
+func (g *glLib) colorMaski(buf uint32, r, gr, b, a bool) {
+	if g.colorMaskiFn != nil {
+		g.colorMaskiFn(buf, b2u(r), b2u(gr), b2u(b), b2u(a))
+	}
 }
 
 func (g *glLib) flush()  { g.flushFn() }

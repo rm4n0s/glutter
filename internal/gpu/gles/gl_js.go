@@ -36,6 +36,11 @@ type glJS struct {
 	renderer string
 	// enabled are the extensions that hasExtension asked getExtension for, and its answers.
 	enabled map[string]bool
+	// indexed is the object of OES_draw_buffers_indexed once asked for (drawBuffersIndexed).
+	indexed js.Value
+	// progLocs are the names in locs of the uniform locations of each program, which deleteProgram
+	// forgets: the GPU device makes and deletes programs as its pipelines come and go.
+	progLocs map[uint32][]uint32
 }
 
 var _ glAPI = (*glJS)(nil)
@@ -136,6 +141,27 @@ type glFns struct {
 	texParameterf                  js.Value
 	renderbufferStorageMultisample js.Value
 	getInternalformatParameter     js.Value
+	getUniformBlockIndex           js.Value
+	uniformBlockBinding            js.Value
+	uniform1ui                     js.Value
+	framebufferTextureLayer        js.Value
+	drawBuffers                    js.Value
+	readBuffer                     js.Value
+	clearBufferfv                  js.Value
+	clearBufferiv                  js.Value
+	clearBufferuiv                 js.Value
+	clearBufferfi                  js.Value
+	invalidateFramebuffer          js.Value
+	depthFunc                      js.Value
+	depthMask                      js.Value
+	polygonOffset                  js.Value
+	cullFace                       js.Value
+	frontFace                      js.Value
+	stencilFuncSeparate            js.Value
+	stencilOpSeparate              js.Value
+	stencilMaskSeparate            js.Value
+	blendEquationSeparate          js.Value
+	blendColor                     js.Value
 	flush                          js.Value
 	finish                         js.Value
 }
@@ -249,6 +275,27 @@ func loadWebGL(gl js.Value) (*glJS, error) {
 		texParameterf:                  bind("texParameterf"),
 		renderbufferStorageMultisample: bind("renderbufferStorageMultisample"),
 		getInternalformatParameter:     bind("getInternalformatParameter"),
+		getUniformBlockIndex:           bind("getUniformBlockIndex"),
+		uniformBlockBinding:            bind("uniformBlockBinding"),
+		uniform1ui:                     bind("uniform1ui"),
+		framebufferTextureLayer:        bind("framebufferTextureLayer"),
+		drawBuffers:                    bind("drawBuffers"),
+		readBuffer:                     bind("readBuffer"),
+		clearBufferfv:                  bind("clearBufferfv"),
+		clearBufferiv:                  bind("clearBufferiv"),
+		clearBufferuiv:                 bind("clearBufferuiv"),
+		clearBufferfi:                  bind("clearBufferfi"),
+		invalidateFramebuffer:          bind("invalidateFramebuffer"),
+		depthFunc:                      bind("depthFunc"),
+		depthMask:                      bind("depthMask"),
+		polygonOffset:                  bind("polygonOffset"),
+		cullFace:                       bind("cullFace"),
+		frontFace:                      bind("frontFace"),
+		stencilFuncSeparate:            bind("stencilFuncSeparate"),
+		stencilOpSeparate:              bind("stencilOpSeparate"),
+		stencilMaskSeparate:            bind("stencilMaskSeparate"),
+		blendEquationSeparate:          bind("blendEquationSeparate"),
+		blendColor:                     bind("blendColor"),
 		flush:                          bind("flush"),
 		finish:                         bind("finish"),
 	}
@@ -284,6 +331,8 @@ func (g *glJS) str(v js.Value) string {
 func (g *glJS) release() {
 	g.objs, g.locs = handleTable[js.Value]{}, handleTable[js.Value]{}
 	g.enabled = nil // a restored context has its extensions turned off
+	g.indexed = js.Undefined()
+	g.progLocs = nil
 }
 
 // obj returns the JavaScript object of a name, or null for 0 and a name that is not in use.
@@ -465,14 +514,25 @@ func (g *glJS) getProgramBinary(uint32) (uint32, []byte, bool) {
 func (g *glJS) programBinary(uint32, uint32, []byte)    {}
 func (g *glJS) programParameteri(uint32, uint32, int32) {}
 
-func (g *glJS) useProgram(p uint32)    { g.f.useProgram.Invoke(g.obj(p)) }
-func (g *glJS) deleteProgram(p uint32) { g.drop(g.f.deleteProgram, p) }
+func (g *glJS) useProgram(p uint32) { g.f.useProgram.Invoke(g.obj(p)) }
+func (g *glJS) deleteProgram(p uint32) {
+	for _, id := range g.progLocs[p] {
+		g.locs.remove(id)
+	}
+	delete(g.progLocs, p)
+	g.drop(g.f.deleteProgram, p)
+}
 func (g *glJS) getUniformLocation(program uint32, name string) int32 {
 	v := g.f.getUniformLocation.Invoke(g.obj(program), name)
 	if !v.Truthy() {
 		return -1
 	}
-	return int32(g.locs.add(v)) - 1
+	id := g.locs.add(v)
+	if g.progLocs == nil {
+		g.progLocs = map[uint32][]uint32{}
+	}
+	g.progLocs[program] = append(g.progLocs[program], id)
+	return int32(id) - 1
 }
 func (g *glJS) getAttribLocation(program uint32, name string) int32 {
 	return int32(g.f.getAttribLocation.Invoke(g.obj(program), name).Int())
@@ -687,6 +747,104 @@ func (g *glJS) hasExtension(name string) bool {
 	}
 	g.enabled[name] = ok
 	return ok
+}
+
+func (g *glJS) getUniformBlockIndex(program uint32, name string) uint32 {
+	return uint32(g.f.getUniformBlockIndex.Invoke(g.obj(program), name).Int())
+}
+func (g *glJS) uniformBlockBinding(program, index, binding uint32) {
+	g.f.uniformBlockBinding.Invoke(g.obj(program), index, binding)
+}
+func (g *glJS) uniform1ui(loc int32, v uint32) { g.f.uniform1ui.Invoke(g.loc(loc), v) }
+func (g *glJS) framebufferTextureLayer(target, attachment, texture uint32, level, layer int32) {
+	g.f.framebufferTextureLayer.Invoke(target, attachment, g.obj(texture), level, layer)
+}
+func (g *glJS) drawBuffers(bufs []uint32) { g.f.drawBuffers.Invoke(enums(bufs)) }
+func (g *glJS) readBuffer(src uint32)     { g.f.readBuffer.Invoke(src) }
+func (g *glJS) clearBufferfv(buffer uint32, drawBuffer int32, v []float32) {
+	values := make([]any, len(v))
+	for i, f := range v {
+		values[i] = f
+	}
+	g.f.clearBufferfv.Invoke(buffer, drawBuffer, values)
+}
+func (g *glJS) clearBufferiv(buffer uint32, drawBuffer int32, v []int32) {
+	values := make([]any, len(v))
+	for i, n := range v {
+		values[i] = n
+	}
+	g.f.clearBufferiv.Invoke(buffer, drawBuffer, values)
+}
+func (g *glJS) clearBufferuiv(buffer uint32, drawBuffer int32, v []uint32) {
+	g.f.clearBufferuiv.Invoke(buffer, drawBuffer, enums(v))
+}
+func (g *glJS) clearBufferfi(buffer uint32, drawBuffer int32, depth float32, stencil int32) {
+	g.f.clearBufferfi.Invoke(buffer, drawBuffer, depth, stencil)
+}
+func (g *glJS) invalidateFramebuffer(target uint32, attachments []uint32) {
+	g.f.invalidateFramebuffer.Invoke(target, enums(attachments))
+}
+func (g *glJS) depthFunc(fn uint32)                 { g.f.depthFunc.Invoke(fn) }
+func (g *glJS) depthMask(on bool)                   { g.f.depthMask.Invoke(on) }
+func (g *glJS) polygonOffset(factor, units float32) { g.f.polygonOffset.Invoke(factor, units) }
+func (g *glJS) cullFace(mode uint32)                { g.f.cullFace.Invoke(mode) }
+func (g *glJS) frontFace(mode uint32)               { g.f.frontFace.Invoke(mode) }
+func (g *glJS) stencilFuncSeparate(face, fn uint32, ref int32, mask uint32) {
+	g.f.stencilFuncSeparate.Invoke(face, fn, ref, mask)
+}
+func (g *glJS) stencilOpSeparate(face, fail, zfail, zpass uint32) {
+	g.f.stencilOpSeparate.Invoke(face, fail, zfail, zpass)
+}
+func (g *glJS) stencilMaskSeparate(face, mask uint32) { g.f.stencilMaskSeparate.Invoke(face, mask) }
+func (g *glJS) blendEquationSeparate(modeRGB, modeAlpha uint32) {
+	g.f.blendEquationSeparate.Invoke(modeRGB, modeAlpha)
+}
+func (g *glJS) blendColor(r, gr, b, a float32) { g.f.blendColor.Invoke(r, gr, b, a) }
+
+// drawBuffersIndexed returns the object of OES_draw_buffers_indexed, whose methods are the indexed
+// calls on WebGL, or undefined when the context has not the extension.
+func (g *glJS) drawBuffersIndexed() js.Value {
+	if !g.hasExtension(extDrawBuffersIndexed) {
+		return js.Undefined()
+	}
+	if !g.indexed.Truthy() {
+		g.indexed = g.gl.Call("getExtension", extDrawBuffersIndexed)
+	}
+	return g.indexed
+}
+func (g *glJS) enablei(c, i uint32) {
+	if ext := g.drawBuffersIndexed(); ext.Truthy() {
+		ext.Call("enableiOES", c, i)
+	}
+}
+func (g *glJS) disablei(c, i uint32) {
+	if ext := g.drawBuffersIndexed(); ext.Truthy() {
+		ext.Call("disableiOES", c, i)
+	}
+}
+func (g *glJS) blendFuncSeparatei(buf, srcRGB, dstRGB, srcAlpha, dstAlpha uint32) {
+	if ext := g.drawBuffersIndexed(); ext.Truthy() {
+		ext.Call("blendFuncSeparateiOES", buf, srcRGB, dstRGB, srcAlpha, dstAlpha)
+	}
+}
+func (g *glJS) blendEquationSeparatei(buf, modeRGB, modeAlpha uint32) {
+	if ext := g.drawBuffersIndexed(); ext.Truthy() {
+		ext.Call("blendEquationSeparateiOES", buf, modeRGB, modeAlpha)
+	}
+}
+func (g *glJS) colorMaski(buf uint32, r, gr, b, a bool) {
+	if ext := g.drawBuffersIndexed(); ext.Truthy() {
+		ext.Call("colorMaskiOES", buf, r, gr, b, a)
+	}
+}
+
+// enums is a list of GL numbers as a JavaScript array.
+func enums(v []uint32) []any {
+	out := make([]any, len(v))
+	for i, n := range v {
+		out[i] = n
+	}
+	return out
 }
 
 func (g *glJS) flush()  { g.f.flush.Invoke() }

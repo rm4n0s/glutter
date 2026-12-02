@@ -13,6 +13,8 @@
 //   - resources: makes the GPU device over the renderer's context and runs resourcetest on it (a
 //     texture of every format and kind, a buffer of every usage, a sampler), with the GL errors
 //     after each call, the features and the limits (step 67.3, SPEC §27.13)
+//   - scenes: runs the scenes of explicit/devicetest on the GPU device over the renderer's context,
+//     with the GL errors that the device logged after its submissions (step 67.4, SPEC §27.13)
 //   - choose: runs a small Material app through the engine and reports the kind of context its
 //     canvas ended up with, and what RunApp returned (the query parameter "poison" makes
 //     getContext("webgl2") answer null, as a browser without WebGL 2 does)

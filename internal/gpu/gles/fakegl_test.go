@@ -191,7 +191,11 @@ func (g *fakeGL) getShaderInfoLog(uint32) string {
 	}
 	return "0:1: error: fake compile error"
 }
-func (g *fakeGL) deleteShader(s uint32)    { g.rec("deleteShader", s); g.del("shader", s) }
+func (g *fakeGL) deleteShader(s uint32) {
+	g.rec("deleteShader", s)
+	g.del("shader", s)
+	delete(g.shaderOf, s)
+}
 func (g *fakeGL) createProgram() uint32    { g.rec("createProgram"); return g.gen("program") }
 func (g *fakeGL) attachShader(p, s uint32) { g.rec("attachShader", p, s) }
 func (g *fakeGL) linkProgram(p uint32) {
@@ -247,8 +251,18 @@ func (g *fakeGL) getProgramInfoLog(uint32) string {
 	g.rec("getProgramInfoLog")
 	return "error: fake link error"
 }
-func (g *fakeGL) useProgram(p uint32)    { g.rec("useProgram", p) }
-func (g *fakeGL) deleteProgram(p uint32) { g.rec("deleteProgram", p); g.del("program", p) }
+func (g *fakeGL) useProgram(p uint32) { g.rec("useProgram", p) }
+func (g *fakeGL) deleteProgram(p uint32) {
+	g.rec("deleteProgram", p)
+	g.del("program", p)
+	delete(g.linked, p)
+	prefix := fmt.Sprintf("%d/", p)
+	for key := range g.locs {
+		if strings.HasPrefix(key, prefix) {
+			delete(g.locs, key)
+		}
+	}
+}
 func (g *fakeGL) getUniformLocation(p uint32, name string) int32 {
 	g.rec("getUniformLocation", p, name)
 	if strings.HasPrefix(name, "missing") {
@@ -257,7 +271,7 @@ func (g *fakeGL) getUniformLocation(p uint32, name string) int32 {
 	if g.locs == nil {
 		g.locs = map[string]int32{}
 	}
-	key := fmt.Sprint(p, name)
+	key := fmt.Sprintf("%d/%s", p, name)
 	if _, ok := g.locs[key]; !ok {
 		g.locs[key] = int32(len(g.locs))
 	}
@@ -413,6 +427,51 @@ func (g *fakeGL) hasExtension(name string) bool {
 	}
 	return false
 }
+
+func (g *fakeGL) getUniformBlockIndex(p uint32, name string) uint32 {
+	g.rec("getUniformBlockIndex", p, name)
+	if strings.HasPrefix(name, "missing") {
+		return glInvalidIndex
+	}
+	return uint32(g.getUniformLocation(p, "block:"+name))
+}
+func (g *fakeGL) uniformBlockBinding(p, i, b uint32) { g.rec("uniformBlockBinding", p, i, b) }
+func (g *fakeGL) uniform1ui(l int32, v uint32)       { g.rec("uniform1ui", l, v) }
+func (g *fakeGL) framebufferTextureLayer(t, a, tex uint32, level, layer int32) {
+	g.rec("framebufferTextureLayer", t, a, tex, level, layer)
+}
+func (g *fakeGL) drawBuffers(b []uint32) { g.rec("drawBuffers", b) }
+func (g *fakeGL) readBuffer(s uint32)    { g.rec("readBuffer", s) }
+func (g *fakeGL) clearBufferfv(b uint32, i int32, v []float32) {
+	g.rec("clearBufferfv", b, i, v)
+}
+func (g *fakeGL) clearBufferiv(b uint32, i int32, v []int32) { g.rec("clearBufferiv", b, i, v) }
+func (g *fakeGL) clearBufferuiv(b uint32, i int32, v []uint32) {
+	g.rec("clearBufferuiv", b, i, v)
+}
+func (g *fakeGL) clearBufferfi(b uint32, i int32, d float32, s int32) {
+	g.rec("clearBufferfi", b, i, d, s)
+}
+func (g *fakeGL) invalidateFramebuffer(t uint32, a []uint32) { g.rec("invalidateFramebuffer", t, a) }
+func (g *fakeGL) depthFunc(f uint32)                         { g.rec("depthFunc", f) }
+func (g *fakeGL) depthMask(on bool)                          { g.rec("depthMask", on) }
+func (g *fakeGL) polygonOffset(f, u float32)                 { g.rec("polygonOffset", f, u) }
+func (g *fakeGL) cullFace(m uint32)                          { g.rec("cullFace", m) }
+func (g *fakeGL) frontFace(m uint32)                         { g.rec("frontFace", m) }
+func (g *fakeGL) stencilFuncSeparate(face, f uint32, ref int32, m uint32) {
+	g.rec("stencilFuncSeparate", face, f, ref, m)
+}
+func (g *fakeGL) stencilOpSeparate(face, a, b, c uint32) { g.rec("stencilOpSeparate", face, a, b, c) }
+func (g *fakeGL) stencilMaskSeparate(face, m uint32)     { g.rec("stencilMaskSeparate", face, m) }
+func (g *fakeGL) blendEquationSeparate(a, b uint32)      { g.rec("blendEquationSeparate", a, b) }
+func (g *fakeGL) blendColor(r, gr, b, a float32)         { g.rec("blendColor", r, gr, b, a) }
+func (g *fakeGL) enablei(c, i uint32)                    { g.rec("enablei", c, i) }
+func (g *fakeGL) disablei(c, i uint32)                   { g.rec("disablei", c, i) }
+func (g *fakeGL) blendFuncSeparatei(buf, a, b, c, d uint32) {
+	g.rec("blendFuncSeparatei", buf, a, b, c, d)
+}
+func (g *fakeGL) blendEquationSeparatei(buf, a, b uint32) { g.rec("blendEquationSeparatei", buf, a, b) }
+func (g *fakeGL) colorMaski(buf uint32, r, gr, b, a bool) { g.rec("colorMaski", buf, r, gr, b, a) }
 
 func (g *fakeGL) flush()  { g.rec("flush") }
 func (g *fakeGL) finish() { g.rec("finish") }

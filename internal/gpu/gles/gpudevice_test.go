@@ -518,18 +518,6 @@ func TestTheGPUDeviceErrorRoutes(t *testing.T) {
 			_, err := newTestGPUDevice(t, nil).NewQuerySet(2)
 			return err
 		}},
-		{"a pipeline before step 67.4", tagGLDeviceNotImplemented, "GPUDevice.NewPipeline.GLDeviceNotImplemented", func(t *testing.T) error {
-			_, err := newTestGPUDevice(t, nil).NewPipeline(explicit.PipelineDesc{})
-			return err
-		}},
-		{"a bind group before step 67.4", tagGLDeviceNotImplemented, "GPUDevice.NewBindGroup.GLDeviceNotImplemented", func(t *testing.T) error {
-			_, err := newTestGPUDevice(t, nil).NewBindGroup(nil, 0, nil)
-			return err
-		}},
-		{"an encoder before step 67.4", tagGLDeviceNotImplemented, "GPUDevice.Begin.GLDeviceNotImplemented", func(t *testing.T) error {
-			_, err := newTestGPUDevice(t, nil).Begin()
-			return err
-		}},
 		{"a buffer of a closed device", tagGLDeviceClosed, "GPUDevice.NewBuffer->GPUDevice.usable.GLDeviceClosed", func(t *testing.T) error {
 			d := newTestGPUDevice(t, nil)
 			if err := d.Close(); err != nil {

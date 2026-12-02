@@ -140,11 +140,51 @@ type glAPI interface {
 	// needed (WebGL's getExtension).
 	hasExtension(name string) bool
 
+	// The GPU device's pipelines and passes (step 67.4). getUniformBlockIndex returns glInvalidIndex for a
+	// block the program has not (or the compiler removed). The buffer lists of drawBuffers and
+	// invalidateFramebuffer are attachments such as COLOR_ATTACHMENT0. clearBufferfv takes one value for
+	// DEPTH and four for COLOR, clearBufferiv one for STENCIL.
+	getUniformBlockIndex(program uint32, name string) uint32
+	uniformBlockBinding(program, index, binding uint32)
+	uniform1ui(location int32, v uint32)
+	framebufferTextureLayer(target, attachment, texture uint32, level, layer int32)
+	drawBuffers(buffers []uint32)
+	readBuffer(src uint32)
+	clearBufferfv(buffer uint32, drawBuffer int32, values []float32)
+	clearBufferiv(buffer uint32, drawBuffer int32, values []int32)
+	clearBufferuiv(buffer uint32, drawBuffer int32, values []uint32)
+	clearBufferfi(buffer uint32, drawBuffer int32, depth float32, stencil int32)
+	invalidateFramebuffer(target uint32, attachments []uint32)
+	depthFunc(fn uint32)
+	depthMask(on bool)
+	polygonOffset(factor, units float32)
+	cullFace(mode uint32)
+	frontFace(mode uint32)
+	stencilFuncSeparate(face, fn uint32, ref int32, mask uint32)
+	stencilOpSeparate(face, fail, zfail, zpass uint32)
+	stencilMaskSeparate(face, mask uint32)
+	blendEquationSeparate(modeRGB, modeAlpha uint32)
+	blendColor(r, g, b, a float32)
+	// The calls of OES_draw_buffers_indexed (GL ES 3.2 core): a blend and a write mask for each draw
+	// buffer. They do nothing on a context without it (hasExtension says).
+	enablei(capability, index uint32)
+	disablei(capability, index uint32)
+	blendFuncSeparatei(buf, srcRGB, dstRGB, srcAlpha, dstAlpha uint32)
+	blendEquationSeparatei(buf, modeRGB, modeAlpha uint32)
+	colorMaski(buf uint32, r, g, b, a bool)
+
 	flush()
 	finish()
 }
 
 func floatBytes(v []float32) []byte {
+	if len(v) == 0 {
+		return nil
+	}
+	return unsafe.Slice((*byte)(unsafe.Pointer(&v[0])), len(v)*4)
+}
+
+func uint32Bytes(v []uint32) []byte {
 	if len(v) == 0 {
 		return nil
 	}

@@ -16,7 +16,8 @@ import (
 // the GPU device binds it unbinds again, and it tells the 2D device when it changed what that one
 // caches.
 //
-// Step 67.3 makes buffers, textures and samplers; pipelines, bind groups and passes come in step 67.4.
+// Step 67.3 made buffers, textures and samplers, and step 67.4 pipelines, bind groups, passes and draws;
+// the copies and the reads without blocking come in step 67.5.
 //
 // Flutter: no counterpart
 type GPUDevice struct {
@@ -30,12 +31,23 @@ type GPUDevice struct {
 	// clamped to the edge).
 	defaultSampler uint32
 	// The resources made and not destroyed, which Close deletes.
-	buffers  map[*gpuBuffer]struct{}
-	textures map[*gpuTexture]struct{}
-	samplers map[*gpuSampler]struct{}
-	// swapped is reused for the BGRA pixels of an upload with the bytes swapped.
-	swapped []byte
-	closed  bool
+	buffers   map[*gpuBuffer]struct{}
+	textures  map[*gpuTexture]struct{}
+	samplers  map[*gpuSampler]struct{}
+	pipelines map[*gpuPipeline]struct{}
+	// programs are the GL programs of the pipelines, by shader and entry points (gpupipeline.go).
+	programs map[programKey]*gpuProgram
+	// fbos are the framebuffers of the passes, by attachments (gpupass.go).
+	fbos map[fboKey]uint32
+	// st is the GL state that the open encoder set (gpustate.go).
+	st gpuState
+	// open is the encoder between Begin and Submit; ready are the functions that Poll runs.
+	open  *gpuEncoder
+	ready []func()
+	// swapped is reused for the BGRA pixels of an upload with the bytes swapped, and packed for the rows
+	// of an upload that are not whole pixels apart.
+	swapped, packed []byte
+	closed          bool
 }
 
 var _ explicit.Device = (*GPUDevice)(nil)
@@ -78,9 +90,12 @@ func NewGPUDevice(c *Context, opts GPUDeviceOpts) (*GPUDevice, error) {
 			IndependentBlend:  g.hasExtension(extDrawBuffersIndexed),
 			Compatibility:     true,
 		},
-		buffers:  map[*gpuBuffer]struct{}{},
-		textures: map[*gpuTexture]struct{}{},
-		samplers: map[*gpuSampler]struct{}{},
+		buffers:   map[*gpuBuffer]struct{}{},
+		textures:  map[*gpuTexture]struct{}{},
+		samplers:  map[*gpuSampler]struct{}{},
+		pipelines: map[*gpuPipeline]struct{}{},
+		programs:  map[programKey]*gpuProgram{},
+		fbos:      map[fboKey]uint32{},
 	}
 	d.defaultSampler = d.makeSampler(explicit.SamplerDesc{})
 	return d, nil
@@ -148,24 +163,6 @@ func (d *GPUDevice) usable() error {
 	return nil
 }
 
-// NewPipeline implements explicit.Device.
-func (d *GPUDevice) NewPipeline(explicit.PipelineDesc) (explicit.Pipeline, error) {
-	// TODO(step 67.4): the GL program of the GLSL of the entry points.
-	return nil, errors.New(tagGLDeviceNotImplemented, "the GL device has no pipelines yet", "call", "NewPipeline")
-}
-
-// NewBindGroup implements explicit.Device.
-func (d *GPUDevice) NewBindGroup(explicit.Pipeline, int, []explicit.Binding) (explicit.BindGroup, error) {
-	// TODO(step 67.4): uniform buffer ranges and textures with their samplers.
-	return nil, errors.New(tagGLDeviceNotImplemented, "the GL device has no bind groups yet", "call", "NewBindGroup")
-}
-
-// Begin implements explicit.Device.
-func (d *GPUDevice) Begin() (explicit.Encoder, error) {
-	// TODO(step 67.4): the encoder, its passes and its draws.
-	return nil, errors.New(tagGLDeviceNotImplemented, "the GL device has no encoder yet", "call", "Begin")
-}
-
 // NewComputePipeline implements explicit.Device: WebGL 2 has no compute, so it fails with
 // GPUFeatureUnavailable (metadata feature Compute).
 func (d *GPUDevice) NewComputePipeline(explicit.ComputePipelineDesc) (explicit.ComputePipeline, error) {
@@ -198,6 +195,12 @@ func (d *GPUDevice) Close() error {
 	if d.closed {
 		return nil
 	}
+	if d.open != nil {
+		_ = d.open.Submit() // what failed in it is no longer anyone's
+	}
+	for p := range d.pipelines {
+		p.Destroy()
+	}
 	for b := range d.buffers {
 		b.Destroy()
 	}
@@ -211,7 +214,12 @@ func (d *GPUDevice) Close() error {
 		d.gl.deleteSampler(d.defaultSampler)
 		d.defaultSampler = 0
 	}
+	for key, fbo := range d.fbos {
+		d.gl.deleteFramebuffer(fbo)
+		delete(d.fbos, key)
+	}
 	d.closed = true
+	d.Poll() // the reads and OnComplete of the last submissions
 	return nil
 }
 
@@ -228,7 +236,7 @@ const (
 	tagGLDeviceExtensionMissing = "GLDeviceExtensionMissing"
 	// tagGLDeviceNoSwapchain: NewSwapchain, which the device has not.
 	tagGLDeviceNoSwapchain = "GLDeviceNoSwapchain"
-	// tagGLDeviceNotImplemented: a call that step 67.4 implements.
+	// tagGLDeviceNotImplemented: a call that step 67.5 implements.
 	tagGLDeviceNotImplemented = "GLDeviceNotImplemented"
 	// tagGLDeviceClosed: a call on a device that is closed, or a device of a closed context.
 	tagGLDeviceClosed = "GLDeviceClosed"

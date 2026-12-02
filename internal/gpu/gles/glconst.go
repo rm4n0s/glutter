@@ -161,4 +161,17 @@ const (
 	glMaxVertexUniformBlocks       = 0x8A2B // GL_MAX_VERTEX_UNIFORM_BLOCKS
 	glMaxFragmentUniformBlocks     = 0x8A2D // GL_MAX_FRAGMENT_UNIFORM_BLOCKS
 	glUnpackImageHeight            = 0x806E // GL_UNPACK_IMAGE_HEIGHT
+
+	// The GPU device's passes and draws (gpupass.go, gpupipeline.go, step 67.4).
+	glNone              = 0          // GL_NONE
+	glByte              = 0x1400     // GL_BYTE
+	glShort             = 0x1402     // GL_SHORT
+	glFront             = 0x0404     // GL_FRONT
+	glPolygonOffsetFill = 0x8037     // GL_POLYGON_OFFSET_FILL
+	glColor             = 0x1800     // GL_COLOR
+	glDepth             = 0x1801     // GL_DEPTH
+	glStencil           = 0x1802     // GL_STENCIL
+	glDepthAttachment   = 0x8D00     // GL_DEPTH_ATTACHMENT
+	glRgbaInteger       = 0x8D99     // GL_RGBA_INTEGER
+	glInvalidIndex      = 0xFFFFFFFF // GL_INVALID_INDEX (0xFFFFFFFFu, which the header test does not read)
 )

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/glutter/internal/gpu/explicit/devicetest"
 	"github.com/rm4n0s/glutter/internal/gpu/gles/resourcetest"
 	"github.com/rm4n0s/glutter/internal/gpu/gputest"
 	"github.com/rm4n0s/glutter/internal/issues"
@@ -266,6 +267,53 @@ func TestBrowserGPUDeviceResources(t *testing.T) {
 		if !slices.Contains(res.Multisampled, "RGBA8Unorm") {
 			t.Errorf("RGBA8Unorm has no 4 samples: %v", res.Multisampled)
 		}
+	})
+}
+
+// copiesStep is the scene of devicetest that step 67.5 makes pass: the copies between buffers and
+// textures, which the device of step 67.4 has not.
+const copiesStep = "copies between buffers and textures"
+
+// TestBrowserGPUDeviceScenes runs the scenes that every backend runs (SPEC §27.12) on the GPU device of
+// step 67.4 over WebGL 2 in each browser: every scene passes or is skipped by a feature that WebGL 2 has
+// not (named in the output), with no GL error after any submission. The copies are step 67.5's.
+func TestBrowserGPUDeviceScenes(t *testing.T) {
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Renderer string              `json:"renderer"`
+			Error    string              `json:"error"`
+			Results  []devicetest.Result `json:"results"`
+			GLErrors []string            `json:"glErrors"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"scenes"}}, 5*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.Error != "" {
+			t.Fatal(res.Error)
+		}
+		t.Logf("%s runs the scenes on %q", b, res.Renderer)
+		for _, e := range res.GLErrors {
+			t.Errorf("%s", e)
+		}
+		if len(res.Results) < 20 {
+			t.Errorf("the program ran %d parts of scenes, want every one", len(res.Results))
+		}
+		var skipped []string
+		for _, r := range res.Results {
+			t.Run(r.Name, func(t *testing.T) {
+				if r.Skipped != "" {
+					skipped = append(skipped, r.Name+" ("+r.Skipped+")")
+					t.Skip(r.Skipped)
+				}
+				if strings.HasPrefix(r.Name, copiesStep) {
+					t.Skip("the copies are step 67.5's")
+				}
+				for _, f := range r.Failures {
+					t.Error(f)
+				}
+			})
+		}
+		t.Logf("skipped: %s", strings.Join(skipped, "; "))
 	})
 }
 
