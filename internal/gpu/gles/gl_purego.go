@@ -101,6 +101,21 @@ type glLib struct {
 	blitFramebufferFn         func(sx0, sy0, sx1, sy1, dx0, dy0, dx1, dy1 int32, mask, filter uint32)
 	readPixelsFn              func(x, y, w, h int32, format, kind uint32, pixels uintptr)
 
+	bindBufferBaseFn                 func(target, index, buffer uint32)
+	bindBufferRangeFn                func(target, index, buffer uint32, offset, size int)
+	copyBufferSubDataFn              func(readTarget, writeTarget uint32, readOffset, writeOffset, size int)
+	genSamplersFn                    func(n int32, ids uintptr)
+	deleteSamplersFn                 func(n int32, ids uintptr)
+	bindSamplerFn                    func(unit, sampler uint32)
+	samplerParameteriFn              func(sampler, name uint32, value int32)
+	samplerParameterfFn              func(sampler, name uint32, value float32)
+	texStorage2DFn                   func(target uint32, levels int32, internalFormat uint32, w, h int32)
+	texStorage3DFn                   func(target uint32, levels int32, internalFormat uint32, w, h, depth int32)
+	texSubImage3DFn                  func(target uint32, level, x, y, z, w, h, depth int32, format, kind uint32, data uintptr)
+	texParameterfFn                  func(target, name uint32, value float32)
+	renderbufferStorageMultisampleFn func(target uint32, samples int32, format uint32, w, h int32)
+	getInternalformativFn            func(target, format, name uint32, bufSize int32, params uintptr)
+
 	flushFn  func()
 	finishFn func()
 
@@ -152,6 +167,12 @@ func (g *glLib) glSymbols() []struct {
 		{&g.genRenderbuffersFn, "glGenRenderbuffers"}, {&g.deleteRenderbuffersFn, "glDeleteRenderbuffers"}, {&g.bindRenderbufferFn, "glBindRenderbuffer"},
 		{&g.renderbufferStorageFn, "glRenderbufferStorage"}, {&g.framebufferRenderbufferFn, "glFramebufferRenderbuffer"},
 		{&g.blitFramebufferFn, "glBlitFramebuffer"}, {&g.readPixelsFn, "glReadPixels"},
+		{&g.bindBufferBaseFn, "glBindBufferBase"}, {&g.bindBufferRangeFn, "glBindBufferRange"}, {&g.copyBufferSubDataFn, "glCopyBufferSubData"},
+		{&g.genSamplersFn, "glGenSamplers"}, {&g.deleteSamplersFn, "glDeleteSamplers"}, {&g.bindSamplerFn, "glBindSampler"},
+		{&g.samplerParameteriFn, "glSamplerParameteri"}, {&g.samplerParameterfFn, "glSamplerParameterf"},
+		{&g.texStorage2DFn, "glTexStorage2D"}, {&g.texStorage3DFn, "glTexStorage3D"}, {&g.texSubImage3DFn, "glTexSubImage3D"},
+		{&g.texParameterfFn, "glTexParameterf"}, {&g.renderbufferStorageMultisampleFn, "glRenderbufferStorageMultisample"},
+		{&g.getInternalformativFn, "glGetInternalformativ"},
 		{&g.flushFn, "glFlush"}, {&g.finishFn, "glFinish"},
 	}
 }
@@ -430,6 +451,64 @@ func (g *glLib) readPixels(x, y, w, h int32, format, kind uint32, pixels []byte)
 	defer dl.Free(mem)
 	g.readPixelsFn(x, y, w, h, format, kind, mem)
 	copy(pixels, dl.Bytes(mem, len(pixels)))
+}
+
+func (g *glLib) bindBufferBase(target, index, b uint32) { g.bindBufferBaseFn(target, index, b) }
+func (g *glLib) bindBufferRange(target, index, b uint32, offset, size int) {
+	g.bindBufferRangeFn(target, index, b, offset, size)
+}
+func (g *glLib) copyBufferSubData(rt, wt uint32, ro, wo, size int) {
+	g.copyBufferSubDataFn(rt, wt, ro, wo, size)
+}
+func (g *glLib) genSampler() uint32         { return g.genOne(g.genSamplersFn) }
+func (g *glLib) deleteSampler(s uint32)     { g.deleteOne(g.deleteSamplersFn, s) }
+func (g *glLib) bindSampler(unit, s uint32) { g.bindSamplerFn(unit, s) }
+func (g *glLib) samplerParameteri(s, name uint32, v int32) {
+	g.samplerParameteriFn(s, name, v)
+}
+func (g *glLib) samplerParameterf(s, name uint32, v float32) {
+	g.samplerParameterfFn(s, name, v)
+}
+func (g *glLib) texStorage2D(target uint32, levels int32, f uint32, w, h int32) {
+	g.texStorage2DFn(target, levels, f, w, h)
+}
+func (g *glLib) texStorage3D(target uint32, levels int32, f uint32, w, h, d int32) {
+	g.texStorage3DFn(target, levels, f, w, h, d)
+}
+func (g *glLib) texSubImage3D(target uint32, level, x, y, z, w, h, d int32, format, kind uint32, data []byte) {
+	g.texSubImage3DFn(target, level, x, y, z, w, h, d, format, kind, g.put(data))
+}
+func (g *glLib) texParameterf(target, name uint32, v float32) { g.texParameterfFn(target, name, v) }
+func (g *glLib) renderbufferStorageMultisample(target uint32, samples int32, f uint32, w, h int32) {
+	g.renderbufferStorageMultisampleFn(target, samples, f, w, h)
+}
+func (g *glLib) getInternalformatSamples(target, f uint32) []int32 {
+	*(*int32)(dl.Pointer(g.ids)) = 0
+	g.getInternalformativFn(target, f, glNumSampleCounts, 1, g.ids)
+	n := *(*int32)(dl.Pointer(g.ids))
+	if n <= 0 {
+		return nil
+	}
+	mem := dl.Calloc(uintptr(n), 4)
+	defer dl.Free(mem)
+	g.getInternalformativFn(target, f, glSamples, n, mem)
+	out := make([]int32, n)
+	for i := range out {
+		out[i] = *(*int32)(dl.Pointer(mem + uintptr(4*i)))
+	}
+	return out
+}
+
+// hasExtension finds the WebGL name of an extension (EXT_color_buffer_float) or its GL name
+// (GL_EXT_color_buffer_float) in the list of the driver's extensions.
+func (g *glLib) hasExtension(name string) bool {
+	n := g.getInteger(glNumExtensions)
+	for i := int32(0); i < n; i++ {
+		if e := g.getStringi(glExtensions, uint32(i)); e == name || e == "GL_"+name {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *glLib) flush()  { g.flushFn() }

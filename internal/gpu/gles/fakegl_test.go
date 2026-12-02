@@ -29,6 +29,11 @@ type fakeGL struct {
 	linked        map[uint32]bool
 	shaderLog     string
 	fbStatus      uint32 // glFramebufferComplete when 0
+	// formatSamples are the sample counts of an internal format; {4} for a format not in it.
+	formatSamples map[uint32][]int32
+	// ints are the answers of getInteger for the names that the switch below does not know;
+	// 0 for a name not in it.
+	ints map[uint32]int32
 
 	// What was set.
 	viewportW, viewportH int32
@@ -116,7 +121,7 @@ func (g *fakeGL) getInteger(name uint32) int32 {
 	case glNumExtensions:
 		return int32(len(g.extensionList))
 	}
-	return 0
+	return g.ints[name]
 }
 
 func (g *fakeGL) getError() uint32 {
@@ -360,5 +365,54 @@ func (g *fakeGL) readPixels(x, y, w, h int32, format, kind uint32, pixels []byte
 	g.rec("readPixels", x, y, w, h)
 	copy(pixels, g.pixels)
 }
+func (g *fakeGL) bindBufferBase(t, i, b uint32) { g.rec("bindBufferBase", t, i, b) }
+func (g *fakeGL) bindBufferRange(t, i, b uint32, off, size int) {
+	g.rec("bindBufferRange", t, i, b, off, size)
+}
+func (g *fakeGL) copyBufferSubData(rt, wt uint32, ro, wo, size int) {
+	g.rec("copyBufferSubData", rt, wt, ro, wo, size)
+}
+func (g *fakeGL) genSampler() uint32      { g.rec("genSampler"); return g.gen("sampler") }
+func (g *fakeGL) deleteSampler(s uint32)  { g.rec("deleteSampler", s); g.del("sampler", s) }
+func (g *fakeGL) bindSampler(u, s uint32) { g.rec("bindSampler", u, s) }
+func (g *fakeGL) samplerParameteri(s, name uint32, v int32) {
+	g.rec("samplerParameteri", s, name, v)
+}
+func (g *fakeGL) samplerParameterf(s, name uint32, v float32) {
+	g.rec("samplerParameterf", s, name, v)
+}
+func (g *fakeGL) texStorage2D(t uint32, levels int32, f uint32, w, h int32) {
+	g.rec("texStorage2D", t, levels, f, w, h)
+}
+func (g *fakeGL) texStorage3D(t uint32, levels int32, f uint32, w, h, d int32) {
+	g.rec("texStorage3D", t, levels, f, w, h, d)
+}
+func (g *fakeGL) texSubImage3D(t uint32, level, x, y, z, w, h, d int32, format, kind uint32, data []byte) {
+	g.rec("texSubImage3D", t, level, x, y, z, w, h, d, format, kind, len(data))
+	if !g.quiet {
+		g.uploads = append(g.uploads, len(data))
+	}
+}
+func (g *fakeGL) texParameterf(t, name uint32, v float32) { g.rec("texParameterf", t, name, v) }
+func (g *fakeGL) renderbufferStorageMultisample(t uint32, samples int32, f uint32, w, h int32) {
+	g.rec("renderbufferStorageMultisample", t, samples, f, w, h)
+}
+func (g *fakeGL) getInternalformatSamples(t, f uint32) []int32 {
+	g.rec("getInternalformatSamples", t, f)
+	if s, ok := g.formatSamples[f]; ok {
+		return s
+	}
+	return []int32{4}
+}
+func (g *fakeGL) hasExtension(name string) bool {
+	g.rec("hasExtension", name)
+	for _, e := range g.extensionList {
+		if e == name {
+			return true
+		}
+	}
+	return false
+}
+
 func (g *fakeGL) flush()  { g.rec("flush") }
 func (g *fakeGL) finish() { g.rec("finish") }

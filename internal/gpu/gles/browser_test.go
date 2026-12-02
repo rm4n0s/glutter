@@ -7,11 +7,13 @@ import (
 	"encoding/json"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/glutter/internal/gpu/gles/resourcetest"
 	"github.com/rm4n0s/glutter/internal/gpu/gputest"
 	"github.com/rm4n0s/glutter/internal/issues"
 	"github.com/rm4n0s/glutter/internal/proof"
@@ -214,6 +216,55 @@ func TestBrowserGPUShadersCompileAsGLSL(t *testing.T) {
 			if !l.OK {
 				t.Errorf("%s %s with %s does not link: %s", l.Shader, l.Vertex, l.Fragment, l.Log)
 			}
+		}
+	})
+}
+
+// TestBrowserGPUDeviceResources: the GPU device of step 67.3 over the WebGL 2 context of the renderer
+// makes and fills a texture of every format and kind, a buffer of every usage and a sampler with no GL
+// error, and says that it is a compatibility device with textures of at least 2,048 texels.
+func TestBrowserGPUDeviceResources(t *testing.T) {
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Renderer string `json:"renderer"`
+			Error    string `json:"error"`
+			Features struct {
+				Compatibility, Compute, StorageBuffers, IndirectDraw, TimestampQuery bool
+				Float32Filterable, IndependentBlend                                  bool
+			} `json:"features"`
+			Limits struct {
+				MaxTextureSize, MaxUniformBindingSize, UniformOffsetAlignment, MaxStorageBuffersPerStage int
+			} `json:"limits"`
+			Made         int      `json:"made"`
+			Multisampled []string `json:"multisampled"`
+			Failed       []string `json:"failed"`
+			GLErrors     []string `json:"glErrors"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"resources"}}, time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.Error != "" {
+			t.Fatal(res.Error)
+		}
+		t.Logf("%s: %s; %d resources; 4 samples: %v; features %+v; limits %+v", b, res.Renderer, res.Made, res.Multisampled, res.Features, res.Limits)
+		for _, f := range res.Failed {
+			t.Errorf("not made: %s", f)
+		}
+		for _, e := range res.GLErrors {
+			t.Errorf("%s", e)
+		}
+		f := res.Features
+		if !f.Compatibility || f.Compute || f.StorageBuffers || f.IndirectDraw || f.TimestampQuery {
+			t.Errorf("features = %+v, want a compatibility device without compute, storage, indirect draws or timestamps", f)
+		}
+		if res.Limits.MaxTextureSize < 2048 || res.Limits.MaxStorageBuffersPerStage != 0 {
+			t.Errorf("limits = %+v, want textures of at least 2,048 texels and no storage", res.Limits)
+		}
+		if want := resourcetest.Expected + len(res.Multisampled); res.Made != want {
+			t.Errorf("%d resources made, want %d", res.Made, want)
+		}
+		if !slices.Contains(res.Multisampled, "RGBA8Unorm") {
+			t.Errorf("RGBA8Unorm has no 4 samples: %v", res.Multisampled)
 		}
 	})
 }

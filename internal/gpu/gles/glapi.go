@@ -117,6 +117,29 @@ type glAPI interface {
 	// pixels, bottom row first.
 	readPixels(x, y, w, h int32, format, kind uint32, pixels []byte)
 
+	// The GPU device's (gpudevice.go, step 67.3): uniform buffer ranges and buffer copies,
+	// sampler objects, immutable texture storage, 3D uploads and multisampled renderbuffers.
+	bindBufferBase(target, index, buffer uint32)
+	bindBufferRange(target, index, buffer uint32, offset, size int)
+	copyBufferSubData(readTarget, writeTarget uint32, readOffset, writeOffset, size int)
+	genSampler() uint32
+	deleteSampler(sampler uint32)
+	bindSampler(unit, sampler uint32)
+	samplerParameteri(sampler, name uint32, value int32)
+	samplerParameterf(sampler, name uint32, value float32)
+	texStorage2D(target uint32, levels int32, internalFormat uint32, w, h int32)
+	texStorage3D(target uint32, levels int32, internalFormat uint32, w, h, depth int32)
+	// texSubImage3D fills a box of a level of an array or a 3D texture; the slices follow each other.
+	texSubImage3D(target uint32, level, x, y, z, w, h, depth int32, format, kind uint32, data []byte)
+	texParameterf(target, name uint32, value float32)
+	renderbufferStorageMultisample(target uint32, samples int32, format uint32, w, h int32)
+	// getInternalformatSamples returns the sample counts that the internal format has for the
+	// target (GL_SAMPLES of glGetInternalformativ), largest first; none when it has no multisampling.
+	getInternalformatSamples(target, format uint32) []int32
+	// hasExtension reports whether the context has the extension, and turns it on where that is
+	// needed (WebGL's getExtension).
+	hasExtension(name string) bool
+
 	flush()
 	finish()
 }

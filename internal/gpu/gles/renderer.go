@@ -158,6 +158,12 @@ func (r *Renderer) DeviceName() string {
 	return r.ctx.dev.Caps().Renderer
 }
 
+// Context returns the GL context of the renderer, which NewGPUDevice makes a device over; nil before
+// the first Attach has opened it.
+//
+// Flutter: no counterpart
+func (r *Renderer) Context() *Context { return r.ctx }
+
 // Attach starts drawing into the native window of h. The first call opens the
 // GL context (see Open for its failures) and so creates the device; later calls
 // add a surface to the same context. It fails with RendererClosed after Close, and with

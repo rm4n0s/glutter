@@ -52,6 +52,9 @@ func (f *frameHandler) OnFrame(ui.ViewID, time.Duration) {
 	f.done <- f.fn(f.win.NativeSurface(), f.w, f.h)
 }
 
+// OnDisplay is onDisplay, for the display tests of package gles_test.
+var OnDisplay = onDisplay
+
 // onDisplay opens a window and runs fn at its first frame, with the native
 // surface and the window's size in pixels.
 func onDisplay(t *testing.T, fn func(h gpu.SurfaceHandle, w, hgt int) error) {

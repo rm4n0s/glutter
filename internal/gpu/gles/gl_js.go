@@ -34,6 +34,8 @@ type glJS struct {
 	extensions []string
 	// renderer is the unmasked name of the GPU when the browser gives it, else the masked one.
 	renderer string
+	// enabled are the extensions that hasExtension asked getExtension for, and its answers.
+	enabled map[string]bool
 }
 
 var _ glAPI = (*glJS)(nil)
@@ -41,87 +43,101 @@ var _ glAPI = (*glJS)(nil)
 // glFns are the methods of the WebGL2RenderingContext that the binding calls, each already bound
 // to the context.
 type glFns struct {
-	getParameter             js.Value
-	getError                 js.Value
-	viewport                 js.Value
-	scissor                  js.Value
-	enable                   js.Value
-	disable                  js.Value
-	blendFunc                js.Value
-	blendFuncSeparate        js.Value
-	blendEquation            js.Value
-	colorMask                js.Value
-	clearColor               js.Value
-	clearStencil             js.Value
-	clear                    js.Value
-	stencilFunc              js.Value
-	stencilOp                js.Value
-	stencilMask              js.Value
-	pixelStorei              js.Value
-	createShader             js.Value
-	shaderSource             js.Value
-	compileShader            js.Value
-	getShaderParameter       js.Value
-	getShaderInfoLog         js.Value
-	deleteShader             js.Value
-	createProgram            js.Value
-	attachShader             js.Value
-	linkProgram              js.Value
-	getProgramParameter      js.Value
-	getProgramInfoLog        js.Value
-	useProgram               js.Value
-	deleteProgram            js.Value
-	getUniformLocation       js.Value
-	getAttribLocation        js.Value
-	uniform1i                js.Value
-	uniform1f                js.Value
-	uniform2f                js.Value
-	uniform3f                js.Value
-	uniform4f                js.Value
-	uniform1fv               js.Value
-	uniform4fv               js.Value
-	uniformMatrix3fv         js.Value
-	uniformMatrix4fv         js.Value
-	createBuffer             js.Value
-	deleteBuffer             js.Value
-	bindBuffer               js.Value
-	bufferData               js.Value
-	bufferSubData            js.Value
-	createVertexArray        js.Value
-	deleteVertexArray        js.Value
-	bindVertexArray          js.Value
-	enableVertexAttribArray  js.Value
-	disableVertexAttribArray js.Value
-	vertexAttribPointer      js.Value
-	vertexAttribIPointer     js.Value
-	vertexAttribDivisor      js.Value
-	drawArrays               js.Value
-	drawArraysInstanced      js.Value
-	drawElements             js.Value
-	drawElementsInstanced    js.Value
-	createTexture            js.Value
-	deleteTexture            js.Value
-	activeTexture            js.Value
-	bindTexture              js.Value
-	texParameteri            js.Value
-	texImage2D               js.Value
-	texSubImage2D            js.Value
-	generateMipmap           js.Value
-	copyTexSubImage2D        js.Value
-	createFramebuffer        js.Value
-	deleteFramebuffer        js.Value
-	bindFramebuffer          js.Value
-	framebufferTexture2D     js.Value
-	checkFramebufferStatus   js.Value
-	createRenderbuffer       js.Value
-	deleteRenderbuffer       js.Value
-	bindRenderbuffer         js.Value
-	renderbufferStorage      js.Value
-	framebufferRenderbuffer  js.Value
-	blitFramebuffer          js.Value
-	readPixels               js.Value
-	flush                    js.Value
-	finish                   js.Value
+	getParameter                   js.Value
+	getError                       js.Value
+	viewport                       js.Value
+	scissor                        js.Value
+	enable                         js.Value
+	disable                        js.Value
+	blendFunc                      js.Value
+	blendFuncSeparate              js.Value
+	blendEquation                  js.Value
+	colorMask                      js.Value
+	clearColor                     js.Value
+	clearStencil                   js.Value
+	clear                          js.Value
+	stencilFunc                    js.Value
+	stencilOp                      js.Value
+	stencilMask                    js.Value
+	pixelStorei                    js.Value
+	createShader                   js.Value
+	shaderSource                   js.Value
+	compileShader                  js.Value
+	getShaderParameter             js.Value
+	getShaderInfoLog               js.Value
+	deleteShader                   js.Value
+	createProgram                  js.Value
+	attachShader                   js.Value
+	linkProgram                    js.Value
+	getProgramParameter            js.Value
+	getProgramInfoLog              js.Value
+	useProgram                     js.Value
+	deleteProgram                  js.Value
+	getUniformLocation             js.Value
+	getAttribLocation              js.Value
+	uniform1i                      js.Value
+	uniform1f                      js.Value
+	uniform2f                      js.Value
+	uniform3f                      js.Value
+	uniform4f                      js.Value
+	uniform1fv                     js.Value
+	uniform4fv                     js.Value
+	uniformMatrix3fv               js.Value
+	uniformMatrix4fv               js.Value
+	createBuffer                   js.Value
+	deleteBuffer                   js.Value
+	bindBuffer                     js.Value
+	bufferData                     js.Value
+	bufferSubData                  js.Value
+	createVertexArray              js.Value
+	deleteVertexArray              js.Value
+	bindVertexArray                js.Value
+	enableVertexAttribArray        js.Value
+	disableVertexAttribArray       js.Value
+	vertexAttribPointer            js.Value
+	vertexAttribIPointer           js.Value
+	vertexAttribDivisor            js.Value
+	drawArrays                     js.Value
+	drawArraysInstanced            js.Value
+	drawElements                   js.Value
+	drawElementsInstanced          js.Value
+	createTexture                  js.Value
+	deleteTexture                  js.Value
+	activeTexture                  js.Value
+	bindTexture                    js.Value
+	texParameteri                  js.Value
+	texImage2D                     js.Value
+	texSubImage2D                  js.Value
+	generateMipmap                 js.Value
+	copyTexSubImage2D              js.Value
+	createFramebuffer              js.Value
+	deleteFramebuffer              js.Value
+	bindFramebuffer                js.Value
+	framebufferTexture2D           js.Value
+	checkFramebufferStatus         js.Value
+	createRenderbuffer             js.Value
+	deleteRenderbuffer             js.Value
+	bindRenderbuffer               js.Value
+	renderbufferStorage            js.Value
+	framebufferRenderbuffer        js.Value
+	blitFramebuffer                js.Value
+	readPixels                     js.Value
+	bindBufferBase                 js.Value
+	bindBufferRange                js.Value
+	copyBufferSubData              js.Value
+	createSampler                  js.Value
+	deleteSampler                  js.Value
+	bindSampler                    js.Value
+	samplerParameteri              js.Value
+	samplerParameterf              js.Value
+	texStorage2D                   js.Value
+	texStorage3D                   js.Value
+	texSubImage3D                  js.Value
+	texParameterf                  js.Value
+	renderbufferStorageMultisample js.Value
+	getInternalformatParameter     js.Value
+	flush                          js.Value
+	finish                         js.Value
 }
 
 // loadWebGL binds the methods of the context and reads what it says about itself. A context
@@ -140,87 +156,101 @@ func loadWebGL(gl js.Value) (*glJS, error) {
 	}
 	g := &glJS{gl: gl}
 	g.f = glFns{
-		getParameter:             bind("getParameter"),
-		getError:                 bind("getError"),
-		viewport:                 bind("viewport"),
-		scissor:                  bind("scissor"),
-		enable:                   bind("enable"),
-		disable:                  bind("disable"),
-		blendFunc:                bind("blendFunc"),
-		blendFuncSeparate:        bind("blendFuncSeparate"),
-		blendEquation:            bind("blendEquation"),
-		colorMask:                bind("colorMask"),
-		clearColor:               bind("clearColor"),
-		clearStencil:             bind("clearStencil"),
-		clear:                    bind("clear"),
-		stencilFunc:              bind("stencilFunc"),
-		stencilOp:                bind("stencilOp"),
-		stencilMask:              bind("stencilMask"),
-		pixelStorei:              bind("pixelStorei"),
-		createShader:             bind("createShader"),
-		shaderSource:             bind("shaderSource"),
-		compileShader:            bind("compileShader"),
-		getShaderParameter:       bind("getShaderParameter"),
-		getShaderInfoLog:         bind("getShaderInfoLog"),
-		deleteShader:             bind("deleteShader"),
-		createProgram:            bind("createProgram"),
-		attachShader:             bind("attachShader"),
-		linkProgram:              bind("linkProgram"),
-		getProgramParameter:      bind("getProgramParameter"),
-		getProgramInfoLog:        bind("getProgramInfoLog"),
-		useProgram:               bind("useProgram"),
-		deleteProgram:            bind("deleteProgram"),
-		getUniformLocation:       bind("getUniformLocation"),
-		getAttribLocation:        bind("getAttribLocation"),
-		uniform1i:                bind("uniform1i"),
-		uniform1f:                bind("uniform1f"),
-		uniform2f:                bind("uniform2f"),
-		uniform3f:                bind("uniform3f"),
-		uniform4f:                bind("uniform4f"),
-		uniform1fv:               bind("uniform1fv"),
-		uniform4fv:               bind("uniform4fv"),
-		uniformMatrix3fv:         bind("uniformMatrix3fv"),
-		uniformMatrix4fv:         bind("uniformMatrix4fv"),
-		createBuffer:             bind("createBuffer"),
-		deleteBuffer:             bind("deleteBuffer"),
-		bindBuffer:               bind("bindBuffer"),
-		bufferData:               bind("bufferData"),
-		bufferSubData:            bind("bufferSubData"),
-		createVertexArray:        bind("createVertexArray"),
-		deleteVertexArray:        bind("deleteVertexArray"),
-		bindVertexArray:          bind("bindVertexArray"),
-		enableVertexAttribArray:  bind("enableVertexAttribArray"),
-		disableVertexAttribArray: bind("disableVertexAttribArray"),
-		vertexAttribPointer:      bind("vertexAttribPointer"),
-		vertexAttribIPointer:     bind("vertexAttribIPointer"),
-		vertexAttribDivisor:      bind("vertexAttribDivisor"),
-		drawArrays:               bind("drawArrays"),
-		drawArraysInstanced:      bind("drawArraysInstanced"),
-		drawElements:             bind("drawElements"),
-		drawElementsInstanced:    bind("drawElementsInstanced"),
-		createTexture:            bind("createTexture"),
-		deleteTexture:            bind("deleteTexture"),
-		activeTexture:            bind("activeTexture"),
-		bindTexture:              bind("bindTexture"),
-		texParameteri:            bind("texParameteri"),
-		texImage2D:               bind("texImage2D"),
-		texSubImage2D:            bind("texSubImage2D"),
-		generateMipmap:           bind("generateMipmap"),
-		copyTexSubImage2D:        bind("copyTexSubImage2D"),
-		createFramebuffer:        bind("createFramebuffer"),
-		deleteFramebuffer:        bind("deleteFramebuffer"),
-		bindFramebuffer:          bind("bindFramebuffer"),
-		framebufferTexture2D:     bind("framebufferTexture2D"),
-		checkFramebufferStatus:   bind("checkFramebufferStatus"),
-		createRenderbuffer:       bind("createRenderbuffer"),
-		deleteRenderbuffer:       bind("deleteRenderbuffer"),
-		bindRenderbuffer:         bind("bindRenderbuffer"),
-		renderbufferStorage:      bind("renderbufferStorage"),
-		framebufferRenderbuffer:  bind("framebufferRenderbuffer"),
-		blitFramebuffer:          bind("blitFramebuffer"),
-		readPixels:               bind("readPixels"),
-		flush:                    bind("flush"),
-		finish:                   bind("finish"),
+		getParameter:                   bind("getParameter"),
+		getError:                       bind("getError"),
+		viewport:                       bind("viewport"),
+		scissor:                        bind("scissor"),
+		enable:                         bind("enable"),
+		disable:                        bind("disable"),
+		blendFunc:                      bind("blendFunc"),
+		blendFuncSeparate:              bind("blendFuncSeparate"),
+		blendEquation:                  bind("blendEquation"),
+		colorMask:                      bind("colorMask"),
+		clearColor:                     bind("clearColor"),
+		clearStencil:                   bind("clearStencil"),
+		clear:                          bind("clear"),
+		stencilFunc:                    bind("stencilFunc"),
+		stencilOp:                      bind("stencilOp"),
+		stencilMask:                    bind("stencilMask"),
+		pixelStorei:                    bind("pixelStorei"),
+		createShader:                   bind("createShader"),
+		shaderSource:                   bind("shaderSource"),
+		compileShader:                  bind("compileShader"),
+		getShaderParameter:             bind("getShaderParameter"),
+		getShaderInfoLog:               bind("getShaderInfoLog"),
+		deleteShader:                   bind("deleteShader"),
+		createProgram:                  bind("createProgram"),
+		attachShader:                   bind("attachShader"),
+		linkProgram:                    bind("linkProgram"),
+		getProgramParameter:            bind("getProgramParameter"),
+		getProgramInfoLog:              bind("getProgramInfoLog"),
+		useProgram:                     bind("useProgram"),
+		deleteProgram:                  bind("deleteProgram"),
+		getUniformLocation:             bind("getUniformLocation"),
+		getAttribLocation:              bind("getAttribLocation"),
+		uniform1i:                      bind("uniform1i"),
+		uniform1f:                      bind("uniform1f"),
+		uniform2f:                      bind("uniform2f"),
+		uniform3f:                      bind("uniform3f"),
+		uniform4f:                      bind("uniform4f"),
+		uniform1fv:                     bind("uniform1fv"),
+		uniform4fv:                     bind("uniform4fv"),
+		uniformMatrix3fv:               bind("uniformMatrix3fv"),
+		uniformMatrix4fv:               bind("uniformMatrix4fv"),
+		createBuffer:                   bind("createBuffer"),
+		deleteBuffer:                   bind("deleteBuffer"),
+		bindBuffer:                     bind("bindBuffer"),
+		bufferData:                     bind("bufferData"),
+		bufferSubData:                  bind("bufferSubData"),
+		createVertexArray:              bind("createVertexArray"),
+		deleteVertexArray:              bind("deleteVertexArray"),
+		bindVertexArray:                bind("bindVertexArray"),
+		enableVertexAttribArray:        bind("enableVertexAttribArray"),
+		disableVertexAttribArray:       bind("disableVertexAttribArray"),
+		vertexAttribPointer:            bind("vertexAttribPointer"),
+		vertexAttribIPointer:           bind("vertexAttribIPointer"),
+		vertexAttribDivisor:            bind("vertexAttribDivisor"),
+		drawArrays:                     bind("drawArrays"),
+		drawArraysInstanced:            bind("drawArraysInstanced"),
+		drawElements:                   bind("drawElements"),
+		drawElementsInstanced:          bind("drawElementsInstanced"),
+		createTexture:                  bind("createTexture"),
+		deleteTexture:                  bind("deleteTexture"),
+		activeTexture:                  bind("activeTexture"),
+		bindTexture:                    bind("bindTexture"),
+		texParameteri:                  bind("texParameteri"),
+		texImage2D:                     bind("texImage2D"),
+		texSubImage2D:                  bind("texSubImage2D"),
+		generateMipmap:                 bind("generateMipmap"),
+		copyTexSubImage2D:              bind("copyTexSubImage2D"),
+		createFramebuffer:              bind("createFramebuffer"),
+		deleteFramebuffer:              bind("deleteFramebuffer"),
+		bindFramebuffer:                bind("bindFramebuffer"),
+		framebufferTexture2D:           bind("framebufferTexture2D"),
+		checkFramebufferStatus:         bind("checkFramebufferStatus"),
+		createRenderbuffer:             bind("createRenderbuffer"),
+		deleteRenderbuffer:             bind("deleteRenderbuffer"),
+		bindRenderbuffer:               bind("bindRenderbuffer"),
+		renderbufferStorage:            bind("renderbufferStorage"),
+		framebufferRenderbuffer:        bind("framebufferRenderbuffer"),
+		blitFramebuffer:                bind("blitFramebuffer"),
+		readPixels:                     bind("readPixels"),
+		bindBufferBase:                 bind("bindBufferBase"),
+		bindBufferRange:                bind("bindBufferRange"),
+		copyBufferSubData:              bind("copyBufferSubData"),
+		createSampler:                  bind("createSampler"),
+		deleteSampler:                  bind("deleteSampler"),
+		bindSampler:                    bind("bindSampler"),
+		samplerParameteri:              bind("samplerParameteri"),
+		samplerParameterf:              bind("samplerParameterf"),
+		texStorage2D:                   bind("texStorage2D"),
+		texStorage3D:                   bind("texStorage3D"),
+		texSubImage3D:                  bind("texSubImage3D"),
+		texParameterf:                  bind("texParameterf"),
+		renderbufferStorageMultisample: bind("renderbufferStorageMultisample"),
+		getInternalformatParameter:     bind("getInternalformatParameter"),
+		flush:                          bind("flush"),
+		finish:                         bind("finish"),
 	}
 	if missing != "" {
 		return nil, errors.New(tagSymbolMissing, "the WebGL context has no such function",
@@ -253,6 +283,7 @@ func (g *glJS) str(v js.Value) string {
 // release drops the references to the objects of a context that is lost or closed.
 func (g *glJS) release() {
 	g.objs, g.locs = handleTable[js.Value]{}, handleTable[js.Value]{}
+	g.enabled = nil // a restored context has its extensions turned off
 }
 
 // obj returns the JavaScript object of a name, or null for 0 and a name that is not in use.
@@ -303,10 +334,10 @@ func number(v js.Value) int32 {
 }
 
 // jsScratch is the array that data goes through to JavaScript and back. It is an ArrayBuffer
-// with a Uint8Array and a Float32Array over it, and only grows.
+// with a Uint8Array, a Uint16Array, a Uint32Array and a Float32Array over it, and only grows.
 type jsScratch struct {
-	size    int
-	u8, f32 js.Value
+	size              int
+	u8, u16, u32, f32 js.Value
 }
 
 // ensure makes the array at least n bytes.
@@ -318,6 +349,8 @@ func (s *jsScratch) ensure(n int) {
 	size = (size + 3) &^ 3
 	buf := js.Global().Get("ArrayBuffer").New(size)
 	s.u8 = js.Global().Get("Uint8Array").New(buf)
+	s.u16 = js.Global().Get("Uint16Array").New(buf)
+	s.u32 = js.Global().Get("Uint32Array").New(buf)
 	s.f32 = js.Global().Get("Float32Array").New(buf)
 	s.size = size
 }
@@ -327,6 +360,28 @@ func (g *glJS) bytes(data []byte) js.Value {
 	g.scratch.ensure(len(data))
 	js.CopyBytesToJS(g.scratch.u8, data)
 	return g.scratch.u8
+}
+
+// view returns the array over the scratch memory that WebGL wants for pixels of the type: a
+// Float32Array for FLOAT, a Uint16Array for HALF_FLOAT, a Uint32Array for UNSIGNED_INT and
+// UNSIGNED_INT_24_8, and the Uint8Array for the others (WebGL refuses a view of another type).
+func (s *jsScratch) view(kind uint32) js.Value {
+	switch kind {
+	case glFloat:
+		return s.f32
+	case glHalfFloat, glUnsignedShort:
+		return s.u16
+	case glUnsignedInt, glUnsignedInt248:
+		return s.u32
+	}
+	return s.u8
+}
+
+// pixels copies data into the array and returns the view of the type (view).
+func (g *glJS) pixels(data []byte, kind uint32) js.Value {
+	g.scratch.ensure(len(data))
+	js.CopyBytesToJS(g.scratch.u8, data)
+	return g.scratch.view(kind)
 }
 
 // floats copies values into the array and returns the Float32Array.
@@ -526,13 +581,13 @@ func (g *glJS) texImage2D(target uint32, level, internalFormat, w, h int32, form
 		g.f.texImage2D.Invoke(target, level, internalFormat, w, h, 0, format, kind, js.Null())
 		return
 	}
-	g.f.texImage2D.Invoke(target, level, internalFormat, w, h, 0, format, kind, g.bytes(data), 0)
+	g.f.texImage2D.Invoke(target, level, internalFormat, w, h, 0, format, kind, g.pixels(data, kind), 0)
 }
 func (g *glJS) texSubImage2D(target uint32, level, x, y, w, h int32, format, kind uint32, data []byte) {
 	if len(data) == 0 {
 		return
 	}
-	g.f.texSubImage2D.Invoke(target, level, x, y, w, h, format, kind, g.bytes(data), 0)
+	g.f.texSubImage2D.Invoke(target, level, x, y, w, h, format, kind, g.pixels(data, kind), 0)
 }
 func (g *glJS) generateMipmap(target uint32) { g.f.generateMipmap.Invoke(target) }
 func (g *glJS) copyTexSubImage2D(target uint32, level, xo, yo, x, y, w, h int32) {
@@ -569,8 +624,69 @@ func (g *glJS) readPixels(x, y, w, h int32, format, kind uint32, pixels []byte) 
 		return
 	}
 	g.scratch.ensure(len(pixels))
-	g.f.readPixels.Invoke(x, y, w, h, format, kind, g.scratch.u8, 0)
+	g.f.readPixels.Invoke(x, y, w, h, format, kind, g.scratch.view(kind), 0)
 	js.CopyBytesToGo(pixels, g.scratch.u8)
+}
+
+func (g *glJS) bindBufferBase(target, index, b uint32) {
+	g.f.bindBufferBase.Invoke(target, index, g.obj(b))
+}
+func (g *glJS) bindBufferRange(target, index, b uint32, offset, size int) {
+	g.f.bindBufferRange.Invoke(target, index, g.obj(b), offset, size)
+}
+func (g *glJS) copyBufferSubData(rt, wt uint32, ro, wo, size int) {
+	g.f.copyBufferSubData.Invoke(rt, wt, ro, wo, size)
+}
+func (g *glJS) genSampler() uint32     { return g.create(g.f.createSampler.Invoke()) }
+func (g *glJS) deleteSampler(s uint32) { g.drop(g.f.deleteSampler, s) }
+func (g *glJS) bindSampler(unit, s uint32) {
+	g.f.bindSampler.Invoke(unit, g.obj(s))
+}
+func (g *glJS) samplerParameteri(s, name uint32, v int32) {
+	g.f.samplerParameteri.Invoke(g.obj(s), name, v)
+}
+func (g *glJS) samplerParameterf(s, name uint32, v float32) {
+	g.f.samplerParameterf.Invoke(g.obj(s), name, v)
+}
+func (g *glJS) texStorage2D(target uint32, levels int32, f uint32, w, h int32) {
+	g.f.texStorage2D.Invoke(target, levels, f, w, h)
+}
+func (g *glJS) texStorage3D(target uint32, levels int32, f uint32, w, h, d int32) {
+	g.f.texStorage3D.Invoke(target, levels, f, w, h, d)
+}
+func (g *glJS) texSubImage3D(target uint32, level, x, y, z, w, h, d int32, format, kind uint32, data []byte) {
+	if len(data) == 0 {
+		return
+	}
+	g.f.texSubImage3D.Invoke(target, level, x, y, z, w, h, d, format, kind, g.pixels(data, kind), 0)
+}
+func (g *glJS) texParameterf(target, name uint32, v float32) {
+	g.f.texParameterf.Invoke(target, name, v)
+}
+func (g *glJS) renderbufferStorageMultisample(target uint32, samples int32, f uint32, w, h int32) {
+	g.f.renderbufferStorageMultisample.Invoke(target, samples, f, w, h)
+}
+func (g *glJS) getInternalformatSamples(target, f uint32) []int32 {
+	v := g.f.getInternalformatParameter.Invoke(target, f, glSamples)
+	if !v.Truthy() {
+		return nil
+	}
+	out := make([]int32, v.Length())
+	for i := range out {
+		out[i] = int32(v.Index(i).Int())
+	}
+	return out
+}
+func (g *glJS) hasExtension(name string) bool {
+	if ok, asked := g.enabled[name]; asked {
+		return ok
+	}
+	ok := g.gl.Call("getExtension", name).Truthy()
+	if g.enabled == nil {
+		g.enabled = map[string]bool{}
+	}
+	g.enabled[name] = ok
+	return ok
 }
 
 func (g *glJS) flush()  { g.f.flush.Invoke() }

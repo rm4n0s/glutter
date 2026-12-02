@@ -10,6 +10,9 @@
 //   - glsl: compiles the GLSL ES 3.00 of every vertex and fragment entry point of the shaders of
 //     viewport3d and examples/gpu-triangle with the browser's WebGL 2, and links each pair that a
 //     pipeline may join (step 67.1, SPEC §27.13)
+//   - resources: makes the GPU device over the renderer's context and runs resourcetest on it (a
+//     texture of every format and kind, a buffer of every usage, a sampler), with the GL errors
+//     after each call, the features and the limits (step 67.3, SPEC §27.13)
 //   - choose: runs a small Material app through the engine and reports the kind of context its
 //     canvas ended up with, and what RunApp returned (the query parameter "poison" makes
 //     getContext("webgl2") answer null, as a browser without WebGL 2 does)

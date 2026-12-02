@@ -128,4 +128,37 @@ const (
 	glCcw                         = 0x0901     // GL_CCW
 	glCw                          = 0x0900     // GL_CW
 	glBack                        = 0x0405     // GL_BACK
+
+	// The GPU device (gpudevice.go, step 67.3).
+	glCopyReadBuffer               = 0x8F36 // GL_COPY_READ_BUFFER
+	glCopyWriteBuffer              = 0x8F37 // GL_COPY_WRITE_BUFFER
+	glTexture3D                    = 0x806F // GL_TEXTURE_3D
+	glTexture2DArray               = 0x8C1A // GL_TEXTURE_2D_ARRAY
+	glTextureCubeMap               = 0x8513 // GL_TEXTURE_CUBE_MAP
+	glTextureCubeMapPositiveX      = 0x8515 // GL_TEXTURE_CUBE_MAP_POSITIVE_X
+	glTextureWrapR                 = 0x8072 // GL_TEXTURE_WRAP_R
+	glTextureMinLod                = 0x813A // GL_TEXTURE_MIN_LOD
+	glTextureMaxLod                = 0x813B // GL_TEXTURE_MAX_LOD
+	glR32f                         = 0x822E // GL_R32F
+	glR32ui                        = 0x8236 // GL_R32UI
+	glRg32ui                       = 0x823C // GL_RG32UI
+	glRedInteger                   = 0x8D94 // GL_RED_INTEGER
+	glRgInteger                    = 0x8228 // GL_RG_INTEGER
+	glDepthComponent32f            = 0x8CAC // GL_DEPTH_COMPONENT32F
+	glDepthComponent               = 0x1902 // GL_DEPTH_COMPONENT
+	glDepthStencil                 = 0x84F9 // GL_DEPTH_STENCIL
+	glUnsignedInt248               = 0x84FA // GL_UNSIGNED_INT_24_8
+	glSamples                      = 0x80A9 // GL_SAMPLES
+	glNumSampleCounts              = 0x9380 // GL_NUM_SAMPLE_COUNTS
+	glMax3DTextureSize             = 0x8073 // GL_MAX_3D_TEXTURE_SIZE
+	glMaxArrayTextureLayers        = 0x88FF // GL_MAX_ARRAY_TEXTURE_LAYERS
+	glMaxColorAttachments          = 0x8CDF // GL_MAX_COLOR_ATTACHMENTS
+	glMaxDrawBuffers               = 0x8824 // GL_MAX_DRAW_BUFFERS
+	glMaxVertexAttribs             = 0x8869 // GL_MAX_VERTEX_ATTRIBS
+	glMaxUniformBlockSize          = 0x8A30 // GL_MAX_UNIFORM_BLOCK_SIZE
+	glMaxUniformBufferBindings     = 0x8A2F // GL_MAX_UNIFORM_BUFFER_BINDINGS
+	glUniformBufferOffsetAlignment = 0x8A34 // GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT
+	glMaxVertexUniformBlocks       = 0x8A2B // GL_MAX_VERTEX_UNIFORM_BLOCKS
+	glMaxFragmentUniformBlocks     = 0x8A2D // GL_MAX_FRAGMENT_UNIFORM_BLOCKS
+	glUnpackImageHeight            = 0x806E // GL_UNPACK_IMAGE_HEIGHT
 )
