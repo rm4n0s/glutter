@@ -131,7 +131,7 @@ h.request = function (codes, job) {
 		}
 		var ai = adapter.info || {};
 		var description = [ai.vendor, ai.architecture, ai.device, ai.description].filter(Boolean).join(' ');
-		return {adapter: adapter, device: device, modules: modules, description: description, fallback: !!adapter.isFallbackAdapter, float32Filterable: float32Filterable, timestampQuery: timestampQuery, indirectFirstInstance: indirectFirstInstance};
+		return {adapter: adapter, device: device, modules: modules, description: description, fallback: !!(ai.isFallbackAdapter || adapter.isFallbackAdapter), float32Filterable: float32Filterable, timestampQuery: timestampQuery, indirectFirstInstance: indirectFirstInstance};
 	})().then(
 		function (r) { cb.acquired(job, r); },
 		function (e) { cb.failed(job, (e && e.tag) ? e.tag : 'device', (e && e.msg) ? e.msg : String(e)); }

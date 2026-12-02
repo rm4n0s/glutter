@@ -77,6 +77,12 @@ func webgpuLastResort(err error) bool {
 	return ok && (appErr.Tag == webgpu.TagDeviceLost || appErr.Tag == webgpu.TagDeviceFailed)
 }
 
+// webgpuAllowsSoftware says whether the web's connectDisplay keeps a WebGPU adapter that draws on the CPU
+// (webgpu.Options.AllowSoftware): only when WebGPU was asked for by name. Under auto (want "" or "auto") such
+// an adapter makes Acquire fail with WebGPUSoftwareAdapter, and the chooser goes on to WebGL 2 (SPEC §9.6,
+// step 67.10), as Linux's auto refuses a CPU device (step 32.3).
+func webgpuAllowsSoftware(want string) bool { return want == "webgpu" }
+
 // The tags of the errors that this file makes (rm4n0s/errors, R5).
 const (
 	tagWebGPUUnavailable = "WebGPUUnavailable"

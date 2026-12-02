@@ -60,8 +60,9 @@ func (p *Provider) newDevice(a *acquired) *Device {
 	d.dynamic = js.Global().Get("Uint32Array").New(16)
 	d.id = p.register(d)
 	p.helper.Call("watch", d.dev, d.id)
-	if a.fallback {
-		p.log.Info("the WebGPU adapter is a fallback adapter (software)", "adapter", a.description)
+	if SoftwareAdapter(a.description, a.fallback) {
+		// Only WebGPU asked for by name gets here with such an adapter (Options.AllowSoftware).
+		p.log.Warn("the WebGPU adapter draws on the CPU (software): expect it to be slow", "adapter", a.description)
 	}
 	p.log.Info("WebGPU device", "adapter", a.description)
 	return d

@@ -43,6 +43,7 @@ func TestWebGPULastResort(t *testing.T) {
 		{"a new device that was refused", errors.New(tagWebGPUDeviceFailed, "the adapter did not give a device"), true},
 		{"a call that threw", errors.New(tagWebGPUCallFailed, "a call threw"), false},
 		{"no WebGPU at all", errors.New(tagWebGPUUnavailable, "no navigator.gpu"), false},
+		{"an adapter that draws on the CPU", errors.New(tagWebGPUSoftwareAdapter, "software"), false},
 		{"a size that is not positive", errors.New(tagRendererSizeInvalid, "bad size"), false},
 		{"not an application error", plainError{}, false},
 	}
@@ -55,14 +56,37 @@ func TestWebGPULastResort(t *testing.T) {
 	}
 }
 
+// TestWebGPUAllowsSoftware: only WebGPU asked for by name keeps an adapter that draws on the CPU; auto, under
+// either of its spellings, goes on to WebGL 2 (step 67.10).
+func TestWebGPUAllowsSoftware(t *testing.T) {
+	tests := []struct {
+		want string
+		ok   bool
+	}{
+		{"auto", false},
+		{"", false},
+		{"webgpu", true},
+		{"webgl", false},
+		{"soft", false},
+	}
+	for _, tc := range tests {
+		t.Run("renderer "+tc.want, func(t *testing.T) {
+			if got := webgpuAllowsSoftware(tc.want); got != tc.ok {
+				t.Errorf("webgpuAllowsSoftware(%q) = %v, want %v", tc.want, got, tc.ok)
+			}
+		})
+	}
+}
+
 type plainError struct{}
 
 func (plainError) Error() string { return "deadline" }
 
 // The tags of the errors that this file makes (rm4n0s/errors, R5).
 const (
-	tagRendererSizeInvalid = "RendererSizeInvalid"
-	tagWebGPUCallFailed    = "WebGPUCallFailed"
-	tagWebGPUDeviceFailed  = "WebGPUDeviceFailed"
-	tagGPUDeviceLost       = "GPUDeviceLost"
+	tagRendererSizeInvalid   = "RendererSizeInvalid"
+	tagWebGPUCallFailed      = "WebGPUCallFailed"
+	tagWebGPUDeviceFailed    = "WebGPUDeviceFailed"
+	tagGPUDeviceLost         = "GPUDeviceLost"
+	tagWebGPUSoftwareAdapter = "WebGPUSoftwareAdapter"
 )

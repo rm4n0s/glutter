@@ -59,8 +59,9 @@ type acquired struct {
 // it, and waits for all of it. It is the one place where the UI goroutine waits for promises, and
 // the engine calls it before the platform installs its event listeners (SPEC §23.3). It fails
 // with WebGPUUnavailable (no navigator.gpu, or no adapter), WebGPUDeviceFailed (the adapter gave
-// no device, or the wait ended: the context ended or Options.Timeout passed) and ShaderModuleInvalid
-// (the browser rejected a WGSL module, with its messages).
+// no device, or the wait ended: the context ended or Options.Timeout passed), ShaderModuleInvalid
+// (the browser rejected a WGSL module, with its messages) and WebGPUSoftwareAdapter (the adapter
+// draws on the CPU and Options.AllowSoftware is false; the device is destroyed).
 //
 // Flutter: no counterpart
 func Acquire(ctx context.Context, o Options) (*Provider, error) {
@@ -127,6 +128,11 @@ func Acquire(ctx context.Context, o Options) (*Provider, error) {
 			return nil, errors.New(TagShaderInvalid, "the browser rejected a WGSL module of Glutter", "messages", f.message)
 		}
 		return nil, errors.New(TagDeviceFailed, "the WebGPU adapter did not give a device", "reason", f.message)
+	}
+	if a, ok := p.sup.waiting().(*acquired); ok && !o.AllowSoftware && SoftwareAdapter(a.description, a.fallback) {
+		// Before the renderer configures a canvas: auto then goes on to WebGL 2 on the same one.
+		p.Close()
+		return nil, errors.New(TagSoftwareAdapter, "the WebGPU adapter draws on the CPU (software), which auto does not keep", "adapter", a.description)
 	}
 	return p, nil
 }

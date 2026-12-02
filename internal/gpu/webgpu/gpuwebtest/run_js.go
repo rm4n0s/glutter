@@ -45,6 +45,9 @@ func run() error {
 	case "scenes":
 		postResult(scenes())
 	case "issue":
+		if param("issue") == issues.SoftwareAdapterName {
+			return softwareAdapterApp()
+		}
 		postResult(issue(param("issue")))
 	case "unavailable":
 		postResult(unavailable())
@@ -354,6 +357,15 @@ globalThis.__patch = {
 			return a;
 		};
 	},
+	// an adapter that says what SwiftShader says: Chromium's software adapter (step 67.10)
+	softwareAdapter: function () {
+		var g = navigator.gpu, real = Object.getPrototypeOf(g).requestAdapter;
+		g.requestAdapter = async function () {
+			var a = await real.call(g);
+			Object.defineProperty(a, 'info', {value: {vendor: 'google', architecture: 'swiftshader', device: '', description: '', isFallbackAdapter: true}});
+			return a;
+		};
+	},
 	hang: function () { navigator.gpu.requestAdapter = function () { return new Promise(function () {}); }; },
 	restoreAdapter: function () { delete navigator.gpu.requestAdapter; },
 	badShader: function () {
@@ -429,6 +441,10 @@ func unavailable() unavailableResult {
 	patch("badShader")
 	res.BadShader = tagOf(acquireWith(time.Minute))
 	patch("restoreShader")
+
+	patch("softwareAdapter")
+	res.Software = tagOf(acquireWith(time.Minute))
+	patch("restoreAdapter")
 
 	patch("hang")
 	res.Timeout = tagOf(acquireWith(300 * time.Millisecond))
@@ -694,6 +710,86 @@ func observeSwitch(refuse bool) switchResult {
 	time.Sleep(time.Second) // and the frames that the new renderer draws
 	canvasKinds(&res)
 	res.Devices = js.Global().Get("__devices").Length()
+	res.Log = js.Global().Get("__log").String()
+	return res
+}
+
+// softwareAdapterResult is the result of the issue software-adapter.
+type softwareAdapterResult struct {
+	// Lines are the lines of the issue's report (issues.SoftwareAdapterReport).
+	Lines []string `json:"lines"`
+	// Log is what the program wrote to standard error: the engine's log.
+	Log string `json:"log"`
+	// Error is what went wrong in the page app itself.
+	Error string `json:"error"`
+}
+
+// adapterInfo asks the browser for a WebGPU adapter of its own and answers with its description, joined as
+// Acquire's script joins it, and its fallback flag, where the browser has either property.
+const adapterInfo = `
+globalThis.__adapterInfo = function (cb) {
+	var gpu = navigator.gpu;
+	if (!gpu) { cb({description: '', fallback: false}); return; }
+	gpu.requestAdapter().then(function (a) {
+		if (!a) { cb({description: '', fallback: false}); return; }
+		var ai = a.info || {};
+		cb({description: [ai.vendor, ai.architecture, ai.device, ai.description].filter(Boolean).join(' '),
+			fallback: !!(ai.isFallbackAdapter || a.isFallbackAdapter)});
+	}, function () { cb({description: '', fallback: false}); });
+};
+`
+
+// softwareAdapterApp runs the reproduction of the issue software-adapter (internal/issues): the app through the
+// engine, under auto or with GLUTTER_RENDERER=webgpu, in whatever adapter the browser gives (the test starts
+// Chromium with --use-webgpu-adapter=swiftshader, or without it). It reports the renderer that the page ended
+// with and the browser's adapter, with the engine's log.
+func softwareAdapterApp() error {
+	eval(patches)
+	eval(adapterInfo)
+	patch("captureLog")
+	go func() { postResult(observeSoftwareAdapter()) }()
+	err := m.RunApp(newApp(), m.RunAppOpts{Window: m.WindowConfig{Title: "WebGPU test"}})
+	if err != nil {
+		postResult(softwareAdapterResult{Error: "RunApp: " + describe(err), Log: js.Global().Get("__log").String()})
+	}
+	select {}
+}
+
+// observeSoftwareAdapter waits for the engine to choose its renderer and reports what the page ended with.
+func observeSoftwareAdapter() softwareAdapterResult {
+	var res softwareAdapterResult
+	// A frame on a software adapter takes seconds: wait for the engine's choice for up to a minute. The canvas
+	// is not asked about its context before it: asking would take the canvas from the renderer.
+	for i := 0; i < 1200 && !strings.Contains(js.Global().Get("__log").String(), "renderer chosen"); i++ {
+		time.Sleep(50 * time.Millisecond)
+	}
+	time.Sleep(500 * time.Millisecond)
+	var kinds switchResult
+	canvasKinds(&kinds)
+	rep := issues.SoftwareAdapterReport{ByName: param("GLUTTER_RENDERER") == "webgpu"}
+	switch {
+	case kinds.WebGPU:
+		rep.Renderer = "webgpu"
+	case kinds.WebGL2:
+		rep.Renderer = "webgl"
+	case kinds.Context2D:
+		rep.Renderer = "soft"
+	}
+	answer := make(chan js.Value, 1)
+	cb := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		answer <- args[0]
+		return nil
+	})
+	defer cb.Release()
+	js.Global().Call("__adapterInfo", cb)
+	select {
+	case info := <-answer:
+		rep.Adapter = info.Get("description").String()
+		rep.Software = webgpu.SoftwareAdapter(rep.Adapter, info.Get("fallback").Truthy())
+	case <-time.After(20 * time.Second):
+		res.Error = "the browser gave no adapter to the page app in 20 seconds"
+	}
+	res.Lines = rep.Lines()
 	res.Log = js.Global().Get("__log").String()
 	return res
 }

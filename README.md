@@ -456,7 +456,15 @@ shown, as in every browser. Other engines were not tried.
 **Renderers.** The page tries WebGPU, then WebGL 2, then a software renderer on a 2D canvas, once, at the
 first frame. `?GLUTTER_RENDERER=webgpu|webgl|soft` in the page's address (or `RunAppOpts.Renderer`)
 chooses one; a name never falls back, and a browser that cannot give it shows the error in the page. Any
-query parameter that starts with `GLUTTER_` is the program's environment variable of that name.
+query parameter that starts with `GLUTTER_` is the program's environment variable of that name. From 1.18
+the page does not keep a WebGPU adapter that draws on the CPU (SwiftShader and the like): it goes on to
+WebGL 2 and says why in the console; `?GLUTTER_RENDERER=webgpu` still uses such an adapter, with a warning.
+
+**WebGPU in Chrome on Linux** is off by default. Switching on "Unsafe WebGPU" alone
+(`chrome://flags/#enable-unsafe-webgpu`) gives SwiftShader, an adapter that draws on the CPU, which Glutter
+passes over for WebGL 2. For WebGPU on the GPU switch on Vulkan as well (`chrome://flags/#enable-vulkan`),
+or start Chrome with `--enable-unsafe-webgpu --enable-features=Vulkan --use-angle=vulkan`. The console's
+`renderer chosen` line names the adapter.
 
 **What the web lacks** (SPEC §3, §23): accessibility (no ARIA tree in 1.1), a second window or view on a
 page, system fonts (the text uses the bundled Roboto and Material Icons and the fonts an app loads),

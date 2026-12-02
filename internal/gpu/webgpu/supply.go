@@ -65,6 +65,13 @@ func (s *supply) peek() (supplyState, *failure) {
 	return supplyEmpty, nil
 }
 
+// waiting returns the device that is waiting for take without giving it away; nil when none is.
+func (s *supply) waiting() any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ready
+}
+
 // take gives away the device that is waiting. In any other state it returns nil and the state;
 // an empty supply starts a request, so the answer is then supplyPending.
 func (s *supply) take() (any, supplyState, *failure) {

@@ -24,4 +24,8 @@ type Options struct {
 	OnDeviceReady func(h gpu.SurfaceHandle)
 	// Timeout is how long Acquire waits for the adapter and the device; 20 seconds when zero.
 	Timeout time.Duration
+	// AllowSoftware keeps an adapter that draws on the CPU (SoftwareAdapter), with a warning in
+	// the log. When false, Acquire destroys its device and fails with WebGPUSoftwareAdapter. The
+	// engine sets it only for WebGPU asked for by name; auto goes on to WebGL 2 (SPEC §9.6).
+	AllowSoftware bool
 }

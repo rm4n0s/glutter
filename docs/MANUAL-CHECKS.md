@@ -1428,3 +1428,14 @@ Answers:
 - Firefox, keys: _(not yet recorded)_
 - Firefox, pad: _(not yet recorded)_
 - Chrome with WebGL 2: _(not yet recorded)_
+
+## 67.10 WebGPU in Chrome without Vulkan
+
+Step 67.10 (Glutter 1.18) stops `auto` from keeping a WebGPU adapter that draws on the CPU. In the headless Chromium of the Linux machine, told to give SwiftShader's adapter, the page went on to WebGL 2 and logged why; asked for WebGPU by name it kept the adapter and warned; with the GPU's adapter it kept WebGPU. What only the owner's Chrome shows (from Glutter's module root):
+
+1. `go run ./cmd/glutter-web serve ./examples/cad`, and open the address it prints in Chrome with only "Unsafe WebGPU" switched on (`chrome://flags/#enable-unsafe-webgpu` enabled, `chrome://flags/#enable-vulkan` at its default): the model turns smoothly with the mouse, and the page's console (F12) has `renderer not usable, trying the next` with `WebGPUSoftwareAdapter` and the adapter, then `renderer chosen` with `webgl`.
+2. Switch on Vulkan too (`chrome://flags/#enable-vulkan` enabled), restart Chrome and open the page again: `renderer chosen` names `webgpu` and the AMD adapter, and the model turns smoothly.
+
+Answers:
+- Chrome with only "Unsafe WebGPU": _(not yet recorded)_
+- Chrome with Vulkan too: _(not yet recorded)_

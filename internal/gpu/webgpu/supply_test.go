@@ -77,3 +77,23 @@ func TestSupplyReleaseTakesTheDeviceNobodyOpened(t *testing.T) {
 		t.Errorf("after release the supply is %v, want empty", st)
 	}
 }
+
+// TestSupplyWaitingShowsTheDeviceWithoutTakingIt: Acquire looks at the device that came (is its adapter software?)
+// and leaves it for the renderer's open.
+func TestSupplyWaitingShowsTheDeviceWithoutTakingIt(t *testing.T) {
+	s := &supply{request: func() {}}
+	if d := s.waiting(); d != nil {
+		t.Fatalf("an empty supply shows %v", d)
+	}
+	s.start()
+	s.deliver("device", nil)
+	if d := s.waiting(); d != "device" {
+		t.Fatalf("waiting = %v, want the device", d)
+	}
+	if d, st, _ := s.take(); d != "device" || st != supplyReady {
+		t.Errorf("take after waiting = %v, %v; want the device, ready", d, st)
+	}
+	if d := s.waiting(); d != nil {
+		t.Errorf("after take the supply shows %v", d)
+	}
+}

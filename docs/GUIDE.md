@@ -2163,7 +2163,10 @@ If you know Flutter on the web, this is what is the same and what is not.
 - **Renderers.** Flutter web has CanvasKit and Skwasm. Glutter has WebGPU, then WebGL 2, then a
   software renderer on a 2D canvas, chosen at the first frame (`?GLUTTER_RENDERER=webgl` in the
   address chooses by hand). The first two are the same engine as on Linux, so a frame looks the same
-  there and here.
+  there and here. From 1.18 a WebGPU adapter that draws on the CPU (Chrome on Linux with only "Unsafe
+  WebGPU" switched on gives SwiftShader) is passed over for WebGL 2, as Linux passes over a CPU's Vulkan
+  device; `?GLUTTER_RENDERER=webgpu` still uses it, with a warning in the console. The README's "Web"
+  section says how to get WebGPU on the GPU in Chrome on Linux.
 - **Browsers.** The browser tests run in Chromium and Firefox, and since 1.16.5 they have been run in Safari on a
   Mac as well; the README's "Browsers" paragraph says what passed there and what needs a person. On a Mac, an
   iPhone or an iPad the framework uses its macOS bindings in the browser too (Command+C, Command+A), and

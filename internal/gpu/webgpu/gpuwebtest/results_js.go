@@ -53,6 +53,9 @@ type unavailableResult struct {
 	NoDevice  tagResult `json:"noDevice"`
 	BadShader tagResult `json:"badShader"`
 	Timeout   tagResult `json:"timeout"`
+	// Software is the error of Acquire when the adapter says it draws on the CPU (its info is made to
+	// look like SwiftShader's) and Options.AllowSoftware is false.
+	Software tagResult `json:"software"`
 	// OpenOfNil is the error of Open on no provider.
 	OpenOfNil tagResult `json:"openOfNil"`
 	// Taken is the error of a canvas that has a 2D context already, NoCanvas that of a view

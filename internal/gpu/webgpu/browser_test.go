@@ -22,6 +22,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/goldens"
 	"github.com/rm4n0s/glutter/internal/gpu/explicit/devicetest"
 	"github.com/rm4n0s/glutter/internal/gpu/gputest"
+	"github.com/rm4n0s/glutter/internal/gpu/webgpu"
 	"github.com/rm4n0s/glutter/internal/issues"
 	"github.com/rm4n0s/glutter/internal/proof"
 	"github.com/rm4n0s/glutter/internal/scenetest"
@@ -31,8 +32,9 @@ import (
 
 // These tests run the explicit renderer on WebGPU in real browsers (SPEC §17 "Browser tests"). The
 // program is internal/gpu/webgpu/gpuwebtest: its mode says what it does, and it posts what it saw.
-// Headless Chromium gets WebGPU from the flag in internal/webtest/browser.go (SwiftShader's
-// adapter here); Firefox gets it from a preference, where its build has it. Chromium without
+// Headless Chromium gets WebGPU from the flags in internal/webtest/browser.go (the machine's Vulkan
+// GPU; SwiftShader's software adapter only where the flags of a test ask for it); Firefox gets it
+// from a preference, where its build has it. Chromium without
 // WebGPU fails every test; Firefox without it skips them, saying why in the log and in the skip.
 
 var (
@@ -255,6 +257,79 @@ func TestBrowserDrawsAFrameThatFillsTheAtlas(t *testing.T) {
 	})
 }
 
+// TestBrowserAutoDoesNotKeepASoftwareWebGPUAdapter is the reproduction of the owner's report of 2026-12-01
+// (internal/issues software-adapter, step 67.10): Chrome with only "Unsafe WebGPU" switched on gave
+// SwiftShader's adapter, which draws on the CPU, and auto kept it, so examples/cad was slow. The page app runs
+// an app through the engine three times: in a Chromium told to give its software adapter
+// (--use-webgpu-adapter=swiftshader, the rest of the browser still on the GPU) under auto, which ends on
+// WebGL 2 and logs why; in the same Chromium with WebGPU asked for by name, which keeps the adapter and warns;
+// and in the test's usual Chromium under auto, which keeps the GPU's adapter as before. Chromium only: Firefox
+// on Linux has no WebGPU, and no flag that gives a software adapter.
+func TestBrowserAutoDoesNotKeepASoftwareWebGPUAdapter(t *testing.T) {
+	const swiftShader = "--use-webgpu-adapter=swiftshader"
+	tests := []struct {
+		name     string
+		flags    string
+		query    url.Values
+		renderer string
+		software bool
+		logs     []string // parts of the engine's log
+	}{
+		{"auto on SwiftShader", swiftShader, url.Values{}, "webgl", true,
+			[]string{"renderer not usable, trying the next", webgpu.TagSoftwareAdapter, "renderer chosen"}},
+		{"webgpu by name on SwiftShader", swiftShader, url.Values{"GLUTTER_RENDERER": {"webgpu"}}, "webgpu", true,
+			[]string{"WARN the WebGPU adapter draws on the CPU (software): expect it to be slow"}},
+		{"auto on the GPU", "", url.Values{}, "webgpu", false, nil},
+	}
+	t.Run(string(webtest.Chromium), func(t *testing.T) {
+		if _, err := webtest.Locate(webtest.Chromium, nil); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range tests {
+			t.Run(tc.name, func(t *testing.T) {
+				t.Setenv(webtest.ExtraFlagsEnv, tc.flags)
+				q := url.Values{"mode": {"issue"}, "issue": {issues.SoftwareAdapterName}}
+				for k, v := range tc.query {
+					q[k] = v
+				}
+				var res struct {
+					Lines []string `json:"lines"`
+					Log   string   `json:"log"`
+					Error string   `json:"error"`
+				}
+				if err := json.Unmarshal(await(t, webtest.Chromium, q, 3*time.Minute), &res); err != nil {
+					t.Fatal(err)
+				}
+				if res.Error != "" {
+					t.Fatalf("%s\n%s", res.Error, res.Log)
+				}
+				rep, err := issues.ParseSoftwareAdapter(res.Lines)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, line := range rep.Lines() {
+					t.Log(line)
+				}
+				t.Log(res.Log)
+				for _, problem := range rep.Problems() {
+					t.Error(problem)
+				}
+				if rep.Renderer != tc.renderer || rep.Software != tc.software {
+					t.Errorf("the page ended with %q on an adapter that is software: %v; want %q and %v", rep.Renderer, rep.Software, tc.renderer, tc.software)
+				}
+				for _, want := range tc.logs {
+					if !strings.Contains(res.Log, want) {
+						t.Errorf("the log does not say %q:\n%s", want, res.Log)
+					}
+				}
+				if !tc.software && strings.Contains(res.Log, "draws on the CPU") {
+					t.Errorf("the log calls the GPU's adapter software:\n%s", res.Log)
+				}
+			})
+		}
+	})
+}
+
 type tagResult struct {
 	Tag   string `json:"tag"`
 	Route string `json:"route"`
@@ -263,8 +338,9 @@ type tagResult struct {
 // TestBrowserUnavailable: every way WebGPU can fail has its tag, and its route starts at the call
 // that the program made. A browser without navigator.gpu or without an adapter is WebGPUUnavailable,
 // an adapter that gives no device or an Acquire that is not answered in time is WebGPUDeviceFailed,
-// a WGSL module that the browser rejects is ShaderModuleInvalid; then the swapchains of canvases
-// that cannot be used.
+// a WGSL module that the browser rejects is ShaderModuleInvalid, an adapter that says it is
+// SwiftShader's (its info made so) is WebGPUSoftwareAdapter; then the swapchains of canvases that
+// cannot be used.
 func TestBrowserUnavailable(t *testing.T) {
 	eachBrowserWithWebGPU(t, func(t *testing.T, b webtest.Browser) {
 		var res struct {
@@ -273,6 +349,7 @@ func TestBrowserUnavailable(t *testing.T) {
 			NoDevice   tagResult `json:"noDevice"`
 			BadShader  tagResult `json:"badShader"`
 			Timeout    tagResult `json:"timeout"`
+			Software   tagResult `json:"software"`
 			OpenOfNil  tagResult `json:"openOfNil"`
 			Taken      tagResult `json:"taken"`
 			NoCanvas   tagResult `json:"noCanvas"`
@@ -292,6 +369,7 @@ func TestBrowserUnavailable(t *testing.T) {
 			{"no device", "WebGPUDeviceFailed", "Acquire.", res.NoDevice},
 			{"a shader the browser rejects", "ShaderModuleInvalid", "Acquire.", res.BadShader},
 			{"no answer in time", "WebGPUDeviceFailed", "Acquire.", res.Timeout},
+			{"an adapter that draws on the CPU", "WebGPUSoftwareAdapter", "Acquire.", res.Software},
 			{"no provider", "WebGPUUnavailable", "Open", res.OpenOfNil},
 			{"canvas with a 2D context", "WebGPUContextUnavailable", "newSwapchain", res.Taken},
 			{"view without a canvas", "WebGPUCanvasNotFound", "newSwapchain", res.NoCanvas},

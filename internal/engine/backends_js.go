@@ -33,7 +33,8 @@ import (
 // browser's WebGPU device when the renderer can be WebGPU (auto, or asked for by name): the one
 // place where the UI goroutine waits for promises (SPEC §23.3). Why there is no device is kept for
 // the renderer, which returns it from its first frame, so that auto then falls to WebGL 2 and a
-// renderer asked for by name ends Run with it.
+// renderer asked for by name ends Run with it. Under auto an adapter that draws on the CPU is one more
+// reason (WebGPUSoftwareAdapter, webgpuAllowsSoftware).
 func connectDisplay(cfg *Config, getenv func(string) string, log *slog.Logger) (connection, error) {
 	tuneGC()
 	want := cfg.Renderer
@@ -45,6 +46,7 @@ func connectDisplay(cfg *Config, getenv func(string) string, log *slog.Logger) (
 			Logger:        log,
 			Post:          func(fn func()) { cfg.postToUI(fn) },
 			OnDeviceReady: func(h gpu.SurfaceHandle) { cfg.redrawWindow(h) },
+			AllowSoftware: webgpuAllowsSoftware(want),
 		})
 		if err != nil {
 			cfg.webgpuOpen = func(gpu.SurfaceHandle) (explicit.Device, error) { return nil, err }

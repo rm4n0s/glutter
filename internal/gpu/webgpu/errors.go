@@ -9,6 +9,10 @@ const (
 	TagUnavailable = "WebGPUUnavailable"
 	// TagDeviceFailed is the tag of an adapter that does not give a device.
 	TagDeviceFailed = "WebGPUDeviceFailed"
+	// TagSoftwareAdapter is the tag of an adapter that draws on the CPU (SoftwareAdapter) when
+	// Options.AllowSoftware is false: auto then goes on to WebGL 2. Its metadata has the adapter's
+	// description ("adapter").
+	TagSoftwareAdapter = "WebGPUSoftwareAdapter"
 	// TagShaderInvalid is the tag of a WGSL module the browser rejects: an internal bug.
 	TagShaderInvalid = "ShaderModuleInvalid"
 	// TagDeviceLost is the tag of a device that was lost, which explicit.Renderer recovers from.
