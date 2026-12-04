@@ -1452,3 +1452,15 @@ Answers:
 - Firefox on Linux: _(not yet recorded)_
 - Safari with WebGL 2: _(not yet recorded)_
 - A phone's browser: _(not yet recorded)_
+
+## 68.1 The overlays of a 3D view
+
+Step 68.1 (Glutter 1.18.1) keeps a `viewport3d.View` drawing when its first overlay comes, its last one goes, or its navigation is switched. On the Linux machine the reproduction passed with Vulkan (Wayland and X11, lavapipe), under Wine (Direct3D 12), on the Android emulator (Vulkan) and in Chromium and Firefox (WebGPU and WebGL 2). What only the owner can run:
+
+1. The app that reported it, with Glutter 1.18.1 and without its workaround (the child that is always there): put the first label on the scene and take it away again. The scene goes on turning, and a click still selects. When it does not, send what was changed and the app's log.
+2. On a Windows PC, from Glutter's module root: `go run ./examples/dev/viewchildren`. It prints ten lines `view-children: step ... pick hit` and exits. When a line does not end with `hit`, send the output and the name of the GPU.
+
+Answers:
+- The app: _(not yet recorded)_
+- Windows PC: _(not yet recorded)_
+- Mac (step 69.1): _(not yet recorded)_

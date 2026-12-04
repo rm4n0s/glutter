@@ -757,3 +757,33 @@ func TestBrowserBenchMillionTrianglesOnWebGL(t *testing.T) {
 			b, res.Bench.FPS, res.Bench.CPUMs, res.Bench.Draws, res.Bench.Frames)
 	})
 }
+
+// TestBrowserAViewKeepsDrawingWhenItsOverlaysComeAndGo is the issue "viewport3d.View stops drawing when Children goes
+// from none to one (or back)" (internal/issues view-children, step 68.1) on WebGL 2: the page app changes the overlays
+// and the navigation of a 3D view and picks a plate of the scene after each change.
+func TestBrowserAViewKeepsDrawingWhenItsOverlaysComeAndGo(t *testing.T) {
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Lines    []string `json:"lines"`
+			Renderer string   `json:"renderer"`
+			Error    string   `json:"error"`
+		}
+		q := url.Values{"mode": {"issue"}, "issue": {issues.ViewChildrenName}, "GLUTTER_RENDERER": {"webgl"}}
+		if err := json.Unmarshal(await(t, b, q, 3*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		if res.Error != "" {
+			t.Fatal(res.Error)
+		}
+		rep, err := issues.ParseViewChildren(res.Lines)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, line := range rep.Lines() {
+			t.Log(line)
+		}
+		for _, problem := range rep.Problems() {
+			t.Error(problem)
+		}
+	})
+}

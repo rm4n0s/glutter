@@ -526,3 +526,49 @@ func TestADeviceLossDisposesTheLostDevicesStateBeforeTheNextInit(t *testing.T) {
 		}
 	})
 }
+
+// A view that goes to another place of the tree is a new state, made before the old one is disposed, and both have the app's
+// controller. Disposing the old one took the controller from the new one, so MarkNeedsPaint did nothing from then on (step 68.1).
+func TestAControllerKeepsTheViewThatMovedInTheTree(t *testing.T) {
+	eachDevice(t, func(t *testing.T, compat bool) {
+		r := newViewRig(t, 1, compat)
+		c := gpu.NewViewController()
+		view := func() Widget { return gpu.NewView(r.paint, r.opts(gpu.ViewOpts{Controller: c})) }
+		for i, w := range []Widget{sized(50, 50, view()), sized(50, 50, NewRepaintBoundary(view())), sized(50, 50, view())} {
+			r.ts.PumpWidget(w)
+			r.ts.Pump()
+			r.frames = nil
+			c.MarkNeedsPaint()
+			r.ts.Pump()
+			if len(r.frames) != 1 {
+				t.Errorf("in place %d: MarkNeedsPaint drew %d frames, want 1", i, len(r.frames))
+			}
+		}
+	})
+}
+
+// Two views that exchange their controllers in one build each keep the one they were given (step 68.1).
+func TestTwoViewsExchangeTheirControllers(t *testing.T) {
+	eachDevice(t, func(t *testing.T, compat bool) {
+		r := newViewRig(t, 1, compat)
+		c := []*gpu.ViewController{gpu.NewViewController(), gpu.NewViewController()}
+		drawn := make([]int, 2)
+		view := func(i int, c *gpu.ViewController) Widget {
+			return sized(50, 50, gpu.NewView(func(f *gpu.ViewFrame) { drawn[i]++; r.paint(f) }, gpu.ViewOpts{Controller: c}))
+		}
+		both := func(a, b *gpu.ViewController) Widget {
+			return NewDirectionality(ui.TextDirectionLTR, NewStack([]Widget{view(0, a), view(1, b)}))
+		}
+		r.ts.PumpWidget(both(c[0], c[1]))
+		r.ts.PumpWidget(both(c[1], c[0]))
+		r.ts.Pump()
+		for i, want := range [][]int{{0, 1}, {1, 0}} {
+			clear(drawn)
+			c[i].MarkNeedsPaint()
+			r.ts.Pump()
+			if !reflect.DeepEqual(drawn, want) {
+				t.Errorf("controller %d drew the views %v times, want %v", i, drawn, want)
+			}
+		}
+	})
+}

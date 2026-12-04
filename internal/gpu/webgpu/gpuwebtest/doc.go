@@ -12,7 +12,8 @@
 //   - issue: runs the reproduction of a reported issue (internal/issues, the query parameter "issue"):
 //     atlas-full with the explicit renderer, and software-adapter, which runs a small Material app
 //     through the engine and reports the renderer that the page ended with, the browser's adapter and
-//     the engine's log (step 67.10)
+//     the engine's log (step 67.10), and view-children, which runs an app with a 3D view whose overlays
+//     come and go (step 68.1)
 //   - loss: destroys the GPUDevice under a running renderer, twice, and reports what the renderer
 //     did: the first loss is recovered on a device that was asked for without waiting, the second
 //     within ten seconds ends the frame with GPUDeviceLost

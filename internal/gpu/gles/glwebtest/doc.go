@@ -4,6 +4,9 @@
 //
 //   - parity: draws every proof scene with the gles renderer on WebGL 2, reads the frame back
 //     and compares it with the software renderer's, in the same program
+//   - issue: runs the reproduction of a reported issue (internal/issues, the query parameter "issue"):
+//     atlas-full with the gles renderer, and view-children, which runs an app with a 3D view whose
+//     overlays come and go (step 68.1)
 //   - unavailable: asks for a context on canvases that cannot give one and reports the tags
 //   - loss: loses the context with WEBGL_lose_context, has it restored, and reports what the
 //     renderer did in each state

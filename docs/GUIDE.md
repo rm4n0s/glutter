@@ -1403,6 +1403,8 @@ func main() {
 - **Your own view.** `viewport3d.NewRenderer(scene, camera)` is what the view uses: call `Init(device)` and `Dispose()`
   from the `OnInit` and `OnDispose` of your own `gpu.View` (with a `Depth32Float` depth target) and `Draw(frame)` from
   its paint function, to draw a scene and your own shaders in one view. `Renderer.Stats()` says what the last frame drew.
+  Give that `gpu.View` a global key when the widgets around it can change: without one, a view in another place of the
+  tree is a new view, whose `OnInit` runs before the `OnDispose` of the old one.
 - **On WebGL 2** (from 1.18) the view draws everything it draws elsewhere, the same scene with no change in the app: the
   environment of the PBR materials is made with render passes instead of compute passes, the joints and the morph
   targets of skinned meshes are read from float textures instead of storage buffers, the shadow map is at most the

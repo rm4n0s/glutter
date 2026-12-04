@@ -29,6 +29,9 @@ func run() error {
 	case "parity":
 		postResult(parity())
 	case "issue":
+		if param("issue") == issues.ViewChildrenName {
+			return viewChildrenApp()
+		}
 		postResult(issue(param("issue")))
 	case "unavailable":
 		postResult(unavailable())

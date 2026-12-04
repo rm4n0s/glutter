@@ -124,10 +124,16 @@ type viewState struct {
 	sceneHandle, camHandle foundation.ListenerHandle
 	// anchors is the layer of the anchored children, when the view has overlays.
 	anchors anchorHost
+	// viewKey and navKey keep the gpu.View and the navigation when the tree around them changes shape (the first overlay comes, the
+	// last one goes, the navigation is switched): they move in the tree with their states, so the renderer keeps its device and a
+	// drag goes on.
+	viewKey, navKey foundation.Key
 }
 
 // InitState makes the renderer and starts listening.
 func (s *viewState) InitState() {
+	s.viewKey = widgets.NewGlobalKey[widgets.State](widgets.GlobalKeyOpts{DebugLabel: "viewport3d.View gpu.View"})
+	s.navKey = widgets.NewGlobalKey[widgets.State](widgets.GlobalKeyOpts{DebugLabel: "viewport3d.View navigation"})
 	s.listen()
 }
 
@@ -227,6 +233,7 @@ func (s *viewState) Build(bc widgets.BuildContext) widgets.Widget {
 	w := s.Widget()
 	s.depthFormat = s.neededDepthFormat()
 	var child widgets.Widget = gpu.NewView(s.paint, gpu.ViewOpts{
+		Key:            s.viewKey,
 		DepthFormat:    s.depthFormat,
 		SampleCount:    w.o.Samples,
 		Continuous:     w.o.Continuous,
@@ -242,7 +249,8 @@ func (s *viewState) Build(bc widgets.BuildContext) widgets.Widget {
 			// An orbit turns around the point under the pointer, and the wheel zooms toward it (SPEC §27.8).
 			nav.PivotAt = s.pivotAt
 		}
-		child = NewNavigation(w.camera, child, nav)
+		// The key is on a widget of its own: the navigation has the key of its options.
+		child = widgets.NewKeyedSubtree(NewNavigation(w.camera, child, nav), widgets.WidgetOpts{Key: s.navKey})
 	}
 	layers := []widgets.Widget{child}
 	if a := w.o.Axes; a != nil {

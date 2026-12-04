@@ -48,6 +48,9 @@ func run() error {
 		if param("issue") == issues.SoftwareAdapterName {
 			return softwareAdapterApp()
 		}
+		if param("issue") == issues.ViewChildrenName {
+			return viewChildrenApp()
+		}
 		postResult(issue(param("issue")))
 	case "unavailable":
 		postResult(unavailable())

@@ -6073,3 +6073,35 @@ This step comes after 67.9 so that the page that `auto` falls back to (WebGL 2) 
 4. Merge, tag `step-67.12` and `v1.18.0`, and publish: `git push --follow-tags origin main`. Check with `git ls-remote --tags origin`.
 
 **Tests:** none of its own. **Proof:** none. **Manual checks:** none.
+
+## M68: Fixes found by an app: the overlays of a 3D view (1.18.1)
+
+This milestone is for the Linux machine. On 2026-12-04 the owner passed on an issue of an app on 1.18.0: "viewport3d.View stops drawing when Children goes from none to one (or back)". It is true, and so are the two things that the report had only read in the code: `Axes` and `ViewCube` do the same, and `gpu`'s view takes a shared controller away from the view that replaced it. A change of `NoNavigation` does the same too. macOS and iOS are step 69.1, the Mac's.
+
+### 68.1 A 3D view keeps drawing when its overlays come and go
+
+**Goal:** a `viewport3d.View` goes on drawing and picking, and a drag of its camera goes on, when its first overlay comes, its last one goes, or its navigation is switched; a `gpu.ViewController` keeps the view that has it.
+**Why:** the app's issue: the picture froze with nothing in the log when the first label was put on a part.
+**Read:** SPEC §17 (reported issues on every platform), §27.5, §27.8 ("Overlays"); `viewport3d/view.go`, `gpu/view.go`.
+**Tasks:** (done in the step) global keys of the view's state on the `gpu.View` and on the navigation (`viewKey`, `navKey`), so that they move in the tree with their states; `gpu`'s `detachController`, which lets a controller go only while it is still the view's. The reproduction `internal/issues/viewchildren.go` (`view-children`), run by `internal/issues/viewrun` in `examples/dev/viewchildren` and in the page apps `gpuwebtest` and `glwebtest`. One pattern selects the issue on every platform: `-run AViewKeepsDrawingWhenItsOverlaysComeAndGo`.
+**Tests:** `viewport3d`: `TestAViewKeepsDrawingWhenItsOverlaysComeAndGo`, `TestADragGoesOnWhenTheFirstChildComes`. `gpu`: `TestAControllerKeepsTheViewThatMovedInTheTree`, `TestTwoViewsExchangeTheirControllers`. `issues`: `TestViewChildrenProblems`, `TestViewChildrenReportIsReadBackFromItsLines`, `TestParseViewChildrenRejectsALineThatDoesNotRead` (route). `viewrun`: `TestAViewKeepsDrawingWhenItsOverlaysComeAndGo`. **Display tests:** `examples.TestDisplayAViewKeepsDrawingWhenItsOverlaysComeAndGo` (Wayland and X11, Vulkan). **Wine tests:** `examples.TestWineAViewKeepsDrawingWhenItsOverlaysComeAndGo`. **Emulator tests:** `androidtest.TestAndroidAViewKeepsDrawingWhenItsOverlaysComeAndGo`. **Browser tests:** `webgpu.TestBrowserAViewKeepsDrawingWhenItsOverlaysComeAndGo` and `gles.TestBrowserAViewKeepsDrawingWhenItsOverlaysComeAndGo`.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` section 68.1.
+**Done when:** the default "Done when". Release **1.18.1** (`v1.18.1` on the commit of `step-68.1`), and M68 is published.
+
+## M69: The issue of M68 on the Mac
+
+This milestone is for the agent on the owner's Mac (Apple silicon; rule 8 has the list "On a Mac"): the Linux machine cannot do it, and its agent stops before it. It has the tests of a fixed issue for the platforms that only a Mac runs (SPEC §17). M68 is published first, so the Mac has the fix and the reproduction.
+
+### 69.1 A 3D view keeps drawing when its overlays come and go, on macOS and in the Simulator
+
+**Goal:** the reproduction of step 68.1 (`internal/issues`, `view-children`, run by `internal/issues/viewrun`) passes with Metal in a macOS app and in an app in the iOS Simulator: the pick after each of its steps is `hit`.
+**Why:** the fix is plain Go that every platform runs, and it ran on Vulkan, Direct3D 12 (Wine), WebGPU and WebGL 2. That the view draws and answers its picks with Metal after each change, only a Mac shows.
+**Read:** step 68.1 and its entry in `docs/IMPLEMENTED.md`; `internal/issues/viewchildren.go`, `internal/issues/viewrun/viewrun.go`, `examples/dev/viewchildren/main.go` (it names the platform `macos` or `ios`, and prints the report and `issues.DoneLine`); the runners `examples/viewchildren_display_test.go` and `internal/androidtest/viewchildren_device_test.go`; the Mac's runners of step 61.1, which do the same job for another issue: `examples/trayavailable_macos_test.go`, `internal/iostest/trayavailable_test.go`.
+**Tasks:**
+1. macOS: `TestMacOSAViewKeepsDrawingWhenItsOverlaysComeAndGo` beside `examples/trayavailable_macos_test.go` (its tag): build `examples/dev/viewchildren` as that test builds its app, run it with `GLUTTER_RENDERER=metal`, wait for `issues.DoneLine`, read the report with `issues.ParseViewChildren`, want the platform `macos`, and make each of its `Problems` a test error.
+2. iOS: `iostest.TestIOSAViewKeepsDrawingWhenItsOverlaysComeAndGo` (`glutter_ios`): the same app in the Simulator, run as `internal/iostest/trayavailable_test.go` runs its app; the platform is `ios`.
+3. Run the two with `-run AViewKeepsDrawingWhenItsOverlaysComeAndGo -v -count=1` (the Simulator one with `-p 1 -tags 'glutter_ios debug_mode'` in `./internal/iostest`), and the tests of `./gpu`, `./viewport3d` and `./internal/issues/...` in both modes, with the Metal display tests of `./viewport3d`. Fix the test if the test is wrong; if the view does not draw after a step, it is the issue there: fix it in the library, with a version.
+4. Record the answers of the Mac in section 68.1 of `docs/MANUAL-CHECKS.md`; SPEC §17 names the issue's macOS and iOS runners.
+**Tests:** **macOS:** `TestMacOSAViewKeepsDrawingWhenItsOverlaysComeAndGo`. **Simulator tests:** `iostest.TestIOSAViewKeepsDrawingWhenItsOverlaysComeAndGo`. The checks "On a Mac" of rule 8.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" with the checks "On a Mac", and the tests pass there. No version unless the library changes.

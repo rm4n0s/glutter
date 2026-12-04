@@ -112,7 +112,8 @@ type ViewOpts struct {
 	// lost and replaced. Make the resources of the view in it.
 	OnInit func(d *Device)
 	// OnDispose is called for each OnInit: when the view leaves the tree, and when its device is lost (the
-	// resources of that device are gone). Release the resources in it.
+	// resources of that device are gone). Release the resources in it. A view that goes to another place of the tree without a
+	// global key is a new view: its OnInit runs before the OnDispose of the old one, so resources that both share need a count.
 	OnDispose func()
 	// Fallback is the widget shown when the app has no GPU (GPUUnavailable), and until a lost device is replaced.
 	// The default is an empty box of the view's size.
@@ -214,12 +215,20 @@ func (s *viewState) InitState() {
 
 func (s *viewState) attachController() {
 	c := s.Widget().o.Controller
-	if s.ctrl != nil && s.ctrl != c {
-		s.ctrl.s = nil
+	if s.ctrl != c {
+		s.detachController()
 	}
 	s.ctrl = c
 	if c != nil {
 		c.s = s.s
+	}
+}
+
+// detachController lets the controller go, unless another view has it by now: a view that goes to another place of the tree is a
+// new state, made before the old one is disposed, and two views can exchange their controllers in one build.
+func (s *viewState) detachController() {
+	if s.ctrl != nil && s.ctrl.s == s.s {
+		s.ctrl.s = nil
 	}
 }
 
@@ -343,9 +352,7 @@ func (s *viewState) Dispose() {
 	if s.ticker != nil {
 		s.ticker.Dispose()
 	}
-	if s.ctrl != nil {
-		s.ctrl.s = nil
-	}
+	s.detachController()
 	s.disposeOwed()
 	s.disposeApp()
 	s.s.close()
