@@ -95,7 +95,7 @@ func (e *Engine) makeAnalysis(runes, shapeRunes []rune, baseRTL bool, lang langu
 		a.levels = resolveLevels(runes, baseRTL)
 		a.pieces = e.pieces(shapeRunes, a.levels, lang)
 	}
-	a.segments = lineSegments(runes)
+	a.segments = lineSegments(runes, e.noFastAnalysis)
 	a.graphemes = graphemeStarts(runes, e.noFastAnalysis)
 	return a
 }
@@ -235,9 +235,45 @@ func asciiPieces(text []rune, lang language.Language) []piece {
 	return out
 }
 
+// isPlain says whether the text has only the letters and digits of ASCII and spaces.
+func isPlain(runes []rune) bool {
+	for _, r := range runes {
+		if r != ' ' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+			return false
+		}
+	}
+	return len(runes) > 0
+}
+
+// plainSegments is lineSegments for plain text: a line breaks after each run of spaces, and nowhere else (UAX #14, rules LB18, LB23, LB25
+// and LB28).
+func plainSegments(runes []rune) []segment {
+	count := 1
+	for i := 1; i < len(runes); i++ {
+		if runes[i-1] == ' ' && runes[i] != ' ' {
+			count++
+		}
+	}
+	segs := make([]segment, 0, count)
+	start, vis := 0, 0
+	for i, r := range runes {
+		if r != ' ' {
+			if i > start && runes[i-1] == ' ' {
+				segs = append(segs, segment{start: start, end: i, visEnd: vis})
+				start = i
+			}
+			vis = i + 1
+		}
+	}
+	return append(segs, segment{start: start, end: len(runes), visEnd: max(vis, start)})
+}
+
 // lineSegments finds the line break opportunities of the text (UAX #14) and cuts it into the stretches
-// between them.
-func lineSegments(runes []rune) []segment {
+// between them. The general path is for text that is not plain, and for the tests that compare the two (general).
+func lineSegments(runes []rune, general bool) []segment {
+	if !general && isPlain(runes) {
+		return plainSegments(runes)
+	}
 	var segs []segment
 	var sg segmenter.Segmenter
 	sg.Init(runes)

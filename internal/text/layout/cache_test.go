@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -708,4 +709,21 @@ func TestFastAnalysisMatchesTheGeneralPath(t *testing.T) {
 		}
 	}
 	e.noFastAnalysis = false
+}
+
+func TestThePlainLineSegmentsAreTheGeneralOnes(t *testing.T) {
+	rng := rand.New(rand.NewSource(14))
+	texts := []string{" ", "  ", "a", " a", "a ", "  a  b12  ", "r12 c3 1234"}
+	for i := 0; i < 2000; i++ {
+		b := make([]byte, 1+rng.Intn(16))
+		for j := range b {
+			b[j] = "aZ09   "[rng.Intn(7)]
+		}
+		texts = append(texts, string(b))
+	}
+	for _, s := range texts {
+		if got, want := lineSegments([]rune(s), false), lineSegments([]rune(s), true); !slices.Equal(got, want) {
+			t.Fatalf("%q: %v, want %v", s, got, want)
+		}
+	}
 }
