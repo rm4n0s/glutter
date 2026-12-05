@@ -123,6 +123,15 @@ func TestASteadyFrameAllocatesNothing(t *testing.T) {
 			}, func(s *viewport3d.Scene, _ []*viewport3d.Item) {
 				s.SetSectionPlanes(vecmath.NewPlaneFromPointNormal(vecmath.Vec3{X: 0.1}, vecmath.Vec3{X: 1, Z: 1}.Normalize()))
 			}, gpu.TextureFormatDepth24PlusStencil8},
+			{"retained PBR and Phong items with a shadow", func() ([]*viewport3d.Item, viewport3d.SceneStyle) {
+				return manyItems(viewport3d.NewPBRMaterial(), viewport3d.NewPhongMaterial()), viewport3d.SceneStyle{
+					Lights: []viewport3d.DirectionalLight{{Direction: vecmath.Vec3{X: 1, Y: 1, Z: 0.3}}}, Shadow: viewport3d.ShadowStyle{Enabled: true}}
+			}, nil, gpu.TextureFormatDepth32Float},
+			{"retained items with edges, and instances", func() ([]*viewport3d.Item, viewport3d.SceneStyle) {
+				return manyItems(steel), viewport3d.SceneStyle{DisplayMode: viewport3d.DisplayModeShadedWithEdges}
+			}, func(s *viewport3d.Scene, _ []*viewport3d.Item) {
+				s.AddInstances(viewport3d.NewInstances(scenetest.Box(0.2, 0.2, 0.2), steel, 50))
+			}, gpu.TextureFormatDepth32Float},
 			{"transparent items", func() ([]*viewport3d.Item, viewport3d.SceneStyle) {
 				glass := viewport3d.NewPhongMaterial(viewport3d.PhongOpts{Color: ui.NewColor(0x80FF8040)})
 				return []*viewport3d.Item{
@@ -251,4 +260,14 @@ func TestAFrameOfMovingThingsAllocatesNothing(t *testing.T) {
 			t.Errorf("the frame drew nothing: %+v", st)
 		}
 	})
+}
+
+// manyItems are enough items to be kept on the GPU, with the materials in turn.
+func manyItems(materials ...viewport3d.Material) []*viewport3d.Item {
+	mesh := scenetest.Box(0.1, 0.1, 0.1)
+	items := make([]*viewport3d.Item, 400)
+	for i := range items {
+		items[i] = viewport3d.NewItem(mesh, materials[i%len(materials)], at(float64(i%20)*0.2-2, float64(i/20)*0.1-1, 0))
+	}
+	return items
 }

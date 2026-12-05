@@ -225,3 +225,31 @@ func TestTheRetainedItemsFollowTheDisplayMode(t *testing.T) {
 		}
 	}
 }
+
+// TestRetainedPBRItemsAndTheirShadows: PBR items and their shadows are a few draws, as Phong items are, and an item that moves is
+// written by itself.
+func TestRetainedPBRItemsAndTheirShadows(t *testing.T) {
+	eachDevice(t, func(t *testing.T, compat bool) {
+		scene := viewport3d.NewScene()
+		scene.SetStyle(viewport3d.SceneStyle{Lights: []viewport3d.DirectionalLight{{Direction: vecmath.Vec3{X: 1, Y: 1, Z: 0.3}}}, Shadow: viewport3d.ShadowStyle{Enabled: true}})
+		items := manyItems(viewport3d.NewPBRMaterial(), viewport3d.NewPhongMaterial())
+		scene.Add(items...)
+		rig := newDrawRig(t, compat, scene, frontCamera())
+		rig.cam.FitTo(scene.Bounds())
+		for i := 0; i < 6; i++ {
+			rig.redraw()
+		}
+		calls := rig.redraw()
+		if st := rig.r.Stats(); st.Items != 400 || st.Draws > 8 {
+			t.Errorf("%+v, want 400 items in a few draws", st)
+		}
+		if n := countCalls(calls, "DrawIndexed") + countCalls(calls, "Draw"); n > 16 {
+			t.Errorf("the frame has %d draws with those of the shadow map and the tone mapping", n)
+		}
+		items[4].SetTransform(vecmath.NewMat4Translation(vecmath.Vec3{X: 0.5}))
+		rig.redraw()
+		if st := rig.r.Stats(); st.Items != 400 || st.Draws > 10 {
+			t.Errorf("after an item moved: %+v", st)
+		}
+	})
+}

@@ -611,7 +611,7 @@ func (s *Scene) remove(it *Item) {
 	s.list = s.seq
 }
 
-// Clear takes every item out of the scene.
+// Clear takes every item and all instances out of the scene.
 //
 // Flutter: no counterpart
 func (s *Scene) Clear() {
@@ -626,6 +626,11 @@ func (s *Scene) Clear() {
 	}
 	s.list = s.seq
 	s.items = s.items[:0]
+	for _, in := range s.instances {
+		s.releaseMaterial(in.material)
+		in.scene, in.told = nil, false
+	}
+	s.instances = nil
 	s.boundsValid = false
 	s.NotifyListeners()
 }

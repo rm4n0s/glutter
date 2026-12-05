@@ -53,10 +53,17 @@ func TestInstancesAreOneDraw(t *testing.T) {
 			t.Errorf("hidden: %+v", st)
 		}
 		in.SetVisible(true)
-		rig.scene.RemoveInstances(in)
-		rig.redraw()
-		if st := rig.r.Stats(); st.Draws != 0 || len(rig.scene.Instances()) != 0 {
-			t.Errorf("removed: %+v", st)
+		for _, remove := range []func(){func() { rig.scene.RemoveInstances(in) }, rig.scene.Clear} {
+			rig.redraw()
+			if st := rig.r.Stats(); st.Draws != 1 {
+				t.Errorf("in the scene: %+v", st)
+			}
+			remove()
+			rig.redraw()
+			if st := rig.r.Stats(); st.Draws != 0 || len(rig.scene.Instances()) != 0 {
+				t.Errorf("removed: %+v", st)
+			}
+			rig.scene.AddInstances(in)
 		}
 	})
 }
