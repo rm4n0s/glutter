@@ -247,19 +247,18 @@ func (c *MaskCache) Glyph(ink *ui.GlyphInk, m *ui.Matrix4, visible image.Rectang
 	key := inkKey{ink: ink, lin: [4]float32{st[0], st[1], st[4], st[5]}, fx: float32(float64(st[12]) - ox), fy: float32(float64(st[13]) - oy)}
 	if it, ok := c.glyphs[key]; ok {
 		c.Requests++
-		tiles := c.tiles[:0]
+		c.tiles = c.tiles[:0]
+		kept := true
 		for _, e := range it.tiles[:it.n] {
-			if !c.atlas.Use(e) {
-				tiles = nil
+			if kept = c.atlas.Use(e); !kept {
 				break
 			}
 			if !e.Empty {
-				tiles = append(tiles, tileOf(e, int(ox), int(oy)))
+				c.tiles = append(c.tiles, tileOf(e, int(ox), int(oy)))
 			}
 		}
-		if tiles != nil || it.n == 0 {
-			c.tiles = tiles
-			return tiles, nil
+		if kept {
+			return c.tiles, nil
 		}
 		delete(c.glyphs, key)
 	}

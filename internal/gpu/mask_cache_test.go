@@ -124,6 +124,49 @@ func TestMaskCacheTilesAndCaches(t *testing.T) {
 	}
 }
 
+// TestMaskCacheGlyphsAreTheTilesOfTheirPath: the tiles of a shared glyph are those of its path wherever it is drawn, from the atlas
+// the second time, and made again when the atlas no longer has them.
+func TestMaskCacheGlyphsAreTheTilesOfTheirPath(t *testing.T) {
+	path := ui.NewPath()
+	path.AddRect(ui.NewRectFromLTWH(1, -9, 7, 12)) // above and below the baseline: two tiles
+	op := ui.OpDrawPath{Path: path, Paint: *solidPaint(0xFF203040)}
+	ink := &ui.GlyphInk{Op: op, Color: ui.NewColor(0xFF203040)}
+	f := newFakeMasks(512, 1)
+	view := image.Rect(0, 0, 400, 400)
+	at := func(x, y float32) *ui.Matrix4 { m := ui.NewMatrix4Identity(); m.Translate(x, y, 0); return m }
+	for round := 0; round < 2; round++ {
+		for _, p := range [][2]float32{{40, 60}, {40.25, 60}, {-3, 20}, {130.5, 399}, {40, 60}, {140, 77}} {
+			f.BeginFrame()
+			m := at(p[0], p[1])
+			got, err := f.Glyph(ink, m, view)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = slices.Clone(got)
+			made := f.Rasterized
+			sh, _ := ShapeOf(op)
+			want, err := f.Tiles(op, sh, m, MaskMargin(sh, 1), image.Rect(-100, -100, 500, 500))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if whole := p[0] > 0 && p[1] < 390; whole && (!slices.Equal(got, want) || f.Rasterized != made) {
+				t.Errorf("round %d at %v: the glyph has %v, its path %v", round, p, got, want)
+			}
+		}
+	}
+	// The atlas gives the slots of the glyph to others: it is made again.
+	f.BeginFrame()
+	if _, err := f.Glyph(ink, at(40, 60), view); err != nil {
+		t.Fatal(err)
+	}
+	f.atlas.Clear()
+	f.made, f.MaskCache.made = map[int]bool{}, nil
+	made := f.Rasterized
+	if got, err := f.Glyph(ink, at(40, 60), view); err != nil || len(got) != 2 || f.Rasterized != made+2 {
+		t.Errorf("after the atlas was cleared: %v, %d tiles made, %v", got, f.Rasterized-made, err)
+	}
+}
+
 func TestMaskCacheEmptyCoverageAndErrors(t *testing.T) {
 	f := newFakeMasks(256, 1)
 	f.Rasterize = func(ui.DisplayOp, *ui.Matrix4, image.Rectangle) (image.Rectangle, []float32) {
