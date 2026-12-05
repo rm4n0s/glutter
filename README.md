@@ -204,6 +204,11 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
 }
 ```
 
+**What is new in 1.19.** Faster drawing, in 3D and in 2D ([docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the comparisons with three.js, egui, iced, gpui and GTK).
+- **`viewport3d.Instances`**: thousands of moving copies of one mesh in one draw, each moved by one call (`SetPosition`). 10,000 moving copies draw at about 1,300 frames a second on WebGL 2, where 10,000 `Item`s draw at 450.
+- **Still 3D scenes** also keep their edges, PBR items and shadows on the GPU.
+- **2D frames** draw only the part of the window that changed, text is drawn from shared glyphs, and draws that do not overlap become one call: in our benchmark a frame that changes little takes about a quarter of the CPU time it did, and a scrolling list about a third less.
+
 **What is new in 1.18.** 3D in a browser that has no WebGPU.
 - **Faster** (1.18.2): 3D scenes of many items. The opaque items of a still scene stay on the GPU and small meshes are merged, so 10,000 items that each have a mesh draw at thousands of frames a second in a browser, where they drew at 10 (WebGL 2) and 32 (WebGPU); meshes are in the memory of the GPU on WebGL 2 in Chromium, which draws a million triangles 3.4 times faster; a view in which many items move no longer works out the bounds of its scene at each move.
 - **Fixed** (1.18.1): a `viewport3d.View` goes on drawing when its first overlay comes or its last one goes (`Children`, `Axes`, `ViewCube`) and when `NoNavigation` changes; it kept its last picture, and every pick failed with `PickUnavailable`. A drag of the camera goes on through such a change. A `gpu.ViewController` keeps its view when the view moves in the tree, or when two views exchange their controllers; `MarkNeedsPaint` did nothing afterwards.

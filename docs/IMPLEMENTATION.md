@@ -6132,4 +6132,14 @@ This milestone is for the Linux machine. On 2026-12-05, after the numbers of M70
 **Tasks:** (done in the step) `viewport3d/instances.go`; `shaders/edges.wgsl` and the merged edges; the retained PBR items and shadow casters.
 **Tests:** `viewport3d`: `instances_test.go`, `retained_test.go`, the steady frames of `alloc_test.go`; the scenes `instances-api`, `retained-edges` and `retained-pbr` of `internal/scenetest` with their goldens (every platform draws them).
 **Proof:** none. **Manual checks:** none.
-**Done when:** the default "Done when". Release **1.19** (`v1.19.0` on the commit of `step-71.1`), and M71 is published.
+**Done when:** the default "Done when".
+
+### 71.2 Faster 2D frames: what changed, shared glyphs, joined draw calls
+
+**Goal:** the 2D interfaces of the benchmark of egui, iced, gpui and GTK (`docs/BENCHMARKS.md`) are drawn as fast as by those, or the difference is measured and written down.
+**Why:** the owner asked for that benchmark, and for what is slower to be fixed where it is known how. Glutter drew 2,000 texts again when one bar moved (14 ms of CPU a frame), and a list drew two draw calls for each row.
+**Read:** SPEC §9.1 ("Damage"), §9.4; `internal/gpu/explicit`, `internal/text/layout/paint.go`.
+**Tasks:** (done in the step) the explicit renderer draws only the box of what changed into the kept frame; the shared glyphs of the text engine and their atlas tiles; draws join earlier calls; fewer allocations for a text, and no segmenter for plain text.
+**Tests:** display: `TestVulkanPartialFramesAreWholeFrames` (120 frames of random drawings, partial and reordered, against whole frames in order). `internal/gpu`: `TestMaskCacheGlyphsAreTheTilesOfTheirPath`. `internal/text/layout`: `TestThePlainLineSegmentsAreTheGeneralOnes`.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when". Release **1.19** (`v1.19.0` on the commit of `step-71.2`), and M71 is published.

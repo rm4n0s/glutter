@@ -1013,3 +1013,7 @@ Glutter 1.18.1 and 1.18.2 beside three.js 0.187.0 (`WebGLRenderer` and `WebGPURe
 What is still slower than three.js: the items that all move (2.1 to 2.3 ms of the main thread a frame, against 0.4 to 0.6: `InstancedMesh` writes the numbers straight into the buffer, and an `Item` has a transform in float64, bounds and listeners), and a steady frame of few draws on WebGPU (0.11 ms against 0.07: the calls from WebAssembly).
 
 On the recording device (the CPU of the renderer and of package `gpu`, release build): a steady frame of 10,000 items 0.011 ms, of 10,000 items with a mesh each 0.011 ms (the target of 4 ms, which step 30.13 did not meet), and a frame after the camera moved 0.006 ms (0.71 ms before).
+
+## 2D frames (step 71.2)
+
+`docs/BENCHMARKS.md` has the comparison with other toolkits. On the Linux laptop of this file in its low-power mode, the CPU time of a frame that changes one bar among 2,000 texts went from 13.9 to 3.9 ms at 60 frames a second, a scrolling list of text rows from 3.7 to 2.4 ms, and 480 changing texts from 30.3 to 18.1 ms.
