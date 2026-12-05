@@ -609,6 +609,8 @@ Each one uses only the public packages and has tests that run on a fake platform
 
 ## Performance
 
+[docs/BENCHMARKS.md](docs/BENCHMARKS.md) compares Glutter with other toolkits.
+
 On release builds (the default; `-tags debug_mode` makes a debug build) an animation-only frame costs microseconds on the UI
 thread, a full rebuild of the gallery page about 4 ms, and an idle app uses no CPU.
 [docs/PERFORMANCE.md](docs/PERFORMANCE.md) has the numbers, the machine they were measured on and
