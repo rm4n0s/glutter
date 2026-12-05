@@ -171,6 +171,10 @@ type Features struct {
 	// read-back buffer, GLSL for every entry point of a pipeline). The Check… functions check them only when
 	// it is true.
 	Compatibility bool
+	// OrderedWrites says that WriteBuffer takes its place among the submissions, also for a buffer that the GPU still
+	// reads: the driver keeps the old bytes for the submissions before it (WebGPU's queue.writeBuffer, glBufferSubData).
+	// Without it, package gpu writes such a buffer through a staging buffer.
+	OrderedWrites bool
 }
 
 // WithCoreFeatures returns f with Compute, StorageBuffers, IndirectDraw and IndependentBlend set: the

@@ -72,18 +72,19 @@ func (d *GPUDevice) NewBuffer(size int, usage explicit.BufferUsage) (explicit.Bu
 		return nil, errors.New(tagGPUFeatureUnavailable, "the GL device has no storage, indirect or query buffers", "feature", "StorageBuffers", "usage", int(usage))
 	}
 	b := &gpuBuffer{d: d, size: size, usage: usage}
+	hint := bufferHint(usage)
 	if usage&explicit.BufferIndex != 0 {
 		// The element array binding is state of the vertex array: the 2D renderer's is not touched.
 		d.dev.BindVertexArray(0)
 		b.index = d.gl.genBuffer()
 		d.gl.bindBuffer(glElementArrayBuffer, b.index)
-		d.gl.bufferData(glElementArrayBuffer, size, nil, glDynamicDraw)
+		d.gl.bufferData(glElementArrayBuffer, size, nil, hint)
 		d.gl.bindBuffer(glElementArrayBuffer, 0)
 	}
 	if usage&^explicit.BufferIndex != 0 {
 		b.data = d.gl.genBuffer()
 		d.gl.bindBuffer(glArrayBuffer, b.data)
-		d.gl.bufferData(glArrayBuffer, size, nil, glDynamicDraw)
+		d.gl.bufferData(glArrayBuffer, size, nil, hint)
 		d.unbindArrayBuffer()
 	}
 	if copyOnly(usage) {
@@ -91,6 +92,17 @@ func (d *GPUDevice) NewBuffer(size int, usage explicit.BufferUsage) (explicit.Bu
 	}
 	d.buffers[b] = struct{}{}
 	return b, nil
+}
+
+// bufferHint is the usage hint of a buffer's storage. ANGLE (the WebGL of Chromium) keeps a buffer with the hint
+// DYNAMIC_DRAW in the memory of the CPU, which the GPU then reads over the bus at every draw: a mesh of a million triangles
+// drew at a third of its speed. So the buffers of vertices and indices are STATIC_DRAW, also those that are written at each
+// frame (their writes are copied on the GPU); the uniform buffers, which are small and written at each frame, stay dynamic.
+func bufferHint(usage explicit.BufferUsage) uint32 {
+	if usage&(explicit.BufferVertex|explicit.BufferIndex) != 0 {
+		return glStaticDraw
+	}
+	return glDynamicDraw
 }
 
 // unbindArrayBuffer binds no ARRAY_BUFFER, and tells the 2D device, which caches the binding.

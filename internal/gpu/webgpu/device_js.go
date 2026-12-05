@@ -49,7 +49,7 @@ var _ explicit.Device = (*Device)(nil)
 // newDevice makes the Device over what a request for a device gave.
 func (p *Provider) newDevice(a *acquired) *Device {
 	d := &Device{p: p, dev: a.device, queue: a.device.Get("queue"), info: a.description, limits: explicit.DefaultLimits(),
-		features: explicit.Features{Float32Filterable: a.float32Filterable},
+		features: explicit.Features{Float32Filterable: a.float32Filterable, OrderedWrites: true},
 		modules:  map[string]js.Value{}, extra: map[*explicit.Shader]js.Value{}}
 	for _, s := range explicit.Shaders() {
 		d.modules[s.Name] = a.modules.Get(s.Name)

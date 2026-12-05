@@ -96,6 +96,7 @@ func NewGPUDevice(c *Context, opts GPUDeviceOpts) (*GPUDevice, error) {
 			Float32Filterable: g.hasExtension(extTextureFloatLinear),
 			IndependentBlend:  g.hasExtension(extDrawBuffersIndexed),
 			Compatibility:     true,
+			OrderedWrites:     true, // GL runs its commands in order, glBufferSubData among them
 		},
 		buffers:   map[*gpuBuffer]struct{}{},
 		textures:  map[*gpuTexture]struct{}{},

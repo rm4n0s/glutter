@@ -299,6 +299,24 @@ func TestBufferReadAndWrite(t *testing.T) {
 			t.Errorf("ops = %v, want Begin and then the CopyBuffer of the staged write", ops)
 		}
 	})
+	t.Run("a write on a device that orders its writes needs no staging buffer", func(t *testing.T) {
+		ts := newTester(t)
+		ts.GPUDevice().Device().Supported.OrderedWrites = true
+		h := finishHarness(t, ts)
+		b := must(h.d.NewBuffer(gpu.BufferDesc{Size: 16, Usage: gpu.BufferUsageCopySrc | gpu.BufferUsageCopyDst}))
+		other := must(h.d.NewBuffer(gpu.BufferDesc{Size: 16, Usage: gpu.BufferUsageCopySrc | gpu.BufferUsageCopyDst}))
+		enc := h.d.NewCommandEncoder()
+		enc.CopyBufferToBuffer(b, 0, other, 0, 16)
+		if err := h.d.Queue().Submit(enc.Finish()); err != nil {
+			t.Fatal(err)
+		}
+		h.rec.Reset()
+		h.d.Queue().WriteBuffer(b, 4, []byte{9, 9, 9, 9})
+		writes := h.rec.Device().Writes
+		if len(writes) != 1 || writes[0].Usage != explicit.BufferCopySource|explicit.BufferCopyDestination || writes[0].Offset != 4 {
+			t.Errorf("the write went to %+v, want the buffer itself", writes)
+		}
+	})
 	t.Run("a read of a buffer submitted ahead of the write sees the earlier bytes", func(t *testing.T) {
 		h := newHarness(t)
 		b := must(h.d.NewBuffer(gpu.BufferDesc{Size: 4, Usage: gpu.BufferUsageCopySrc | gpu.BufferUsageCopyDst}))

@@ -166,7 +166,7 @@ func (q *Queue) WriteBuffer(b *Buffer, offset int, data []byte) {
 	if foundation.DebugMode && (offset+len(data) > b.size) {
 		misuse(false, "Queue.WriteBuffer", "the write is inside the buffer", "offset", offset, "length", len(data), "size", b.size)
 	}
-	if b.busy == 0 {
+	if b.busy == 0 || d.feat.OrderedWrites {
 		d.dev.WriteBuffer(b.exp, offset, data)
 		return
 	}

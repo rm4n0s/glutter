@@ -63,7 +63,7 @@ func TestTheGPUDeviceSaysWhatItHas(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := newTestGPUDevice(t, &fakeGL{extensionList: tt.extensions})
 			f := d.Features()
-			want := explicit.Features{Float32Filterable: tt.filterable, IndependentBlend: tt.independentBld, Compatibility: true}
+			want := explicit.Features{Float32Filterable: tt.filterable, IndependentBlend: tt.independentBld, Compatibility: true, OrderedWrites: true}
 			if f != want {
 				t.Errorf("Features() = %+v, want %+v", f, want)
 			}
@@ -115,6 +115,8 @@ func TestTheGPUDeviceMakesBuffers(t *testing.T) {
 		arr  = glArrayBuffer
 		elem = glElementArrayBuffer
 		dyn  = glDynamicDraw
+		// The vertices and the indices are in the memory of the GPU (bufferHint).
+		stat = glStaticDraw
 	)
 	tests := []struct {
 		name   string
@@ -123,17 +125,17 @@ func TestTheGPUDeviceMakesBuffers(t *testing.T) {
 		shadow bool
 	}{
 		{"vertex", explicit.BufferVertex, []string{
-			"genBuffer", fmt.Sprint("bindBuffer", arr, 1), fmt.Sprint("bufferData", arr, 64, 0, dyn), fmt.Sprint("bindBuffer", arr, 0),
+			"genBuffer", fmt.Sprint("bindBuffer", arr, 1), fmt.Sprint("bufferData", arr, 64, 0, stat), fmt.Sprint("bindBuffer", arr, 0),
 		}, false},
 		{"uniform", explicit.BufferUniform, []string{
 			"genBuffer", fmt.Sprint("bindBuffer", arr, 1), fmt.Sprint("bufferData", arr, 64, 0, dyn), fmt.Sprint("bindBuffer", arr, 0),
 		}, false},
 		{"index", explicit.BufferIndex, []string{
-			"genBuffer", fmt.Sprint("bindBuffer", elem, 1), fmt.Sprint("bufferData", elem, 64, 0, dyn), fmt.Sprint("bindBuffer", elem, 0),
+			"genBuffer", fmt.Sprint("bindBuffer", elem, 1), fmt.Sprint("bufferData", elem, 64, 0, stat), fmt.Sprint("bindBuffer", elem, 0),
 		}, false},
 		{"index and vertex: two buffers", explicit.BufferIndex | explicit.BufferVertex, []string{
-			"genBuffer", fmt.Sprint("bindBuffer", elem, 1), fmt.Sprint("bufferData", elem, 64, 0, dyn), fmt.Sprint("bindBuffer", elem, 0),
-			"genBuffer", fmt.Sprint("bindBuffer", arr, 2), fmt.Sprint("bufferData", arr, 64, 0, dyn), fmt.Sprint("bindBuffer", arr, 0),
+			"genBuffer", fmt.Sprint("bindBuffer", elem, 1), fmt.Sprint("bufferData", elem, 64, 0, stat), fmt.Sprint("bindBuffer", elem, 0),
+			"genBuffer", fmt.Sprint("bindBuffer", arr, 2), fmt.Sprint("bufferData", arr, 64, 0, stat), fmt.Sprint("bindBuffer", arr, 0),
 		}, false},
 		{"read-back: a copy in Go too", explicit.BufferCopySource | explicit.BufferCopyDestination, []string{
 			"genBuffer", fmt.Sprint("bindBuffer", arr, 1), fmt.Sprint("bufferData", arr, 64, 0, dyn), fmt.Sprint("bindBuffer", arr, 0),
