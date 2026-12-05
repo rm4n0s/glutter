@@ -5,12 +5,16 @@ struct VOut {
 
 const SKINNED: u32 = 32u;
 
-// vs_shadow_simple is for the meshes of the other materials: positions only.
+// light_view takes what the matrices of vs_shadow_simple give to the clip space of the light: the identity for those that give it
+// already, and the light for the retained items, which are relative to an anchor (viewport3d/retained.go).
+@group(0) @binding(2) var<uniform> light_view: mat4x4<f32>;
+
+// vs_shadow_simple is for the meshes of the other materials, and for the retained items: positions only.
 @vertex
 fn vs_shadow_simple(@location(0) p: vec3<f32>,
 	@location(8) m0: vec4<f32>, @location(9) m1: vec4<f32>, @location(10) m2: vec4<f32>, @location(11) m3: vec4<f32>) -> VOut {
 	var o: VOut;
-	o.clip = mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0);
+	o.clip = light_view * (mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0));
 	o.depth = o.clip.z;
 	return o;
 }

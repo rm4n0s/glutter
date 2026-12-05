@@ -57,6 +57,10 @@ type shadowState struct {
 	dummy *gpu.Texture
 	// group is the group of the joint matrices and the morph weights for the shadow pipelines.
 	group *gpu.BindGroup
+	// viewBuf and viewGroup have the matrices of shadowViews, which viewBytes are.
+	viewBuf   *gpu.Buffer
+	viewGroup *gpu.BindGroup
+	viewBytes [uniformAlign + 64]byte
 }
 
 // shadowLight is the light of a frame fitted to the scene: lightWorld takes a position of the world to the clip space of the

@@ -112,12 +112,12 @@ fn vs_pbr(@builtin(vertex_index) vertex: u32,
 	}
 
 	let mv = mat4x4<f32>(m0, m1, m2, m3);
-	let vp = mv * vec4<f32>(pos, 1.0);
+	let vp = frame.view * (mv * vec4<f32>(pos, 1.0));
 	var o: VOut;
 	o.view_pos = vp.xyz;
 	o.clip = frame.proj * vp;
-	o.normal = (mv * vec4<f32>(nrm, 0.0)).xyz;
-	o.tangent = vec4<f32>((mv * vec4<f32>(tan, 0.0)).xyz, t.w);
+	o.normal = (frame.view * (mv * vec4<f32>(nrm, 0.0))).xyz;
+	o.tangent = vec4<f32>((frame.view * (mv * vec4<f32>(tan, 0.0))).xyz, t.w);
 	o.uv0 = uv0;
 	o.uv1 = uv1;
 	o.color = c;

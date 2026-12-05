@@ -8724,12 +8724,12 @@ fn vs_pbr(@builtin(vertex_index) vertex: u32,
 	}
 
 	let mv = mat4x4<f32>(m0, m1, m2, m3);
-	let vp = mv * vec4<f32>(pos, 1.0);
+	let vp = frame.view * (mv * vec4<f32>(pos, 1.0));
 	var o: VOut;
 	o.view_pos = vp.xyz;
 	o.clip = frame.proj * vp;
-	o.normal = (mv * vec4<f32>(nrm, 0.0)).xyz;
-	o.tangent = vec4<f32>((mv * vec4<f32>(tan, 0.0)).xyz, t.w);
+	o.normal = (frame.view * (mv * vec4<f32>(nrm, 0.0))).xyz;
+	o.tangent = vec4<f32>((frame.view * (mv * vec4<f32>(tan, 0.0))).xyz, t.w);
 	o.uv0 = uv0;
 	o.uv1 = uv1;
 	o.color = c;
@@ -9346,22 +9346,25 @@ VertexOutput_vs_pbr vs_pbr(uint vertex : SV_VertexID, float3 p : LOC0, float3 n 
         tan_ = mul(float4(_e95, 0.0), skin).xyz;
     }
     float4x4 mv = float4x4(m0_, m1_, m2_, m3_);
-    float3 _e101 = pos;
-    float4 vp = mul(float4(_e101, 1.0), mv);
+    float4x4 _e103 = frame.view;
+    float3 _e104 = pos;
+    float4 vp = mul(mul(float4(_e104, 1.0), mv), _e103);
     o.view_pos = vp.xyz;
-    float4x4 _e111 = frame.proj;
-    o.clip_ = mul(vp, _e111);
-    float3 _e114 = nrm;
-    o.normal = mul(float4(_e114, 0.0), mv).xyz;
-    float3 _e120 = tan_;
-    o.tangent = float4(mul(float4(_e120, 0.0), mv).xyz, t.w);
+    float4x4 _e115 = frame.proj;
+    o.clip_ = mul(vp, _e115);
+    float4x4 _e120 = frame.view;
+    float3 _e121 = nrm;
+    o.normal = mul(mul(float4(_e121, 0.0), mv), _e120).xyz;
+    float4x4 _e130 = frame.view;
+    float3 _e131 = tan_;
+    o.tangent = float4(mul(mul(float4(_e131, 0.0), mv), _e130).xyz, t.w);
     o.uv0_ = uv0_;
     o.uv1_ = uv1_;
     o.color = c;
     o.tint = tint;
     o.flags = extra.w;
-    VOut _e133 = o;
-    VOut vout = _e133;
+    VOut _e145 = o;
+    VOut vout = _e145;
     VertexOutput_vs_pbr vout_1 = { vout.view_pos, vout.normal, vout.tangent, vout.uv0_, vout.uv1_, vout.color, vout.tint, vout.flags, vout.clip_ };
     return vout_1;
 }
@@ -10052,22 +10055,25 @@ vertex vs_pbrOutput vs_pbr(
         tan = (skin * metal::float4(_e95, 0.0)).xyz;
     }
     metal::float4x4 mv = metal::float4x4(m0_, m1_, m2_, m3_);
-    metal::float3 _e101 = pos;
-    metal::float4 vp = mv * metal::float4(_e101, 1.0);
+    metal::float4x4 _e103 = frame.view;
+    metal::float3 _e104 = pos;
+    metal::float4 vp = _e103 * (mv * metal::float4(_e104, 1.0));
     o.view_pos = vp.xyz;
-    metal::float4x4 _e111 = frame.proj;
-    o.clip = _e111 * vp;
-    metal::float3 _e114 = nrm;
-    o.normal = (mv * metal::float4(_e114, 0.0)).xyz;
-    metal::float3 _e120 = tan;
-    o.tangent = metal::float4((mv * metal::float4(_e120, 0.0)).xyz, t.w);
+    metal::float4x4 _e115 = frame.proj;
+    o.clip = _e115 * vp;
+    metal::float4x4 _e120 = frame.view;
+    metal::float3 _e121 = nrm;
+    o.normal = (_e120 * (mv * metal::float4(_e121, 0.0))).xyz;
+    metal::float4x4 _e130 = frame.view;
+    metal::float3 _e131 = tan;
+    o.tangent = metal::float4((_e130 * (mv * metal::float4(_e131, 0.0))).xyz, t.w);
     o.uv0_ = uv0_;
     o.uv1_ = uv1_;
     o.color = c;
     o.tint = tint;
     o.flags = extra.w;
-    VOut _e133 = o;
-    const auto _tmp = _e133;
+    VOut _e145 = o;
+    const auto _tmp = _e145;
     return vs_pbrOutput { _tmp.clip, _tmp.view_pos, _tmp.normal, _tmp.tangent, _tmp.uv0_, _tmp.uv1_, _tmp.color, _tmp.tint, _tmp.flags };
 }
 
@@ -11137,12 +11143,12 @@ fn vs_pbr(@builtin(vertex_index) vertex: u32,
 	}
 
 	let mv = mat4x4<f32>(m0, m1, m2, m3);
-	let vp = mv * vec4<f32>(pos, 1.0);
+	let vp = frame.view * (mv * vec4<f32>(pos, 1.0));
 	var o: VOut;
 	o.view_pos = vp.xyz;
 	o.clip = frame.proj * vp;
-	o.normal = (mv * vec4<f32>(nrm, 0.0)).xyz;
-	o.tangent = vec4<f32>((mv * vec4<f32>(tan, 0.0)).xyz, t.w);
+	o.normal = (frame.view * (mv * vec4<f32>(nrm, 0.0))).xyz;
+	o.tangent = vec4<f32>((frame.view * (mv * vec4<f32>(tan, 0.0))).xyz, t.w);
 	o.uv0 = uv0;
 	o.uv1 = uv1;
 	o.color = c;
@@ -11782,22 +11788,25 @@ VertexOutput_vs_pbr vs_pbr(uint vertex : SV_VertexID, float3 p : LOC0, float3 n 
         tan_ = mul(float4(_e95, 0.0), skin).xyz;
     }
     float4x4 mv = float4x4(m0_, m1_, m2_, m3_);
-    float3 _e101 = pos;
-    float4 vp = mul(float4(_e101, 1.0), mv);
+    float4x4 _e103 = frame.view;
+    float3 _e104 = pos;
+    float4 vp = mul(mul(float4(_e104, 1.0), mv), _e103);
     o.view_pos = vp.xyz;
-    float4x4 _e111 = frame.proj;
-    o.clip_ = mul(vp, _e111);
-    float3 _e114 = nrm;
-    o.normal = mul(float4(_e114, 0.0), mv).xyz;
-    float3 _e120 = tan_;
-    o.tangent = float4(mul(float4(_e120, 0.0), mv).xyz, t.w);
+    float4x4 _e115 = frame.proj;
+    o.clip_ = mul(vp, _e115);
+    float4x4 _e120 = frame.view;
+    float3 _e121 = nrm;
+    o.normal = mul(mul(float4(_e121, 0.0), mv), _e120).xyz;
+    float4x4 _e130 = frame.view;
+    float3 _e131 = tan_;
+    o.tangent = float4(mul(mul(float4(_e131, 0.0), mv), _e130).xyz, t.w);
     o.uv0_ = uv0_;
     o.uv1_ = uv1_;
     o.color = c;
     o.tint = tint;
     o.flags = extra.w;
-    VOut _e133 = o;
-    VOut vout = _e133;
+    VOut _e145 = o;
+    VOut vout = _e145;
     VertexOutput_vs_pbr vout_1 = { vout.view_pos, vout.normal, vout.tangent, vout.uv0_, vout.uv1_, vout.color, vout.tint, vout.flags, vout.clip_ };
     return vout_1;
 }
@@ -12508,22 +12517,25 @@ vertex vs_pbrOutput vs_pbr(
         tan = (skin * metal::float4(_e95, 0.0)).xyz;
     }
     metal::float4x4 mv = metal::float4x4(m0_, m1_, m2_, m3_);
-    metal::float3 _e101 = pos;
-    metal::float4 vp = mv * metal::float4(_e101, 1.0);
+    metal::float4x4 _e103 = frame.view;
+    metal::float3 _e104 = pos;
+    metal::float4 vp = _e103 * (mv * metal::float4(_e104, 1.0));
     o.view_pos = vp.xyz;
-    metal::float4x4 _e111 = frame.proj;
-    o.clip = _e111 * vp;
-    metal::float3 _e114 = nrm;
-    o.normal = (mv * metal::float4(_e114, 0.0)).xyz;
-    metal::float3 _e120 = tan;
-    o.tangent = metal::float4((mv * metal::float4(_e120, 0.0)).xyz, t.w);
+    metal::float4x4 _e115 = frame.proj;
+    o.clip = _e115 * vp;
+    metal::float4x4 _e120 = frame.view;
+    metal::float3 _e121 = nrm;
+    o.normal = (_e120 * (mv * metal::float4(_e121, 0.0))).xyz;
+    metal::float4x4 _e130 = frame.view;
+    metal::float3 _e131 = tan;
+    o.tangent = metal::float4((_e130 * (mv * metal::float4(_e131, 0.0))).xyz, t.w);
     o.uv0_ = uv0_;
     o.uv1_ = uv1_;
     o.color = c;
     o.tint = tint;
     o.flags = extra.w;
-    VOut _e133 = o;
-    const auto _tmp = _e133;
+    VOut _e145 = o;
+    const auto _tmp = _e145;
     return vs_pbrOutput { _tmp.clip, _tmp.view_pos, _tmp.normal, _tmp.tangent, _tmp.uv0_, _tmp.uv1_, _tmp.color, _tmp.tint, _tmp.flags };
 }
 
@@ -12987,30 +12999,33 @@ void main() {
         tan_ = (skin * vec4(_e95, 0.0)).xyz;
     }
     mat4x4 mv = mat4x4(m0_, m1_, m2_, m3_);
-    vec3 _e101 = pos;
-    vec4 vp = (mv * vec4(_e101, 1.0));
+    mat4x4 _e103 = _group_0_binding_0_vs.view;
+    vec3 _e104 = pos;
+    vec4 vp = (_e103 * (mv * vec4(_e104, 1.0)));
     o.view_pos = vp.xyz;
-    mat4x4 _e111 = _group_0_binding_0_vs.proj;
-    o.clip = (_e111 * vp);
-    vec3 _e114 = nrm;
-    o.normal = (mv * vec4(_e114, 0.0)).xyz;
-    vec3 _e120 = tan_;
-    o.tangent = vec4((mv * vec4(_e120, 0.0)).xyz, t.w);
+    mat4x4 _e115 = _group_0_binding_0_vs.proj;
+    o.clip = (_e115 * vp);
+    mat4x4 _e120 = _group_0_binding_0_vs.view;
+    vec3 _e121 = nrm;
+    o.normal = (_e120 * (mv * vec4(_e121, 0.0))).xyz;
+    mat4x4 _e130 = _group_0_binding_0_vs.view;
+    vec3 _e131 = tan_;
+    o.tangent = vec4((_e130 * (mv * vec4(_e131, 0.0))).xyz, t.w);
     o.uv0_ = uv0_;
     o.uv1_ = uv1_;
     o.color = c;
     o.tint = tint;
     o.flags = extra.w;
-    VOut _e133 = o;
-    gl_Position = _e133.clip;
-    _vs2fs_location0 = _e133.view_pos;
-    _vs2fs_location1 = _e133.normal;
-    _vs2fs_location2 = _e133.tangent;
-    _vs2fs_location3 = _e133.uv0_;
-    _vs2fs_location4 = _e133.uv1_;
-    _vs2fs_location5 = _e133.color;
-    _vs2fs_location6 = _e133.tint;
-    _vs2fs_location7 = _e133.flags;
+    VOut _e145 = o;
+    gl_Position = _e145.clip;
+    _vs2fs_location0 = _e145.view_pos;
+    _vs2fs_location1 = _e145.normal;
+    _vs2fs_location2 = _e145.tangent;
+    _vs2fs_location3 = _e145.uv0_;
+    _vs2fs_location4 = _e145.uv1_;
+    _vs2fs_location5 = _e145.color;
+    _vs2fs_location6 = _e145.tint;
+    _vs2fs_location7 = _e145.flags;
     gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
     return;
 }
@@ -18014,12 +18029,16 @@ struct VOut {
 
 const SKINNED: u32 = 32u;
 
-// vs_shadow_simple is for the meshes of the other materials: positions only.
+// light_view takes what the matrices of vs_shadow_simple give to the clip space of the light: the identity for those that give it
+// already, and the light for the retained items, which are relative to an anchor (viewport3d/retained.go).
+@group(0) @binding(2) var<uniform> light_view: mat4x4<f32>;
+
+// vs_shadow_simple is for the meshes of the other materials, and for the retained items: positions only.
 @vertex
 fn vs_shadow_simple(@location(0) p: vec3<f32>,
 	@location(8) m0: vec4<f32>, @location(9) m1: vec4<f32>, @location(10) m2: vec4<f32>, @location(11) m3: vec4<f32>) -> VOut {
 	var o: VOut;
-	o.clip = mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0);
+	o.clip = light_view * (mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0));
 	o.depth = o.clip.z;
 	return o;
 }
@@ -18068,6 +18087,7 @@ static const uint SKINNED = 32u;
 ByteAddressBuffer joint_matrices : register(t0, space0);
 ByteAddressBuffer morph_weights : register(t1, space0);
 ByteAddressBuffer morph_deltas : register(t0, space1);
+cbuffer light_view : register(b2, space0) { row_major float4x4 light_view; }
 
 struct VertexOutput_vs_shadow_simple {
     float depth : LOC0;
@@ -18106,11 +18126,12 @@ VertexOutput_vs_shadow_simple vs_shadow_simple(float3 p : LOC0, float4 m0_ : LOC
 {
     VOut o = (VOut)0;
 
-    o.clip_ = mul(float4(p, 1.0), float4x4(m0_, m1_, m2_, m3_));
-    float _e14 = o.clip_.z;
-    o.depth = _e14;
-    VOut _e15 = o;
-    VOut vout = _e15;
+    float4x4 _e8 = light_view;
+    o.clip_ = mul(mul(float4(p, 1.0), float4x4(m0_, m1_, m2_, m3_)), _e8);
+    float _e17 = o.clip_.z;
+    o.depth = _e17;
+    VOut _e18 = o;
+    VOut vout = _e18;
     VertexOutput_vs_shadow_simple vout_1 = { vout.depth, vout.clip_ };
     return vout_1;
 }
@@ -18236,6 +18257,7 @@ struct vs_shadow_simpleOutput {
 };
 vertex vs_shadow_simpleOutput vs_shadow_simple(
   vs_shadow_simpleInput varyings [[stage_in]]
+, constant metal::float4x4& light_view [[buffer(2)]]
 ) {
     const auto p = varyings.p;
     const auto m0_ = varyings.m0_;
@@ -18243,11 +18265,12 @@ vertex vs_shadow_simpleOutput vs_shadow_simple(
     const auto m2_ = varyings.m2_;
     const auto m3_ = varyings.m3_;
     VOut o = {};
-    o.clip = metal::float4x4(m0_, m1_, m2_, m3_) * metal::float4(p, 1.0);
-    float _e14 = o.clip.z;
-    o.depth = _e14;
-    VOut _e15 = o;
-    const auto _tmp = _e15;
+    metal::float4x4 _e8 = light_view;
+    o.clip = _e8 * (metal::float4x4(m0_, m1_, m2_, m3_) * metal::float4(p, 1.0));
+    float _e17 = o.clip.z;
+    o.depth = _e17;
+    VOut _e18 = o;
+    const auto _tmp = _e18;
     return vs_shadow_simpleOutput { _tmp.clip, _tmp.depth };
 }
 
@@ -18275,7 +18298,7 @@ vertex vs_shadow_fullOutput vs_shadow_full(
 , uint vertex_ [[vertex_id]]
 , device type_2 const& joint_matrices [[buffer(0)]]
 , device type_3 const& morph_weights [[buffer(1)]]
-, device type_5 const& morph_deltas [[buffer(2)]]
+, device type_5 const& morph_deltas [[buffer(3)]]
 ) {
     const auto p_1 = varyings_1.p_1;
     const auto joints = varyings_1.joints;
@@ -18365,6 +18388,8 @@ struct VOut {
 };
 const uint SKINNED = 32u;
 
+layout(std140) uniform type_1_block_0Vertex { mat4x4 _group_0_binding_2_vs; };
+
 layout(location = 0) in vec3 _p2vs_location0;
 layout(location = 8) in vec4 _p2vs_location8;
 layout(location = 9) in vec4 _p2vs_location9;
@@ -18379,12 +18404,13 @@ void main() {
     vec4 m2_ = _p2vs_location10;
     vec4 m3_ = _p2vs_location11;
     VOut o = VOut(vec4(0.0), 0.0);
-    o.clip = (mat4x4(m0_, m1_, m2_, m3_) * vec4(p, 1.0));
-    float _e14 = o.clip.z;
-    o.depth = _e14;
-    VOut _e15 = o;
-    gl_Position = _e15.clip;
-    _vs2fs_location0 = _e15.depth;
+    mat4x4 _e8 = _group_0_binding_2_vs;
+    o.clip = (_e8 * (mat4x4(m0_, m1_, m2_, m3_) * vec4(p, 1.0)));
+    float _e17 = o.clip.z;
+    o.depth = _e17;
+    VOut _e18 = o;
+    gl_Position = _e18.clip;
+    _vs2fs_location0 = _e18.depth;
     gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
     return;
 }
@@ -18397,7 +18423,9 @@ void main() {
 				{Name: "m2", Location: 10, Type: gpu.ShaderTypeFloat32x4},
 				{Name: "m3", Location: 11, Type: gpu.ShaderTypeFloat32x4},
 			},
-			Bindings: []gpu.ShaderBinding{},
+			Bindings: []gpu.ShaderBinding{
+				{Name: "light_view", Group: 0, Binding: 2, Kind: gpu.BindingUniformBuffer, Size: 64, GLName: "type_1_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 2}, MetalIndex: 2},
+			},
 		},
 		{Name: "vs_shadow_full", Stage: gpu.ShaderStageVertex, ReadsVertexIndex: true, GLSLUnsupported: "storage buffer",
 			Inputs: []gpu.VertexInput{
@@ -18413,7 +18441,7 @@ void main() {
 			Bindings: []gpu.ShaderBinding{
 				{Name: "joint_matrices", Group: 0, Binding: 0, Kind: gpu.BindingStorageBufferReadOnly, Size: 64, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "morph_weights", Group: 0, Binding: 1, Kind: gpu.BindingStorageBufferReadOnly, Size: 4, Register: gpu.ShaderRegister{Class: "t", Space: 0, Index: 1}, MetalIndex: 1},
-				{Name: "morph_deltas", Group: 1, Binding: 0, Kind: gpu.BindingStorageBufferReadOnly, Size: 16, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 0}, MetalIndex: 2},
+				{Name: "morph_deltas", Group: 1, Binding: 0, Kind: gpu.BindingStorageBufferReadOnly, Size: 16, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 0}, MetalIndex: 3},
 			},
 		},
 		{Name: "fs_shadow", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
@@ -18486,12 +18514,16 @@ struct VOut {
 
 const SKINNED: u32 = 32u;
 
-// vs_shadow_simple is for the meshes of the other materials: positions only.
+// light_view takes what the matrices of vs_shadow_simple give to the clip space of the light: the identity for those that give it
+// already, and the light for the retained items, which are relative to an anchor (viewport3d/retained.go).
+@group(0) @binding(2) var<uniform> light_view: mat4x4<f32>;
+
+// vs_shadow_simple is for the meshes of the other materials, and for the retained items: positions only.
 @vertex
 fn vs_shadow_simple(@location(0) p: vec3<f32>,
 	@location(8) m0: vec4<f32>, @location(9) m1: vec4<f32>, @location(10) m2: vec4<f32>, @location(11) m3: vec4<f32>) -> VOut {
 	var o: VOut;
-	o.clip = mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0);
+	o.clip = light_view * (mat4x4<f32>(m0, m1, m2, m3) * vec4<f32>(p, 1.0));
 	o.depth = o.clip.z;
 	return o;
 }
@@ -18540,6 +18572,7 @@ static const uint SKINNED = 32u;
 Texture2D<float4> joint_matrices : register(t0, space0);
 Texture2D<float4> morph_weights : register(t1, space0);
 Texture2D<float4> morph_deltas : register(t0, space1);
+cbuffer light_view : register(b2, space0) { row_major float4x4 light_view; }
 
 struct VertexOutput_vs_shadow_simple {
     float depth : LOC0;
@@ -18601,11 +18634,12 @@ VertexOutput_vs_shadow_simple vs_shadow_simple(float3 p : LOC0, float4 m0_ : LOC
 {
     VOut o = (VOut)0;
 
-    o.clip_ = mul(float4(p, 1.0), float4x4(m0_, m1_, m2_, m3_));
-    float _e14 = o.clip_.z;
-    o.depth = _e14;
-    VOut _e15 = o;
-    VOut vout = _e15;
+    float4x4 _e8 = light_view;
+    o.clip_ = mul(mul(float4(p, 1.0), float4x4(m0_, m1_, m2_, m3_)), _e8);
+    float _e17 = o.clip_.z;
+    o.depth = _e17;
+    VOut _e18 = o;
+    VOut vout = _e18;
     VertexOutput_vs_shadow_simple vout_1 = { vout.depth, vout.clip_ };
     return vout_1;
 }
@@ -18751,6 +18785,7 @@ struct vs_shadow_simpleOutput {
 };
 vertex vs_shadow_simpleOutput vs_shadow_simple(
   vs_shadow_simpleInput varyings [[stage_in]]
+, constant metal::float4x4& light_view [[buffer(0)]]
 ) {
     const auto p = varyings.p;
     const auto m0_ = varyings.m0_;
@@ -18758,11 +18793,12 @@ vertex vs_shadow_simpleOutput vs_shadow_simple(
     const auto m2_ = varyings.m2_;
     const auto m3_ = varyings.m3_;
     VOut o = {};
-    o.clip = metal::float4x4(m0_, m1_, m2_, m3_) * metal::float4(p, 1.0);
-    float _e14 = o.clip.z;
-    o.depth = _e14;
-    VOut _e15 = o;
-    const auto _tmp = _e15;
+    metal::float4x4 _e8 = light_view;
+    o.clip = _e8 * (metal::float4x4(m0_, m1_, m2_, m3_) * metal::float4(p, 1.0));
+    float _e17 = o.clip.z;
+    o.depth = _e17;
+    VOut _e18 = o;
+    const auto _tmp = _e18;
     return vs_shadow_simpleOutput { _tmp.clip, _tmp.depth };
 }
 
@@ -18880,6 +18916,8 @@ struct VOut {
 };
 const uint SKINNED = 32u;
 
+layout(std140) uniform type_2_block_0Vertex { mat4x4 _group_0_binding_2_vs; };
+
 layout(location = 0) in vec3 _p2vs_location0;
 layout(location = 8) in vec4 _p2vs_location8;
 layout(location = 9) in vec4 _p2vs_location9;
@@ -18894,12 +18932,13 @@ void main() {
     vec4 m2_ = _p2vs_location10;
     vec4 m3_ = _p2vs_location11;
     VOut o = VOut(vec4(0.0), 0.0);
-    o.clip = (mat4x4(m0_, m1_, m2_, m3_) * vec4(p, 1.0));
-    float _e14 = o.clip.z;
-    o.depth = _e14;
-    VOut _e15 = o;
-    gl_Position = _e15.clip;
-    _vs2fs_location0 = _e15.depth;
+    mat4x4 _e8 = _group_0_binding_2_vs;
+    o.clip = (_e8 * (mat4x4(m0_, m1_, m2_, m3_) * vec4(p, 1.0)));
+    float _e17 = o.clip.z;
+    o.depth = _e17;
+    VOut _e18 = o;
+    gl_Position = _e18.clip;
+    _vs2fs_location0 = _e18.depth;
     gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
     return;
 }
@@ -18912,7 +18951,9 @@ void main() {
 				{Name: "m2", Location: 10, Type: gpu.ShaderTypeFloat32x4},
 				{Name: "m3", Location: 11, Type: gpu.ShaderTypeFloat32x4},
 			},
-			Bindings: []gpu.ShaderBinding{},
+			Bindings: []gpu.ShaderBinding{
+				{Name: "light_view", Group: 0, Binding: 2, Kind: gpu.BindingUniformBuffer, Size: 64, GLName: "type_2_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 2}, MetalIndex: 0},
+			},
 		},
 		{Name: "vs_shadow_full", Stage: gpu.ShaderStageVertex, ReadsVertexIndex: true, GLSL: `#version 300 es
 

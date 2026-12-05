@@ -154,12 +154,12 @@ func (p *pbrState) release(r *Renderer) {
 			t.Release()
 		}
 	}
-	for _, g := range []*gpu.BindGroup{p.shadow.group, p.zeroGroup, p.zeroShadow} {
+	for _, g := range []*gpu.BindGroup{p.shadow.group, p.shadow.viewGroup, p.zeroGroup, p.zeroShadow} {
 		if g != nil {
 			g.Release()
 		}
 	}
-	for _, b := range []*gpu.Buffer{p.frame, p.joints, p.weights, p.zero} {
+	for _, b := range []*gpu.Buffer{p.frame, p.joints, p.weights, p.zero, p.shadow.viewBuf} {
 		if b != nil {
 			b.Release()
 		}
@@ -587,7 +587,7 @@ func (r *Renderer) drawShadow(enc *gpu.CommandEncoder, depthKey pipeKey) bool {
 	s := &p.shadow
 	simple := r.pipeline(withKind(depthKey, pipeShadowSimple))
 	full := r.pipeline(withKind(depthKey, pipeShadowFull))
-	if simple == nil || full == nil {
+	if simple == nil || full == nil || !r.shadowViews(simple) {
 		return false
 	}
 	if s.group == nil && len(p.full) > 0 {
@@ -603,6 +603,8 @@ func (r *Renderer) drawShadow(enc *gpu.CommandEncoder, depthKey pipeKey) bool {
 	p.ds = gpu.RenderPassDepthStencilAttachment{View: s.depth.View(), DepthClearValue: 1}
 	pass := enc.BeginRenderPass(gpu.RenderPassDesc{Label: "viewport3d shadow", ColorAttachments: p.colors[:], DepthStencilAttachment: &p.ds})
 	pass.SetPipeline(simple)
+	r.drawRetainedShadows(pass)
+	pass.SetBindGroup(0, s.viewGroup, 0)
 	for i := range p.simple {
 		c := &p.simple[i]
 		pass.SetVertexBuffer(0, c.mesh.pos, 0)
@@ -648,7 +650,7 @@ func (r *Renderer) drawMeshOnce(pass *gpu.RenderPass, g *meshGPU) {
 
 // drawPBR draws the PBR items: the shadow map, then the items into the float target, then the tone mapping over the view's target
 // (cleared to the background). It returns whether it did, so that the frame's own pass loads what these passes drew.
-func (r *Renderer) drawPBR(f *gpu.ViewFrame, dc *drawCtx, rot *vecmath.Mat4, bg gpu.Color) bool {
+func (r *Renderer) drawPBR(f *gpu.ViewFrame, dc *drawCtx, rot *vecmath.Mat4, frustum *vecmath.Frustum, bg gpu.Color) bool {
 	p := &r.pbr
 	style := dc.style
 	enc := f.Encoder
@@ -713,6 +715,7 @@ func (r *Renderer) drawPBR(f *gpu.ViewFrame, dc *drawCtx, rot *vecmath.Mat4, bg 
 	pass := enc.BeginRenderPass(gpu.RenderPassDesc{Label: "viewport3d pbr", ColorAttachments: p.colors[:], DepthStencilAttachment: &p.ds})
 	pass.SetBindGroup(0, r.frameGroup, 0)
 	pass.SetBindGroup(2, group, 0)
+	r.drawRetainedPBR(pass, dc, pipe, frustum)
 	var curPipe *gpu.RenderPipeline
 	var curMat *matGPU
 	var curMesh *meshGPU

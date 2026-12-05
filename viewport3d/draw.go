@@ -457,8 +457,8 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 	// A scene that is wholly in view needs no test of its items. The last mesh and material are kept: a batch is many items that
 	// share them.
 	loose := r.scene.items
-	if r.ret.on = false; (mode == DisplayModeShaded || mode == DisplayModeShadedWithEdges) && planes == 0 && !dc.shadowOn {
-		loose = r.retain(cam, eye, float64(f.Height), edges, style.edgeAngle)
+	if r.ret.on = false; (mode == DisplayModeShaded || mode == DisplayModeShadedWithEdges) && planes == 0 {
+		loose = r.retain(cam, eye, float64(f.Height), edges, dc.shadowOn, style.edgeAngle)
 	}
 	inView := len(loose) >= 32 && frustumHoldsBox(&frustum, r.scene.Bounds())
 	var lastMesh *Mesh
@@ -626,7 +626,8 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 	slices.SortFunc(r.transp, func(a, b int32) int { return cmp.Compare(r.items[b].dist, r.items[a].dist) })
 	r.sortPBR()
 	pbrItems := len(r.popaque) + len(r.ptransp)
-	if pbrItems == 0 {
+	pbrOn := pbrItems > 0 || r.ret.on && r.ret.pbr > 0
+	if !pbrOn {
 		dc.shadowOn = false
 	}
 	casters := 0
@@ -778,7 +779,7 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 	// The PBR items are drawn first, with their tone mapping over the background; the pass below then draws the other items over
 	// them and loads what is there.
 	loadOp := gpu.LoadOpClear
-	if pbrItems > 0 && r.drawPBR(f, &dc, &rot, bg) {
+	if pbrOn && r.drawPBR(f, &dc, &rot, &frustum, bg) {
 		loadOp = gpu.LoadOpLoad
 	}
 	r.colors[0] = gpu.RenderPassColorAttachment{View: f.Color.View(), LoadOp: loadOp, ClearValue: bg}

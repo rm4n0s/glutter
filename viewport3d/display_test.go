@@ -105,7 +105,7 @@ func TestTheRetainedItemsAreTheItemsDrawnOneByOne(t *testing.T) {
 	app, d := deviceApp(t)
 	n := 0
 	for _, c := range scenetest.Cases() {
-		if c.Name != "retained" && c.Name != "retained-edges" && c.Name != "instances" {
+		if c.Name != "retained" && c.Name != "retained-edges" && c.Name != "retained-pbr" && c.Name != "instances" {
 			continue
 		}
 		n++
@@ -123,7 +123,11 @@ func TestTheRetainedItemsAreTheItemsDrawnOneByOne(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", c.Name, err)
 		}
-		if st := drawn.Stats(); st.Draws > 12 {
+		limit := 12
+		if c.Name == "retained-pbr" {
+			limit = 120 // while there are shadows a mesh of its own is a draw
+		}
+		if st := drawn.Stats(); st.Draws > limit {
 			t.Errorf("%s: %+v: the items were not retained", c.Name, st)
 		}
 		single, err := scenetest.RenderAsking(d, waitFor(app), c, func(r *viewport3d.Renderer, _ *viewport3d.Scene, _ *viewport3d.Camera) func() bool {
@@ -137,8 +141,8 @@ func TestTheRetainedItemsAreTheItemsDrawnOneByOne(t *testing.T) {
 		t.Logf("%s: %+v", c.Name, diff)
 		retainedTolerance.Check(t, c.Name, diff)
 	}
-	if n != 3 {
-		t.Errorf("%d of the 3 scenes were found", n)
+	if n != 4 {
+		t.Errorf("%d of the 4 scenes were found", n)
 	}
 }
 

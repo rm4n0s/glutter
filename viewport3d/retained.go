@@ -79,7 +79,9 @@ type retainedGroup struct {
 	version  uint64
 	variant  uint8
 	// off says that the material changed into one that is drawn in another way: the items are drawn one by one.
-	off                      bool
+	off bool
+	// pbr says that the material is a PBR one: its items are drawn into the float target (drawRetainedPBR).
+	pbr                      bool
 	firstChunk, endChunk     int
 	pos, normals, ids, index *gpu.Buffer
 }
@@ -87,7 +89,11 @@ type retainedGroup struct {
 // retainedLook is what a material decides about how its items are drawn.
 type retainedLook struct{ doubleSided, transparent, texture, colors bool }
 
-func lookOf(s *surfaceMaterial) retainedLook {
+func lookOf(m Material) retainedLook {
+	if pm, ok := m.(*PBRMaterial); ok {
+		return retainedLook{doubleSided: pm.doubleSided, transparent: pm.alphaMode == AlphaModeBlend}
+	}
+	s := surfaceOf(m)
 	return retainedLook{s.doubleSided, s.Transparent(), s.texture != nil, s.vertexColors}
 }
 
@@ -129,8 +135,11 @@ type retained struct {
 
 	// edged says that the items are retained with their feature edges, angle the angle of those, and segments and edgeGroup what draws
 	// them. tooMany is the number of the list of the scene (Scene.list) whose edges were too many.
-	edged     bool
-	angle     float64
+	edged bool
+	angle float64
+	// shadowed says that the items cast shadows, so that no meshes are merged. pbr is the number of the groups of PBR materials.
+	shadowed  bool
+	pbr       int
 	segments  *gpu.Buffer
 	edgeGroup *gpu.BindGroup
 	tooMany   uint64
@@ -169,12 +178,18 @@ func (r *Renderer) retainable(it *Item) bool {
 	if !it.visible || it.selected || it.layers&r.layers == 0 || it.mesh.data.Primitive != PrimitiveTriangles || it.skin != nil || it.mesh.local.IsEmpty() {
 		return false
 	}
+	if len(it.morphWeights) != 0 {
+		return false
+	}
+	if pm, ok := it.material.(*PBRMaterial); ok {
+		return pm.alphaMode != AlphaModeBlend
+	}
 	s := surfaceOf(it.material)
 	return s != nil && !s.Transparent()
 }
 
 // retain brings the retained items up to date with the scene, and returns the items that the frame draws one by one.
-func (r *Renderer) retain(cam *Camera, eye vecmath.Vec3, height float64, edged bool, angle float64) []*Item {
+func (r *Renderer) retain(cam *Camera, eye vecmath.Vec3, height float64, edged, shadowed bool, angle float64) []*Item {
 	s, t := r.scene, &r.ret
 	t.on = false
 	if t.failed || edged && t.tooMany == s.list || len(t.slots) == 0 && len(s.items) < retainMin {
@@ -185,14 +200,14 @@ func (r *Renderer) retain(cam *Camera, eye vecmath.Vec3, height float64, edged b
 	} else if t.still < retainStill {
 		t.still++
 	}
-	if len(t.slots) > 0 && (t.edged != edged || edged && t.angle != angle) {
+	if len(t.slots) > 0 && (t.edged != edged || t.shadowed != shadowed || edged && t.angle != angle) {
 		t.release() // the display mode changed: they are made again below
 	}
 	for i := range t.groups {
 		g := &t.groups[i]
 		if v := g.material.core().version; v != g.version {
 			g.version = v
-			if off := lookOf(surfaceOf(g.material)) != g.look; off != g.off {
+			if off := lookOf(g.material) != g.look; off != g.off {
 				g.off = off
 				r.groupChanged(g)
 			}
@@ -224,7 +239,7 @@ func (r *Renderer) retain(cam *Camera, eye vecmath.Vec3, height float64, edged b
 		t.release()
 		r.findLoose()
 	case t.still >= retainStill && (t.fresh >= max(retainMin, t.live/4) || t.gone > max(retainMin, t.live)):
-		r.buildRetained(eye, edged, angle)
+		r.buildRetained(eye, edged, shadowed, angle)
 		r.findLoose()
 	}
 	if t.live == 0 {
@@ -420,10 +435,10 @@ func mortonOf(p vecmath.Vec3, b vecmath.Box3) uint64 {
 }
 
 // buildRetained makes the retained items of the scene as it is.
-func (r *Renderer) buildRetained(eye vecmath.Vec3, edged bool, angle float64) {
+func (r *Renderer) buildRetained(eye vecmath.Vec3, edged, shadowed bool, angle float64) {
 	s, t := r.scene, &r.ret
 	t.release()
-	t.edged, t.angle = edged, angle
+	t.edged, t.shadowed, t.angle = edged, shadowed, angle
 	t.anchor, t.seq, t.list, t.still = eye, s.seq, s.list, retainStill
 	type shared struct {
 		material Material
@@ -442,7 +457,7 @@ func (r *Renderer) buildRetained(eye vecmath.Vec3, edged bool, angle float64) {
 	// The meshes to merge: small ones that few items share, whose material reads no texture coordinates and no colors.
 	mergeable := func(it *Item) bool {
 		d, m := &it.mesh.data, surfaceOf(it.material)
-		return uses[shared{it.material, it.mesh}] < mergeShared && len(d.Positions)/3 <= mergeVertices && it.mesh.IndexCount() <= 6*mergeVertices &&
+		return m != nil && !shadowed && uses[shared{it.material, it.mesh}] < mergeShared && len(d.Positions)/3 <= mergeVertices && it.mesh.IndexCount() <= 6*mergeVertices &&
 			(m.texture == nil || len(d.TexCoords) == 0) && (!m.vertexColors || len(d.Colors) == 0)
 	}
 	merges, vertices := map[mergedKey]int{}, 0
@@ -468,7 +483,7 @@ func (r *Renderer) buildRetained(eye vecmath.Vec3, edged bool, angle float64) {
 		if !r.retainable(it) {
 			continue
 		}
-		look, version := lookOf(surfaceOf(it.material)), it.material.core().version
+		look, version := lookOf(it.material), it.material.core().version
 		mk := mergedKey{it.material, len(it.mesh.data.Normals) != 0}
 		key := mortonOf(it.sphere.Center, bounds)
 		if merges[mk] >= mergeItems && mergeable(it) {
@@ -489,7 +504,11 @@ func (r *Renderer) buildRetained(eye vecmath.Vec3, edged bool, angle float64) {
 			if !ok {
 				g = len(t.groups)
 				groupOf[sk] = g
-				t.groups = append(t.groups, retainedGroup{mesh: it.mesh, material: it.material, look: look, version: version})
+				_, pbr := it.material.(*PBRMaterial)
+				if pbr {
+					t.pbr++
+				}
+				t.groups = append(t.groups, retainedGroup{mesh: it.mesh, material: it.material, look: look, version: version, pbr: pbr})
 			}
 			key |= uint64(g) << 32
 		}
@@ -535,6 +554,14 @@ func (r *Renderer) buildRetained(eye vecmath.Vec3, edged bool, angle float64) {
 	t.bytes = make([]byte, t.texBase+rows*mergedRow*mergedStride)
 	for i := range t.slots {
 		t.place(i)
+	}
+	for i := 0; i < t.merged; i++ {
+		if g := &t.groups[t.slots[i].group]; g.pbr {
+			// The PBR shader reads what the mesh has from the record.
+			if m := r.meshState(g.mesh); m.pos != nil && r.ensureFull(m, g.mesh) {
+				putVec4(t.bytes, i*instanceStride+80, 0, 0, 0, float32(m.flags))
+			}
+		}
 	}
 	t.lo, t.hi = 0, len(t.slots)
 	if err := r.makeRetained(firstMerged, rows); err != nil {
@@ -700,7 +727,7 @@ func (r *Renderer) drawRetained(pass *gpu.RenderPass, base pipeKey, basePipe *gp
 	t := &r.ret
 	for gi := range t.groups {
 		g := &t.groups[gi]
-		if g.off {
+		if g.off || g.pbr {
 			continue
 		}
 		pk := base
@@ -778,5 +805,121 @@ func (r *Renderer) bindMerged(pass *gpu.RenderPass, pipe *gpu.RenderPipeline, g 
 	}
 	pass.SetVertexBuffer(slot, g.ids, 0)
 	pass.SetIndexBuffer32(g.index, 0)
+	return true
+}
+
+// runs calls draw for each run of chunks of a group that are in view: the first slot and the number of slots.
+func (r *Renderer) runs(g *retainedGroup, frustum *vecmath.Frustum, draw func(first, count int)) {
+	t := &r.ret
+	for c := g.firstChunk; c < g.endChunk; {
+		first := c
+		for ; c < g.endChunk && t.chunks[c].live > 0 && frustum.IntersectsBox(t.chunks[c].box); c++ {
+			r.stats.Items += t.chunks[c].live
+			r.stats.Instances += t.chunks[c].live
+		}
+		if c == first {
+			r.stats.Culled += t.chunks[c].live
+			c++
+			continue
+		}
+		draw(int(t.chunks[first].first), int(t.chunks[c-1].end-t.chunks[first].first))
+		r.stats.Draws++
+		r.stats.Batches++
+	}
+}
+
+// drawRetainedPBR draws the retained items of PBR materials, in the pass of the float target. pipe gives the layouts of the groups.
+func (r *Renderer) drawRetainedPBR(pass *gpu.RenderPass, dc *drawCtx, pipe *gpu.RenderPipeline, frustum *vecmath.Frustum) {
+	t := &r.ret
+	if !t.on || t.pbr == 0 {
+		return
+	}
+	pass.SetBindGroup(0, r.frameGroup, retainedFrame)
+	for gi := range t.groups {
+		g := &t.groups[gi]
+		if g.off || !g.pbr {
+			continue
+		}
+		mesh := r.meshState(g.mesh)
+		if mesh.pos == nil || !r.ensureFull(mesh, g.mesh) {
+			continue
+		}
+		pk := dc.pbrKey
+		pk.noCull = g.look.doubleSided
+		if r.pbr.hdr.one {
+			pk.samples = 1
+		}
+		pl, mat, morph := r.pipeline(pk), r.materialState(g.material, pipe), r.morphGroup(mesh, pipe, false)
+		if pl == nil || mat.group == nil || morph == nil {
+			continue
+		}
+		pass.SetPipeline(pl)
+		pass.SetBindGroup(1, mat.group, 0)
+		pass.SetBindGroup(3, morph)
+		pass.SetVertexBuffer(0, mesh.full, 0)
+		r.setIndices(pass, mesh)
+		r.runs(g, frustum, func(first, count int) {
+			pass.SetVertexBuffer(1, t.inst, first*instanceStride)
+			r.drawCopies(pass, mesh, count)
+		})
+	}
+	pass.SetBindGroup(0, r.frameGroup, 0)
+}
+
+// drawCopies draws instances of the mesh that is bound.
+func (r *Renderer) drawCopies(pass *gpu.RenderPass, mesh *meshGPU, count int) {
+	if mesh.index != nil {
+		pass.DrawIndexed(mesh.count, count, 0, 0, 0)
+	} else {
+		pass.Draw(mesh.count, count, 0, 0)
+	}
+}
+
+// drawRetainedShadows draws the retained items into the shadow map, with the pipeline of the simple casters.
+func (r *Renderer) drawRetainedShadows(pass *gpu.RenderPass) {
+	t := &r.ret
+	if !t.on {
+		return
+	}
+	pass.SetBindGroup(0, r.pbr.shadow.viewGroup, uniformAlign)
+	for gi := range t.groups {
+		g := &t.groups[gi]
+		if g.off || g.mesh == nil {
+			continue
+		}
+		mesh := r.meshState(g.mesh)
+		if mesh.pos == nil {
+			continue
+		}
+		first := int(t.chunks[g.firstChunk].first)
+		pass.SetVertexBuffer(0, mesh.pos, 0)
+		r.setIndices(pass, mesh)
+		pass.SetVertexBuffer(1, t.inst, first*instanceStride)
+		r.drawCopies(pass, mesh, int(t.chunks[g.endChunk-1].end)-first)
+	}
+}
+
+// shadowViews makes the matrices that take the casters to the clip space of the light: the identity, and the light's for the retained
+// items.
+func (r *Renderer) shadowViews(simple *gpu.RenderPipeline) bool {
+	s := &r.pbr.shadow
+	var err error
+	if s.viewBuf == nil {
+		if s.viewBuf, err = r.dev.NewBuffer(gpu.BufferDesc{Label: "viewport3d shadow views", Size: 2 * uniformAlign, Usage: gpu.BufferUsageUniform | gpu.BufferUsageCopyDst}); err != nil {
+			slog.Error("viewport3d: the shadow could not be made", "err", err)
+			return false
+		}
+	}
+	if s.viewGroup == nil {
+		if s.viewGroup, err = r.dev.NewBindGroup(gpu.BindGroupDesc{Label: "viewport3d shadow views", Layout: simple.BindGroupLayout(0),
+			Entries: []gpu.BindGroupEntry{{Binding: 2, Buffer: s.viewBuf, Size: 64}}}); err != nil {
+			slog.Error("viewport3d: the shadow could not be made", "err", err)
+			return false
+		}
+	}
+	ident, light := vecmath.Mat4Identity().Float32(), r.pbr.light.lightWorld.Mul(vecmath.NewMat4Translation(r.ret.anchor)).Float32()
+	putMat(s.viewBytes[:], 0, &ident)
+	putMat(s.viewBytes[:], uniformAlign, &light)
+	r.dev.Queue().WriteBuffer(s.viewBuf, 0, s.viewBytes[:])
 	return true
 }
