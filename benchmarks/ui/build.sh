@@ -23,11 +23,11 @@ build() {
     glutter)
       (cd "$R" && go build -o "$W/bin/glutter" ./benchmarks/ui/glutter) ;;
     glutter@*)
-      local ref=${1#glutter@} src="$W/src/${1#glutter@}"
+      local ref=${1#glutter@} src="$W/src/${1//\//-}"
       rm -rf "$src" && mkdir -p "$src" &&
         git -C "$R" archive "$ref" | tar -x -C "$src" &&
         mkdir -p "$src/benchmarks/ui" && rm -rf "$src/benchmarks/ui/glutter" && cp -r "$U/glutter" "$src/benchmarks/ui/" &&
-        (cd "$src" && go build -o "$W/bin/$1" ./benchmarks/ui/glutter) ;;
+        (cd "$src" && go build -o "$(bin_of "$1")" ./benchmarks/ui/glutter) ;;
     gtk)
       links && gcc -O2 -Wall -o "$W/bin/gtk" "$U/gtk/main.c" -L"$W/libs" -lgtk-4 -lgobject-2.0 -lgio-2.0 -lm ;;
     flutter)
@@ -53,10 +53,11 @@ build() {
 renice -n 19 -p $$ >/dev/null
 status=0
 for a in ${1:-glutter gtk egui iced gpui flutter}; do
-  if (build "$a") >"$W/build-$a.log" 2>&1; then
+  log="$W/build-${a//\//-}.log"
+  if (build "$a") >"$log" 2>&1; then
     echo "$a built: $(bin_of "$a")"
   else
-    echo "$a FAILED (the log is $W/build-$a.log):"; tail -20 "$W/build-$a.log"; status=1
+    echo "$a FAILED (the log is $log):"; tail -20 "$log"; status=1
   fi
 done
 exit $status

@@ -228,8 +228,8 @@ func appendGlyphs(dst []glyph, sr *shapedRun, start, end int, scale float64) []g
 		}
 		dst = append(dst, glyph{
 			id:      g.id,
-			cluster: start + int(g.cluster),
-			runes:   int(g.runes),
+			cluster: int32(start) + g.cluster,
+			runes:   g.runes,
 			advance: float64(g.advance) * scale,
 			xOffset: float64(g.xOffset) * scale,
 			yOffset: float64(g.yOffset) * scale,

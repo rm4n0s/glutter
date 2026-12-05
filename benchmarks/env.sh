@@ -21,7 +21,7 @@ flutter() {
 # bin_of prints the binary of an app of the 2D comparison: glutter, glutter@<git ref>, flutter, egui, iced, gpui or gtk.
 bin_of() {
   case $1 in
-    glutter*) echo "$W/bin/$1" ;;
+    glutter*) echo "$W/bin/${1//\//-}" ;; # a ref's slashes become dashes
     gtk) echo "$W/bin/gtk" ;;
     flutter) echo "$W/flutter-app/build/linux/x64/release/bundle/b_flutter" ;;
     *) echo "$W/target/$1/release/b-$1" ;;

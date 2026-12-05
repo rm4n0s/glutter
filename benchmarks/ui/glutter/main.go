@@ -20,20 +20,29 @@
 // and exits: the frames a second, the CPU time of the process for a frame, its resident
 // memory, the time from START_NS (the script's clock when it started the process) to the
 // first frame, and the median, 99th percentile and longest time between two presented
-// frames. benchmarks/README.md says how to run the comparison.
+// frames. GLUTTER_BENCH_CPUPROF names a file for a CPU profile of the measured part, and
+// GLUTTER_BENCH_MEMPROF one for a heap profile of its end. benchmarks/README.md says how to run
+// the comparison.
 package main
 
 import (
 	"fmt"
 	"os"
+	"runtime"
 	"runtime/pprof"
 )
 
 func main() {
+	if env(os.Getenv, "MEMPROF") != "" {
+		runtime.MemProfileRate = 4096 // a sample every 4 KB, not 512 KB: the live heap of a text is small
+	}
 	scene := sceneFrom(os.Args[1:], os.Getenv)
 	m := newMeter(os.Getenv, func(line string) {
 		fmt.Println(line)
 		pprof.StopCPUProfile()
+		if p := env(os.Getenv, "MEMPROF"); p != "" {
+			writeHeapProfile(p)
+		}
 		os.Exit(0)
 	})
 	if p := env(os.Getenv, "CPUPROF"); p != "" {
@@ -42,6 +51,23 @@ func main() {
 	if err := run(scene, m); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+}
+
+// writeHeapProfile writes a heap profile of the end of the run to the file p, after a collection,
+// so that its in-use numbers are the live heap.
+func writeHeapProfile(p string) {
+	runtime.GC()
+	f, err := os.Create(p)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "the heap profile:", err)
+		return
+	}
+	if err := pprof.WriteHeapProfile(f); err != nil {
+		fmt.Fprintln(os.Stderr, "the heap profile:", err)
+	}
+	if err := f.Close(); err != nil {
+		fmt.Fprintln(os.Stderr, "the heap profile:", err)
 	}
 }
 

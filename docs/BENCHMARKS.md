@@ -63,7 +63,9 @@ one bar moves, its raster thread and the GL driver draw the 2,000 texts again at
 that changed (1.19).
 
 **Since 1.19** (steps of 1.20, measured with `benchmarks/ui` in the same power mode; the other toolkits were not run again). 480 texts
-that all change: 17.6 → 14.2 ms with the cache of shaped words (step 72.2), the build before the step against the step's, in one session.
+that all change: 17.6 → 14.2 ms with the cache of shaped words (step 72.2), the build before the step against the step's, in one session;
+in another session 18.8 → 15.5 → 13.7 ms for 1.19, step 72.2 and step 72.3 (fewer allocations; the collector's mark CPU 4.6 → 4.0 → 3.4
+ms of a frame).
 
 **The slowest frames** (step 72.1). The averages above hide a frame that comes late now and then, such as one that waits for the
 garbage collector. Each app also measures the time between two frames: Glutter and Flutter from the times at which their frames were

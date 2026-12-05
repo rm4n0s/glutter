@@ -32,8 +32,10 @@ type paragraph struct {
 	style *ui.ParagraphStyle
 	// baseLocale is the locale of the paragraph style, for the segmentation.
 	baseLocale ui.Locale
-	base       ui.ResolvedTextStyle
-	strut      ui.ResolvedStrut
+	// base is the paragraph style's text style, made when it is first asked for (baseStyle): a text
+	// whose runs have styles of their own (most of them) never needs it.
+	base  *ui.ResolvedTextStyle
+	strut ui.ResolvedStrut
 
 	content *ui.ParagraphContent
 	// placeholders are indexed like content.Placeholders; one is nil when the text engine
@@ -74,6 +76,9 @@ type paragraph struct {
 	lines         []*line
 	exceededLines bool
 	laidOut       bool
+	// ranges are the line breaks of the last layout, so that a layout at another width that breaks
+	// the text at the same places keeps its lines (Layout).
+	ranges []lineRange
 	// paintSig is the signature of what the paragraph draws as it is laid out
 	// (PaintSignature), kept until the next Layout; paintSigOK says that everything it
 	// draws has one, and paintSigMade that the two are those of this layout.
@@ -88,7 +93,7 @@ var _ ui.ParagraphLayout = (*paragraph)(nil)
 // everything else needs a layout, which Layout makes for a width. A paragraph that is asked
 // before it is laid out is laid out with an infinite width first.
 func (e *Engine) BuildParagraph(c *ui.ParagraphContent) ui.ParagraphLayout {
-	p := &paragraph{eng: e, style: c.Style, base: c.Style.BaseTextStyle(), strut: c.Style.Strut(), content: c,
+	p := &paragraph{eng: e, style: c.Style, strut: c.Style.Strut(), content: c,
 		placeholders: make([]*placeholder, len(c.Placeholders))}
 	if len(c.Placeholders) > 0 {
 		p.phAt = map[int]int{}
@@ -117,11 +122,20 @@ func (e *Engine) BuildParagraph(c *ui.ParagraphContent) ui.ParagraphLayout {
 	return p
 }
 
+// baseStyle returns the paragraph style's text style, making it the first time.
+func (p *paragraph) baseStyle() *ui.ResolvedTextStyle {
+	if p.base == nil {
+		b := p.style.BaseTextStyle()
+		p.base = &b
+	}
+	return p.base
+}
+
 // assignStyles maps the byte ranges of the content's runs to the rune indices.
 func (p *paragraph) assignStyles(c *ui.ParagraphContent) {
 	p.styleAt = make([]int, len(p.runes))
 	if len(c.Runs) == 0 {
-		p.styles = []*ui.ResolvedTextStyle{&p.base}
+		p.styles = []*ui.ResolvedTextStyle{p.baseStyle()}
 		return
 	}
 	ri := 0
@@ -152,11 +166,12 @@ func (p *paragraph) measure() {
 				total += r.glyphs[j].advance
 				j++
 			}
-			count := max(g.runes, 1)
-			if g.cluster+count > r.end {
-				count = r.end - g.cluster
+			c0 := int(g.cluster)
+			count := max(int(g.runes), 1)
+			if c0+count > r.end {
+				count = r.end - c0
 			}
-			for k := g.cluster; k < g.cluster+count; k++ {
+			for k := c0; k < c0+count; k++ {
 				p.adv[k] = total / float64(count)
 			}
 			p.boundary[g.cluster] = true

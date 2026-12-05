@@ -204,12 +204,15 @@ func (p *paragraph) paintLines(first, last int, emit func(ui.ParagraphDraw)) {
 
 // paintBackgrounds draws the background paints of the runs of a line.
 func (p *paragraph) paintBackgrounds(l *line, emit func(ui.ParagraphDraw)) {
-	geo := p.geometry(l)
+	var geo []runeBox // made when a run has a background: most lines have none
 	for ri := range l.runs {
 		pr := &l.runs[ri]
 		st := p.styles[pr.run.style]
 		if st.Background == nil || pr.run.ph != nil {
 			continue
+		}
+		if geo == nil {
+			geo = p.geometry(l)
 		}
 		x0, x1 := math.Inf(1), math.Inf(-1)
 		for r := pr.start; r < pr.end && !pr.ellipsis; r++ {
@@ -250,7 +253,7 @@ func (p *paragraph) paintShadows(l *line, emit func(ui.ParagraphDraw)) {
 				}
 				emit(ui.ParagraphDraw{
 					Op:     ui.OpDrawPath{Path: path, Paint: *paint},
-					Offset: ui.Offset{Dx: l.left + pr.x + g.x + sh.Offset.Dx, Dy: l.baseline + g.y + sh.Offset.Dy},
+					Offset: ui.Offset{Dx: l.left + pr.x + g.xPos() + sh.Offset.Dx, Dy: l.baseline + g.y + sh.Offset.Dy},
 					Snap:   true,
 				})
 			}
@@ -284,14 +287,14 @@ func (p *paragraph) paintGlyphs(l *line, ops *glyphOps, emit func(ui.ParagraphDr
 		var paint *ui.Paint
 		for gi := range pr.glyphs {
 			g := &pr.glyphs[gi]
-			if g.ink != nil {
-				emit(ui.ParagraphDraw{Ink: g.ink, Op: g.ink.Op, Offset: ui.Offset{Dx: l.left + pr.x + g.x, Dy: l.baseline + g.y}, Snap: true})
+			if g.ink != nil && g.ink != noInk {
+				emit(ui.ParagraphDraw{Ink: g.ink, Op: g.ink.Op, Offset: ui.Offset{Dx: l.left + pr.x + g.xPos(), Dy: l.baseline + g.y}, Snap: true})
 				continue
 			}
-			if g.noInk || p.drawsNothing(pr, g) {
+			if g.ink == noInk || p.drawsNothing(pr, g) {
 				continue
 			}
-			origin := ui.Offset{Dx: l.left + pr.x + g.x, Dy: l.baseline + g.y}
+			origin := ui.Offset{Dx: l.left + pr.x + g.xPos(), Dy: l.baseline + g.y}
 			if pic := p.eng.colorGlyph(face, g.id, st.Color, pr.run.size); pic != nil {
 				s := pr.run.size / float64(face.Upem())
 				m := ui.NewMatrix4Diagonal3Values(float32(s), float32(-s), 1)
@@ -301,7 +304,7 @@ func (p *paragraph) paintGlyphs(l *line, ops *glyphOps, emit func(ui.ParagraphDr
 			if st.Foreground == nil {
 				// The next time the glyph is drawn, nothing is looked up.
 				if g.ink = p.eng.inkOf(face, g.id, pr.run.size, st.Color); g.ink == nil {
-					g.noInk = true
+					g.ink = noInk
 					continue
 				}
 				emit(ui.ParagraphDraw{Ink: g.ink, Op: g.ink.Op, Offset: origin, Snap: true})

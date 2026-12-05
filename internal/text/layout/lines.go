@@ -16,20 +16,28 @@ type placedGlyph struct {
 	id font.GID
 	// cluster is the index of the first rune of the glyph's cluster (the position of the
 	// ellipsis for the glyphs of an ellipsis).
-	cluster int
+	cluster int32
 	// advance is the advance of the glyph and xOffset its offset from the pen position,
 	// before justification.
 	advance, xOffset float64
-	// x is the position of the glyph from the start of its run, and y the offset of the
-	// glyph below the baseline.
-	x, y float64
+	// y is the offset of the glyph below the baseline. (Its position from the start of the run
+	// is xPos.)
+	y float64
 	// pen is where the glyph's advance starts, from the start of its run, and width the
 	// advance with the justification added.
 	pen, width float64
-	// ink is how the glyph is drawn, found the first time it is (paint.go); noInk says that it has none.
-	ink   *ui.GlyphInk
-	noInk bool
+	// ink is how the glyph is drawn, found the first time it is (paint.go); noInk when it has none.
+	ink *ui.GlyphInk
 }
+
+// xPos is the position of the glyph from the start of its run: where its advance starts, moved by
+// its offset. It is computed, not kept, so that a placed glyph is 56 bytes (step 72.3).
+func (g *placedGlyph) xPos() float64 { return g.pen + g.xOffset }
+
+// noInk marks a placedGlyph whose glyph has no ink, so that it is not looked up again. It is
+// never drawn and never changed. (A flag would make a placed glyph 8 bytes larger, which a line of
+// a dozen glyphs pays in a larger size class: step 72.3.)
+var noInk = &ui.GlyphInk{}
 
 // placedRun is a run, or the part of one that is on a line, with its glyphs placed.
 type placedRun struct {
@@ -84,20 +92,31 @@ func (p *paragraph) Layout(c ui.ParagraphConstraints) {
 	// wrapped: it is ellipsized and the text after it dropped (TextPainter.ellipsis).
 	keepWords := p.style.Ellipsis() != "" && !hasMax
 	ranges, overflow := p.breakLines(width, keepWords)
-	p.exceededLines = overflow
+	exceeded := overflow
 	if hasMax && len(ranges) > maxLines {
-		p.exceededLines = true
+		exceeded = true
 		ranges = p.extendLastLine(ranges, maxLines)
 	}
 
-	p.lines = p.lines[:0]
-	for i, lr := range ranges {
-		l := p.buildLine(lr)
-		if i == len(ranges)-1 && p.exceededLines && p.style.Ellipsis() != "" {
-			p.ellipsize(l, width)
+	if p.keepsLines(ranges, exceeded) {
+		// The text breaks where it did at the last width, so the lines are those of the last
+		// layout; only their alignment changes, which align makes again. (TextPainter lays a
+		// paragraph out at the width it is given and then at its max intrinsic width: step 72.3.)
+		for _, l := range p.lines {
+			l.geo = nil
 		}
-		p.lines = append(p.lines, l)
+	} else {
+		p.exceededLines = exceeded
+		p.lines = p.lines[:0]
+		for i, lr := range ranges {
+			l := p.buildLine(lr)
+			if i == len(ranges)-1 && p.exceededLines && p.style.Ellipsis() != "" {
+				p.ellipsize(l, width)
+			}
+			p.lines = append(p.lines, l)
+		}
 	}
+	p.ranges = ranges
 
 	p.longestLine = 0
 	for _, l := range p.lines {
@@ -111,6 +130,28 @@ func (p *paragraph) Layout(c ui.ParagraphConstraints) {
 	p.align()
 	p.laidOut = true
 	p.paintSigMade = false
+}
+
+// keepsLines says whether a layout whose line breaks are ranges may keep the lines of the last
+// layout: they break at the same places, neither layout was cut (an ellipsis depends on the
+// width), and align makes the same lines again from them, which holds when it neither justifies
+// nor reorders (every run left to right at level 0, as visualOrder takes the runs in logical
+// order).
+func (p *paragraph) keepsLines(ranges []lineRange, exceeded bool) bool {
+	if !p.laidOut || exceeded || p.exceededLines || !slices.Equal(ranges, p.ranges) {
+		return false
+	}
+	if p.style.Align() == ui.TextAlignJustify || p.style.Direction() == ui.TextDirectionRTL {
+		return false
+	}
+	for _, l := range p.lines {
+		for k := range l.runs {
+			if r := l.runs[k].run; r.rtl || r.level != 0 {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // extendLastLine keeps the first maxLines of the ranges, and, when the last of them is ellipsized,
@@ -242,7 +283,7 @@ func (p *paragraph) cut(r *run, lo, hi, lineStart int, tabs []float64) placedRun
 	if lo > r.start || hi < r.end {
 		count = 0
 		for i := range r.glyphs {
-			if c := r.glyphs[i].cluster; c >= lo && c < hi {
+			if c := int(r.glyphs[i].cluster); c >= lo && c < hi {
 				count++
 			}
 		}
@@ -250,12 +291,12 @@ func (p *paragraph) cut(r *run, lo, hi, lineStart int, tabs []float64) placedRun
 	pr.glyphs = make([]placedGlyph, 0, count)
 	for i := range r.glyphs {
 		g := &r.glyphs[i]
-		if g.cluster < lo || g.cluster >= hi {
+		if c := int(g.cluster); c < lo || c >= hi {
 			continue
 		}
 		advance := g.advance
 		if tabs != nil && r.ph == nil && p.runes[g.cluster] == '\t' {
-			advance = tabs[g.cluster-lineStart]
+			advance = tabs[int(g.cluster)-lineStart]
 		}
 		pr.glyphs = append(pr.glyphs, placedGlyph{id: g.id, cluster: g.cluster, advance: advance, xOffset: g.xOffset, y: -g.yOffset})
 	}
@@ -297,7 +338,7 @@ func (p *paragraph) ellipsize(l *line, width float64) {
 	pr := p.cut(er, 0, len(ellipsis), 0, nil)
 	pr.ellipsis = true
 	for i := range pr.glyphs {
-		pr.glyphs[i].cluster = cut
+		pr.glyphs[i].cluster = int32(cut)
 	}
 	l.runs = append(l.runs, pr)
 	l.width += ew
@@ -449,7 +490,7 @@ func (p *paragraph) strutMetrics() strutMetricsT {
 	}
 	families := s.FontFamilies
 	if len(families) == 0 {
-		families = p.base.FontFamilies
+		families = p.baseStyle().FontFamilies
 	}
 	fm := p.eng.fontsFor(families, s.FontWeight, s.FontStyle == ui.FontStyleItalic, p.baseLocale, nil)
 	a, d, gap := p.eng.fontMetrics(fm.ResolveFace(' '), s.FontSize)
@@ -548,9 +589,8 @@ func (p *paragraph) placeRun(pr *placedRun, justify float64, visEnd int) float64
 	for i := range pr.glyphs {
 		g := &pr.glyphs[i]
 		g.pen = pen
-		g.x = pen + g.xOffset
 		g.width = g.advance
-		if !pr.ellipsis && justify != 0 && g.cluster < visEnd && isJustifySpace(p.runes[g.cluster]) {
+		if !pr.ellipsis && justify != 0 && int(g.cluster) < visEnd && isJustifySpace(p.runes[g.cluster]) {
 			g.width += justify
 		}
 		pen += g.width

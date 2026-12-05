@@ -41,7 +41,7 @@ tests are removed. Nothing else of the generated project matters.
 ```sh
 benchmarks/ui/fetch.sh                      # once: the crates and the Flutter SDK
 benchmarks/ui/build.sh                      # glutter gtk egui iced gpui flutter
-benchmarks/ui/build.sh "glutter glutter@v1.19.0"   # this checkout beside a release
+benchmarks/ui/build.sh "glutter glutter@v1.19.0"   # this checkout beside a release (a ref's slashes become dashes in the binary's name)
 benchmarks/ui/run.sh 4 3 "glutter flutter egui iced gpui gtk" "cells scroll static" | tee results.txt
 benchmarks/ui/summary.py results.txt
 ```
@@ -73,7 +73,8 @@ The scenes, the same in every app:
 | `staticrb` | the same, with the bar in a `RepaintBoundary` (Glutter and Flutter only) |
 
 The Glutter app takes its scene from its first argument or from `GLUTTER_BENCH_SCENE`, and its other settings from
-`GLUTTER_BENCH_SECS`, `GLUTTER_BENCH_START_NS` and `GLUTTER_BENCH_CPUPROF` or the same names without the prefix, so that it also runs
+`GLUTTER_BENCH_SECS`, `GLUTTER_BENCH_START_NS`, `GLUTTER_BENCH_CPUPROF` (a CPU profile of the measured part) and
+`GLUTTER_BENCH_MEMPROF` (a heap profile of the end of the run, after a collection, sampled every 4 KB) or the same names without the prefix, so that it also runs
 where there are no arguments: on the web (`go run ./cmd/glutter-web serve ./benchmarks/ui/glutter`, then
 `?GLUTTER_BENCH_SCENE=scroll`), under Wine (`go run ./cmd/glutter-windows run ./benchmarks/ui/glutter`) and on Android
 (`go run ./cmd/glutter-android run ./benchmarks/ui/glutter`, with the variables given by the tool). It measures CPU time and memory

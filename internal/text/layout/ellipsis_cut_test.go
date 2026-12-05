@@ -41,7 +41,7 @@ func checkLongestFit(t *testing.T, p *paragraph, width float64) {
 		t.Fatalf("the last line has no ellipsis: %v", p)
 	}
 	ew := er.width
-	cut := er.glyphs[0].cluster
+	cut := int(er.glyphs[0].cluster)
 	if !p.boundary[cut] && cut != len(p.runes) {
 		t.Errorf("the line is cut at %d, inside a cluster", cut)
 	}
@@ -157,7 +157,7 @@ func TestEllipsisNeverCutsInsideACluster(t *testing.T) {
 					continue
 				}
 				l := p.lines[len(p.lines)-1]
-				cut := ellipsisRun(l).glyphs[0].cluster
+				cut := int(ellipsisRun(l).glyphs[0].cluster)
 				if cut != len(p.runes) && !p.boundary[cut] {
 					t.Fatalf("%s, width %v, maxLines %v: cut at %d, inside a cluster of %q", name, width, maxLines, cut, string(p.runes))
 				}

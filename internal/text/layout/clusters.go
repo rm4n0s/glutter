@@ -74,10 +74,11 @@ func (p *paragraph) Clusters() []Cluster {
 					x0, x1 = min(x0, pr.glyphs[j].pen), max(x1, pr.glyphs[j].pen+pr.glyphs[j].width)
 					j++
 				}
-				count := max(1, p.clusterRunes(pr.run, g0.cluster))
-				count = min(count, len(p.runes)-g0.cluster)
+				c0 := int(g0.cluster)
+				count := max(1, p.clusterRunes(pr.run, c0))
+				count = min(count, len(p.runes)-c0)
 				c := Cluster{
-					Start: p.byteOf(g0.cluster), End: p.byteOf(g0.cluster + count),
+					Start: p.byteOf(c0), End: p.byteOf(c0 + count),
 					X0: l.left + pr.x + x0, X1: l.left + pr.x + x1, Baseline: l.baseline, RTL: pr.run.rtl, Size: pr.run.size,
 					Ascent: pr.run.ascent, Descent: pr.run.descent,
 				}
@@ -86,7 +87,7 @@ func (p *paragraph) Clusters() []Cluster {
 					if p.drawsNothing(pr, &g) {
 						continue
 					}
-					origin := ui.Offset{Dx: l.left + pr.x + g.x, Dy: l.baseline + g.y}
+					origin := ui.Offset{Dx: l.left + pr.x + g.xPos(), Dy: l.baseline + g.y}
 					if pic := p.eng.colorGlyph(face, g.id, st.Color, pr.run.size); pic != nil {
 						s := pr.run.size / float64(face.Upem())
 						c.Glyphs = append(c.Glyphs, ClusterGlyph{Picture: pic, Matrix: ui.NewMatrix4Diagonal3Values(float32(s), float32(-s), 1), Origin: origin})

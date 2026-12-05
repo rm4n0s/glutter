@@ -73,8 +73,8 @@ func TestLetterAndWordSpacing(t *testing.T) {
 			t.Fatalf("%d glyphs", len(r.glyphs))
 		}
 		for i, g := range r.glyphs {
-			if !near(g.x-g.pen, 10) {
-				t.Errorf("glyph %d is %v from the start of its advance, want 10", i, g.x-g.pen)
+			if !near(g.xPos()-g.pen, 10) {
+				t.Errorf("glyph %d is %v from the start of its advance, want 10", i, g.xPos()-g.pen)
 			}
 		}
 	})

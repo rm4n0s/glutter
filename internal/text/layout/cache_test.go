@@ -119,7 +119,7 @@ func refShapeRun(p *paragraph, levels []uint8, in shaping.Input, si int, fm *sty
 	scale := r.Size / shapeSize / 64
 	tmp.glyphs = make([]glyph, len(out.Glyphs))
 	for i, g := range out.Glyphs {
-		tmp.glyphs[i] = glyph{id: g.GlyphID, cluster: g.TextIndex(), runes: g.RunesCount(),
+		tmp.glyphs[i] = glyph{id: g.GlyphID, cluster: int32(g.TextIndex()), runes: int32(g.RunesCount()),
 			advance: float64(g.Advance) * scale, xOffset: float64(g.XOffset) * scale, yOffset: float64(g.YOffset) * scale}
 	}
 	applySpacing(tmp, in.Text, st.LetterSpacing, st.WordSpacing)

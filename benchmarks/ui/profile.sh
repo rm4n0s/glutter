@@ -11,6 +11,6 @@ exec "$R/scripts/headless-wayland.sh" -- bash -c '
   swaymsg -- output HEADLESS-1 mode --custom 1280x800@${HZ}Hz >/dev/null
   sleep 0.5
   for s in $SCENES; do
-    START_NS=$(date +%s%N) GLUTTER_BENCH_CPUPROF="$W/profile-$APP-$s" timeout -k 2 $((SECS + 25)) "$(bin_of "$APP")" "$s" 2>"$W/err-$APP-$s.txt" | sed "s/^/$s /"
+    START_NS=$(date +%s%N) GLUTTER_BENCH_CPUPROF="$W/profile-${APP//\//-}-$s" timeout -k 2 $((SECS + 25)) "$(bin_of "$APP")" "$s" 2>"$W/err-${APP//\//-}-$s.txt" | sed "s/^/$s /"
   done
 '

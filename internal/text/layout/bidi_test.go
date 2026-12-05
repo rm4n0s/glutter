@@ -36,7 +36,7 @@ func checkContiguous(t *testing.T, p *paragraph) {
 			}
 			x = r.x + r.width
 			for k := 1; k < len(r.glyphs); k++ {
-				if r.glyphs[k].x < r.glyphs[k-1].x-1e-6 && r.glyphs[k].xOffset == r.glyphs[k-1].xOffset {
+				if r.glyphs[k].xPos() < r.glyphs[k-1].xPos()-1e-6 && r.glyphs[k].xOffset == r.glyphs[k-1].xOffset {
 					t.Errorf("line %d: glyph %d is left of glyph %d", i, k, k-1)
 				}
 			}
@@ -70,11 +70,11 @@ func TestRightToLeftRunsAreInVisualOrder(t *testing.T) {
 					if r.glyphs[i].cluster >= r.glyphs[i-1].cluster {
 						t.Errorf("glyph %d has cluster %d after cluster %d", i, r.glyphs[i].cluster, r.glyphs[i-1].cluster)
 					}
-					if r.glyphs[i].x < r.glyphs[i-1].x {
+					if r.glyphs[i].xPos() < r.glyphs[i-1].xPos() {
 						t.Errorf("glyph %d is left of glyph %d", i, i-1)
 					}
 				}
-				if last := len([]rune(tt.text)) - 1; r.glyphs[0].cluster != last {
+				if last := len([]rune(tt.text)) - 1; int(r.glyphs[0].cluster) != last {
 					t.Errorf("the leftmost glyph is cluster %d, want the last letter %d", r.glyphs[0].cluster, last)
 				}
 				checkContiguous(t, p)

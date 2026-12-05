@@ -32,7 +32,7 @@ func (p *paragraph) setupTabs() {
 // spaceAdvance is the advance of U+0020 in the font of the paragraph style, at its size: the
 // unit of the tab size. It is zero when the style has no font or no size.
 func (p *paragraph) spaceAdvance() float64 {
-	st := &p.base
+	st := p.baseStyle()
 	if st.FontSize <= 0 {
 		return 0
 	}
@@ -113,5 +113,5 @@ func (p *paragraph) lineTabs(start, end int) []float64 {
 
 // drawsNothing says whether the glyph is a tab, which leaves the room it advances empty.
 func (p *paragraph) drawsNothing(pr *placedRun, g *placedGlyph) bool {
-	return p.tabW > 0 && !pr.ellipsis && g.cluster >= 0 && g.cluster < len(p.runes) && p.runes[g.cluster] == '\t'
+	return p.tabW > 0 && !pr.ellipsis && g.cluster >= 0 && int(g.cluster) < len(p.runes) && p.runes[g.cluster] == '\t'
 }

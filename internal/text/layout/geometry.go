@@ -39,11 +39,12 @@ func (p *paragraph) geometry(l *line) []runeBox {
 				x1 = pr.glyphs[j].pen + pr.glyphs[j].width
 				j++
 			}
-			count := max(1, p.clusterRunes(pr.run, g0.cluster))
-			count = min(count, l.end-g0.cluster)
+			c0 := int(g0.cluster)
+			count := max(1, p.clusterRunes(pr.run, c0))
+			count = min(count, l.end-c0)
 			w := (x1 - x0) / float64(count)
 			for k := 0; k < count; k++ {
-				idx := g0.cluster + k - l.start
+				idx := c0 + k - l.start
 				if idx < 0 || idx >= len(geo) {
 					continue
 				}
@@ -67,8 +68,8 @@ func (p *paragraph) geometry(l *line) []runeBox {
 // clusterRunes is the number of runes in the cluster of the run that starts at rune c.
 func (p *paragraph) clusterRunes(r *run, c int) int {
 	for _, g := range r.glyphs {
-		if g.cluster == c {
-			return g.runes
+		if int(g.cluster) == c {
+			return int(g.runes)
 		}
 	}
 	return 1

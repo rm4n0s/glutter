@@ -1038,3 +1038,50 @@ Roboto kerns the space with about eighteen glyphs on each side (a space before T
 a font whole if any of its rules involves the space) would have shaped every run of Roboto whole. The cut of a piece (a word with the
 spaces before it, shaped with the space after it as context) holds for pair kerning whose second value is empty, which is Roboto's.
 
+## Fewer allocations for a text that changes (step 72.3)
+
+Measured first: an allocation profile of `BenchmarkTextGrid` (480 texts that all change, on the fake device; with the word cache of
+72.2: 3.64 MB and 36,200 allocations a frame). The ten largest sources by bytes, before any change:
+
+| | Source | Share of the bytes | What it is |
+|---|---|---|---|
+| 1 | `layout.(*Engine).BuildParagraph` | 11.9% | the paragraph (880 bytes, 312 of them a copy of its paragraph style's text style), its runes and byte offsets |
+| 2 | `layout.(*paragraph).cut` | 9.5% | the placed glyphs of a line (80 bytes each) |
+| 3 | `layout.(*paragraph).shapeRun` | 7.0% | the run and its glyphs (48 bytes each) |
+| 4 | `painting.NewTextStyle` | 5.6% | the style that `Text.Build` merges from the default one and its own, at every build |
+| 5 | `ui.NewParagraphBuilder` | 5.3% | the builder and the resolved text style of the paragraph style |
+| 6 | the fake device's textures | 4.8% | the test device, not the app |
+| 7 | `ui.(*ParagraphBuilder).PushStyle` | 3.9% | the resolved text style of the span |
+| 8 | `widgets.NewText` | 3.7% | the widget |
+| 9 | `layout.(*paragraph).geometry` | 3.5% | the boxes of the runes of a line, made at every paint for the backgrounds, which the texts have none of |
+| 10 | `widgets.NewRichText` | 3.3% | the widget |
+
+By count, the largest were `widgets.ExtractWidgetsFromInlineSpan` (7%), the builder, the paragraph, and the small pointers that
+`painting` makes for a `ui.TextStyle`, each 3 to 4%. The real app (`benchmarks/ui`, a heap profile of the end of a run of the scene
+`cells`, `GLUTTER_BENCH_MEMPROF`) allocates in the same proportions.
+
+What the step changed, in order: the line's rune boxes only when a run has a background; the paragraph style's text style only when it
+is used (the paragraph went from 880 to 600 bytes); a placed glyph of 56 bytes (its position computed, a shared mark for no ink, a
+32-bit cluster) and a shaped glyph of 40; a second layout of `TextPainter` at the max intrinsic width keeps the lines of the first when
+they break at the same places; the style that `Text.Build` merges is kept in the build owner by the two styles; the analysis of
+left-to-right ASCII text is not kept in the cache.
+
+| | 1.19 | 72.2 | 72.3 |
+|---|---|---|---|
+| `BenchmarkTextGrid`, bytes and allocations of a frame | 4.30 MB, 51,500 | 3.64 MB, 36,200 | 2.93 MB, 33,800 |
+| `TestAChangedTextAllocatesLittle`: a frame in which one Text of 12 characters changes | | 9,451 B, 122 | 8,232 B, 119 (budget 130) |
+| `cells` in the app: CPU time of a frame | 18.8 ms | 15.5 ms | 13.7 ms |
+| `cells` in the app: the collector's mark CPU of a frame (`gctrace`: assist, background and idle) | 4.56 ms | 4.04 ms | 3.38 ms |
+| `cells` in the app: cycles of the collector a second | 20.1 | 19.1 | 17.4 |
+| `cells` in the app: frame times, median / 99th percentile / longest | 16.5 / 23.7 / 24.8 ms | 16.4 / 22.2 / 23.6 ms | 16.3 / 22.3 / 22.8 ms |
+
+The app's numbers are of one session on the laptop of this file in its low-power mode: the three builds (`step-72.1`, `step-72.2` and the
+step's) one after the other, three runs of 6 seconds for the collector and three of 4 seconds for the frame times. The goal was half of
+the collector's 4.6 ms; the step took it to 3.4 (a quarter less since 1.19, a sixth in this step). The collector's work follows the bytes
+allocated, divided by the live heap and multiplied by what it scans of it: the bytes of a frame fell by a fifth, but the live heap shrank
+with them (smaller paragraphs), so the cycles fell by only an eighth. What is left is spread thin: every changed text still makes its
+widgets (`Text`, `RichText`, `TextSpan`), its painter's paragraph style, `ui.TextStyle` and paragraph builder with two resolved text
+styles of 312 bytes, a paragraph of 600 bytes with its runes, its run with its glyphs and its line with its placed glyphs, about 6 KB
+in all, of which no part is more than an eighth. Halving the collector would take a different way of building a text: a paragraph that
+reuses the buffers of the one it replaces (which needs to know that no picture, `offscreen` scene or kept frame still holds it), or a
+`ui.TextStyle` and resolved styles kept with the `painting.TextStyle` that makes them.

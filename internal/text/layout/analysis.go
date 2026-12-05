@@ -71,7 +71,10 @@ func (e *Engine) analysisKey(text string, baseRTL bool, lang language.Language) 
 
 // analyze returns the analysis of a text: from the cache, or made now.
 func (e *Engine) analyze(text string, runes, shapeRunes []rune, baseRTL bool, lang language.Language) *analysis {
-	if e.noAnalysisCache {
+	if e.noAnalysisCache || !baseRTL && !e.noFastAnalysis && isASCII(runes) {
+		// Left-to-right ASCII text takes the shortcuts of makeAnalysis, which cost less than the key
+		// and the entry of the cache: a text that changes at every frame would fill it for nothing
+		// (step 72.3).
 		return e.makeAnalysis(runes, shapeRunes, baseRTL, lang)
 	}
 	key := e.analysisKey(text, baseRTL, lang)

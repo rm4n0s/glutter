@@ -383,6 +383,32 @@ func (w *Text) PlainText() string {
 	return painting.InlineSpanToPlainText(w.textSpan)
 }
 
+// boldTextStyle is what MediaQuery's bold text adds to a Text's style. It is never changed.
+var boldTextStyle = painting.NewTextStyle(painting.TextStyleOpts{FontWeight: ui.FontWeightBold})
+
+// maxStyleMerges bounds the merged styles that a build owner keeps; past it they are forgotten.
+const maxStyleMerges = 256
+
+// mergedTextStyle returns base.Merge(style), the same style for the same two styles while the
+// build owner keeps it: a Text that is built again with the styles it had makes no new style.
+// TextStyle is immutable, so a style kept is the style a new merge would make.
+func mergedTextStyle(bc BuildContext, base, style *painting.TextStyle) *painting.TextStyle {
+	o := bc.Owner()
+	if o == nil || base == nil || style == nil {
+		return base.Merge(style)
+	}
+	key := [2]*painting.TextStyle{base, style}
+	if m, ok := o.styleMerges[key]; ok {
+		return m
+	}
+	if o.styleMerges == nil || len(o.styleMerges) >= maxStyleMerges {
+		o.styleMerges = map[[2]*painting.TextStyle]*painting.TextStyle{}
+	}
+	m := base.Merge(style)
+	o.styleMerges[key] = m
+	return m
+}
+
 // Build makes the RichText with the default text style merged in.
 //
 // Flutter: widgets/text.dart Text.build
@@ -391,10 +417,10 @@ func (w *Text) Build(bc BuildContext) Widget {
 	defaults := DefaultTextStyleOf(bc)
 	effectiveStyle := o.Style
 	if o.Style == nil || o.Style.Inherit {
-		effectiveStyle = defaults.style.Merge(o.Style)
+		effectiveStyle = mergedTextStyle(bc, defaults.style, o.Style)
 	}
 	if MediaQueryBoldTextOf(bc) {
-		effectiveStyle = effectiveStyle.Merge(painting.NewTextStyle(painting.TextStyleOpts{FontWeight: ui.FontWeightBold}))
+		effectiveStyle = mergedTextStyle(bc, effectiveStyle, boldTextStyle)
 	}
 	var children []painting.InlineSpan
 	if w.textSpan != nil {

@@ -18,8 +18,8 @@ exec "$R/scripts/headless-wayland.sh" -- bash -c '
   sleep 0.5
   for run in $(seq "$RUNS"); do for s in $SCENES; do for a in $APPS; do
     bin=$(bin_of "$a")
-    out=$(GDK_BACKEND=wayland START_NS=$(date +%s%N) timeout -k 2 $((SECS + 25)) "$bin" "$s" 2>"$W/err-$a-$s.txt" | grep RESULT)
-    echo "$a $s ${out:-FAILED: $(tail -c 200 "$W/err-$a-$s.txt" | tr "\n" " ")}"
+    out=$(GDK_BACKEND=wayland START_NS=$(date +%s%N) timeout -k 2 $((SECS + 25)) "$bin" "$s" 2>"$W/err-${a//\//-}-$s.txt" | grep RESULT)
+    echo "$a $s ${out:-FAILED: $(tail -c 200 "$W/err-${a//\//-}-$s.txt" | tr "\n" " ")}"
     sleep 0.3
   done; done; done
 '

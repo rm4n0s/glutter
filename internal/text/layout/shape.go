@@ -15,9 +15,10 @@ import (
 type glyph struct {
 	id font.GID
 	// cluster is the index of the first rune of the cluster the glyph belongs to.
-	cluster int
-	// runes is the number of runes in the cluster.
-	runes int
+	cluster int32
+	// runes is the number of runes in the cluster. (The two are 32 bits wide so that a glyph is
+	// 40 bytes, not 48: a paragraph keeps one for each rune, step 72.3.)
+	runes int32
 	// advance is the advance of this glyph.
 	advance float64
 	// xOffset and yOffset move the glyph from its pen position (y grows upward).
@@ -224,7 +225,7 @@ func applySpacing(r *run, text []rune, letter, word float64) {
 	for i := 0; i < len(r.glyphs); {
 		c := r.glyphs[i].cluster
 		extra := letter
-		if c >= 0 && c < len(text) && isWordSpace(text[c]) {
+		if c >= 0 && int(c) < len(text) && isWordSpace(text[c]) {
 			extra += word
 		}
 		if extra != 0 {
@@ -263,7 +264,7 @@ func (p *paragraph) placeholderRun(at, si, index int, piece shaping.Input) *run 
 	r := &run{start: at, end: at + 1, style: si, size: st.FontSize, ph: ph}
 	r.rtl = piece.Direction.Progression() == di.TowardTopLeft
 	r.level = int(p.levels[at])
-	r.glyphs = []glyph{{cluster: at, runes: 1, advance: ph.width}}
+	r.glyphs = []glyph{{cluster: int32(at), runes: 1, advance: ph.width}}
 	_, descent, gap := p.eng.fontMetrics(p.eng.fontsFor(st.FontFamilies, st.FontWeight, st.FontStyle == ui.FontStyleItalic, st.Locale, st.FontVariations).ResolveFace(' '), st.FontSize)
 	switch spec.Alignment {
 	case ui.PlaceholderAlignmentAboveBaseline:
@@ -289,7 +290,7 @@ func (p *paragraph) placeholderRun(at, si, index int, piece shaping.Input) *run 
 func (p *paragraph) missingGlyphs(r *run) []glyph {
 	gs := make([]glyph, 0, r.end-r.start)
 	for i := r.start; i < r.end; i++ {
-		gs = append(gs, glyph{id: 0, cluster: i, runes: 1})
+		gs = append(gs, glyph{id: 0, cluster: int32(i), runes: 1})
 	}
 	if r.rtl {
 		for i, j := 0, len(gs)-1; i < j; i, j = i+1, j-1 {

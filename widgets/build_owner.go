@@ -8,6 +8,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/foundation"
+	"github.com/rm4n0s/glutter/painting"
 )
 
 // BuildScope is a set of dirty elements that are built together, in order of
@@ -197,6 +198,9 @@ type BuildOwner struct {
 	failedBoundaries []*errorBoundaryElement
 
 	globalKeyRegistry map[AnyGlobalKey]Element
+	// styleMerges keeps the text styles that Text.Build merged, by the two it merged
+	// (mergedTextStyle): the styles of the texts of a screen are few, and a merge makes a new style.
+	styleMerges map[[2]*painting.TextStyle]*painting.TextStyle
 	// The debug checks of global keys: the elements that lost their key to
 	// another element, which parent reserves which key for which child, and the
 	// parents that lost a child to another parent and must update.
