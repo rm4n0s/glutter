@@ -255,6 +255,28 @@ func (b Box3) Transform(m Mat4) Box3 {
 	if b.IsEmpty() {
 		return b
 	}
+	if m[3] == 0 && m[7] == 0 && m[11] == 0 && m[15] == 1 {
+		// An affine matrix: the smallest and largest sum of three terms is the sum of the smallest and largest of each, which are those of
+		// one of the corners. (Comparisons, because min and max of float64 numbers are calls on wasm.)
+		lo, hi := [3]float64{b.Min.X, b.Min.Y, b.Min.Z}, [3]float64{b.Max.X, b.Max.Y, b.Max.Z}
+		var outLo, outHi [3]float64
+		for r := 0; r < 3; r++ {
+			var from, to float64
+			for c := 0; c < 3; c++ {
+				x, y := m[c*4+r]*lo[c], m[c*4+r]*hi[c]
+				if x > y {
+					x, y = y, x
+				}
+				if c == 0 {
+					from, to = x, y
+				} else {
+					from, to = from+x, to+y
+				}
+			}
+			outLo[r], outHi[r] = from+m[12+r], to+m[12+r]
+		}
+		return Box3{Min: Vec3{outLo[0], outLo[1], outLo[2]}, Max: Vec3{outHi[0], outHi[1], outHi[2]}}
+	}
 	out := EmptyBox3()
 	for i := 0; i < 8; i++ {
 		out = out.Expand(m.TransformPoint(b.Corner(i)))

@@ -99,6 +99,53 @@ var skinPathsTolerance = gputest.Tolerance{Over8Permille: 1, Over32Permille: 1, 
 // device that compiles a fragment shader and a compute shader a little differently.
 var envPathsTolerance = gputest.Tolerance{Over8Permille: 1, Over32Permille: 1, Over96: 0}
 
+// TestTheRetainedItemsAreTheItemsDrawnOneByOne draws the scenes of many items twice on the same device, once with the items that
+// stay on the GPU and once item by item (step 70.1), and compares the pictures within retainedTolerance.
+func TestTheRetainedItemsAreTheItemsDrawnOneByOne(t *testing.T) {
+	app, d := deviceApp(t)
+	n := 0
+	for _, c := range scenetest.Cases() {
+		if c.Name != "retained" && c.Name != "instances" {
+			continue
+		}
+		n++
+		if len(c.Steps) == 0 {
+			c.Steps = make([]func(*viewport3d.Scene, *viewport3d.Camera), 6)
+			for i := range c.Steps {
+				c.Steps[i] = func(*viewport3d.Scene, *viewport3d.Camera) {}
+			}
+		}
+		var drawn *viewport3d.Renderer
+		retained, err := scenetest.RenderAsking(d, waitFor(app), c, func(r *viewport3d.Renderer, _ *viewport3d.Scene, _ *viewport3d.Camera) func() bool {
+			drawn = r
+			return func() bool { return true }
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", c.Name, err)
+		}
+		if st := drawn.Stats(); st.Draws > 12 {
+			t.Errorf("%s: %+v: the items were not retained", c.Name, st)
+		}
+		single, err := scenetest.RenderAsking(d, waitFor(app), c, func(r *viewport3d.Renderer, _ *viewport3d.Scene, _ *viewport3d.Camera) func() bool {
+			r.ForceItemByItem()
+			return func() bool { return true }
+		})
+		if err != nil {
+			t.Fatalf("%s item by item: %v", c.Name, err)
+		}
+		diff := gputest.DiffRect(retained, single, single.Bounds())
+		t.Logf("%s: %+v", c.Name, diff)
+		retainedTolerance.Check(t, c.Name, diff)
+	}
+	if n != 2 {
+		t.Errorf("%d of the 2 scenes were found", n)
+	}
+}
+
+// retainedTolerance is how far a picture of retained items may be from the same items drawn one by one, on one device: the float32
+// matrices are multiplied on the GPU, so an edge can fall on the other side of a sample.
+var retainedTolerance = gputest.Tolerance{Over8Permille: 2, Over32Permille: 1, Over96: 4}
+
 func TestScenesAgainstTheirGoldens(t *testing.T) {
 	app, d := deviceApp(t)
 	for _, c := range scenetest.Cases() {

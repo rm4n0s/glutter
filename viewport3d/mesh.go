@@ -95,6 +95,8 @@ type Mesh struct {
 	data   MeshData
 	bounds vecmath.Box3
 	local  vecmath.Box3
+	// sphere is the sphere around local.
+	sphere vecmath.Sphere
 
 	// indexed is whether the primitives are named by indices (an edge mesh may have none), not by the vertices in order.
 	indexed bool
@@ -220,6 +222,7 @@ func (m *Mesh) computeBounds() {
 		}
 	}
 	m.local = box
+	m.sphere = box.BoundingSphere()
 	m.bounds = vecmath.Box3{Min: box.Min.Add(m.data.Origin), Max: box.Max.Add(m.data.Origin)}
 }
 

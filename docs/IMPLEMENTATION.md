@@ -6105,3 +6105,17 @@ This milestone is for the agent on the owner's Mac (Apple silicon; rule 8 has th
 **Tests:** **macOS:** `TestMacOSAViewKeepsDrawingWhenItsOverlaysComeAndGo`. **Simulator tests:** `iostest.TestIOSAViewKeepsDrawingWhenItsOverlaysComeAndGo`. The checks "On a Mac" of rule 8.
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when" with the checks "On a Mac", and the tests pass there. No version unless the library changes.
+
+## M70: 3D scenes of many items (1.18.2)
+
+This milestone is for the Linux machine. On 2026-12-05 the owner asked for a benchmark of three.js beside Glutter on WebGL and WebGPU, and then: "Can you make glutter as fast as threejs?" (M69, before it, is the Mac's and does not wait for it.)
+
+### 70.1 A scene of many items stays on the GPU
+
+**Goal:** the scenes of the benchmark (a million triangles, 10,000 items of one mesh, 10,000 of their own meshes, 10,000 that move) draw as fast as with three.js, or the difference is measured and written down.
+**Why:** Glutter drew 10,000 separate meshes at 10 frames a second on WebGL 2, where three.js drew 32 with a `Mesh` each and 376 with `BatchedMesh`.
+**Read:** SPEC §27.8, §27.10, §27.13; `viewport3d/draw.go`, `viewport3d/scene.go`, `internal/gpu/gles/gpubuffer.go`.
+**Tasks:** (done in the step) `gles`: vertex and index buffers with the hint `STATIC_DRAW`; `explicit.Features.OrderedWrites`, with which `gpu` writes a busy buffer in place; `viewport3d/retained.go` and the entry points `vs_merged_p` and `vs_merged_pn` of `mesh.wgsl`; the boxes of moved items are made when they are asked for, and a view tells its camera the bounds once a frame.
+**Tests:** `viewport3d`: `retained_test.go`, the scene `retained` of `internal/scenetest` with its golden (every platform draws it). `gpu`: the write on a device that orders its writes. `vecmath`: `TestABoxUnderATransformIsTheBoxOfItsCorners`. **Display tests:** `TestTheRetainedItemsAreTheItemsDrawnOneByOne`.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when". Release **1.18.2** (`v1.18.2` on the commit of `step-70.1`), and M70 is published.

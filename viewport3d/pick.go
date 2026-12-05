@@ -181,6 +181,7 @@ func (r *Renderer) planPicks(c *pickCtx, records *int) (*pickPlan, int) {
 		if !it.visible || it.layers&r.layers == 0 {
 			continue
 		}
+		it.placed()
 		if it.sphere.Radius > 0 && !c.frustum.IntersectsSphere(it.sphere) {
 			continue
 		}
@@ -501,6 +502,7 @@ func (it *Item) triangleNormal(i int, toward vecmath.Vec3) vecmath.Vec3 {
 	if 3*i+2 >= m.IndexCount() {
 		return vecmath.Vec3{}
 	}
+	it.placed()
 	a := it.model.TransformPoint(m.position(m.index(3 * i)))
 	b := it.model.TransformPoint(m.position(m.index(3*i + 1)))
 	c := it.model.TransformPoint(m.position(m.index(3*i + 2)))

@@ -92,6 +92,7 @@ func (s *Scene) Select(items ...*Item) {
 	for _, it := range s.items {
 		if it.selected != want[it] {
 			it.selected = want[it]
+			s.touch(it)
 			changed = true
 		}
 	}

@@ -14,3 +14,7 @@ func (r *Renderer) ForceEnvironmentRender() { r.forceEnvRender = true }
 // ForceSkinTextures makes the renderer keep the skins and the morph targets in textures, as on a device without storage buffers,
 // even on a device that has them (step 67.9: a display test compares the two ways). Call it before the first frame.
 func (r *Renderer) ForceSkinTextures() { r.forceSkinTextures = true }
+
+// ForceItemByItem makes the renderer draw every item by itself, also in a scene that it would keep on the GPU (step 70.1: a display
+// test compares the two ways). Call it before the first frame.
+func (r *Renderer) ForceItemByItem() { r.ret.failed = true }

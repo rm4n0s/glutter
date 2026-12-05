@@ -22,6 +22,9 @@ type Case struct {
 	Depth gpu.TextureFormat
 	// Build makes the scene and its camera, and a function that releases what it made on the device (nil for none).
 	Build func(d *gpu.Device) (*viewport3d.Scene, *viewport3d.Camera, func())
+	// Steps are changes of the scene, each with a frame before it: the picture is the one after the last. Without them the first
+	// frame is the picture.
+	Steps []func(s *viewport3d.Scene, cam *viewport3d.Camera)
 }
 
 // TagReadbackFailed is the tag of the error of Render when the picture was not read back by the time wait returned.
@@ -90,6 +93,17 @@ func RenderAsking(d *gpu.Device, wait func(done func() bool), c Case, ask func(r
 	}
 	defer buf.Release()
 
+	for _, step := range c.Steps {
+		f := &gpu.ViewFrame{Device: d, Encoder: d.NewCommandEncoder(), Color: colorTex, Depth: depth, Width: c.Width, Height: c.Height, DevicePixelRatio: 1, Time: time.Second}
+		if samples > 1 {
+			f.Resolve = resolve
+		}
+		r.Draw(f)
+		if err := f.Submit(); err != nil {
+			return nil, err
+		}
+		step(scene, camera)
+	}
 	enc := d.NewCommandEncoder()
 	frame := &gpu.ViewFrame{Device: d, Encoder: enc, Color: colorTex, Depth: depth, Width: c.Width, Height: c.Height, DevicePixelRatio: 1, Time: time.Second}
 	if samples > 1 {

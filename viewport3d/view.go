@@ -1,6 +1,8 @@
 package viewport3d
 
 import (
+	"time"
+
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/gpu"
@@ -122,6 +124,8 @@ type viewState struct {
 	scene                  *Scene
 	camera                 *Camera
 	sceneHandle, camHandle foundation.ListenerHandle
+	// boundsDue says that the camera gets the bounds of the scene at the start of the next frame.
+	boundsDue bool
 	// anchors is the layer of the anchored children, when the view has overlays.
 	anchors anchorHost
 	// viewKey and navKey keep the gpu.View and the navigation when the tree around them changes shape (the first overlay comes, the
@@ -197,15 +201,26 @@ func (s *viewState) listen() {
 
 func (s *viewState) unlisten() {
 	if s.scene != nil {
+		if s.camera.changing == s.scene {
+			s.camera.bounds, s.camera.changing = s.scene.Bounds(), nil
+		}
 		s.scene.RemoveListener(s.sceneHandle)
 		s.camera.RemoveListener(s.camHandle)
 		s.scene, s.camera = nil, nil
 	}
 }
 
-// sceneChanged tells the camera the new bounds, and draws.
+// sceneChanged tells the camera the new bounds at the start of the next frame, once for all the changes before it, and draws.
 func (s *viewState) sceneChanged() {
-	s.camera.SetBounds(s.scene.Bounds())
+	if s.camera.changing = s.scene; !s.boundsDue {
+		s.boundsDue = true
+		widgets.WidgetsBindingOf(s.Context()).Scheduler().ScheduleFrameCallback(func(time.Duration) {
+			s.boundsDue = false
+			if s.scene != nil {
+				s.camera.SetBounds(s.scene.Bounds())
+			}
+		})
+	}
 	if s.neededDepthFormat() != s.depthFormat {
 		// The caps of a section need a stencil: the view makes new targets.
 		s.SetState(func() {})

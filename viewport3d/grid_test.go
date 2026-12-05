@@ -77,9 +77,9 @@ func TestTheGridGivesTheShadersItsPlane(t *testing.T) {
 		rig := newDrawRig(t, compat, scene, cam)
 		rig.redraw()
 		u := rig.uniformsOf()
-		// The first record is the grid's, after the frame's own data (512 bytes): the plane y = -0.5 below a camera that looks at the
+		// The first record is the grid's, after the two data of the frame (1024 bytes): the plane y = -0.5 below a camera that looks at the
 		// part from 5 units: its normal is up in the view and it is 5.5 - 5 = 0.5 units below the eye's height.
-		const rec = 512
+		const rec = 1024
 		n := [3]float64{floatAt(u, rec), floatAt(u, rec+4), floatAt(u, rec+8)}
 		d := floatAt(u, rec+12)
 		if n != [3]float64{0, 1, 0} || d < 0.499 || d > 0.501 {

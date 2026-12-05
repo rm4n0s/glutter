@@ -149,8 +149,11 @@ type Camera struct {
 	elevationLimit float64
 	nearOverride   float64
 	bounds         vecmath.Box3
-	size           ui.Size
-	anim           *cameraAnimation
+	// changing is the scene whose bounds are the camera's until the view gives them to SetBounds, at the start of the next frame: a
+	// scene in which many items move tells its bounds once, and who asks for them before gets the new ones.
+	changing *Scene
+	size     ui.Size
+	anim     *cameraAnimation
 }
 
 // NewCamera creates a camera that looks at the origin from a distance of 10, down -z.
@@ -361,12 +364,18 @@ func (c *Camera) ViewUp() vecmath.Vec3 { return c.orientation.Rotate(vecmath.Vec
 // Bounds is the box of the scene that the near plane and FitTo are made from; it is empty until SetBounds.
 //
 // Flutter: no counterpart
-func (c *Camera) Bounds() vecmath.Box3 { return c.bounds }
+func (c *Camera) Bounds() vecmath.Box3 {
+	if c.changing != nil {
+		return c.changing.Bounds()
+	}
+	return c.bounds
+}
 
 // SetBounds tells the camera how big the scene is. The near plane is made from it, and a double click fits it.
 //
 // Flutter: no counterpart
 func (c *Camera) SetBounds(b vecmath.Box3) {
+	c.changing = nil
 	if c.bounds != b {
 		c.bounds = b
 		c.changed()
@@ -421,8 +430,8 @@ func (c *Camera) Near() float64 {
 		return c.nearOverride
 	}
 	near := c.distance * 0.01
-	if !c.bounds.IsEmpty() {
-		s := c.bounds.BoundingSphere()
+	if b := c.Bounds(); !b.IsEmpty() {
+		s := b.BoundingSphere()
 		if d := c.Eye().DistanceTo(s.Center); d > s.Radius*(1+1e-9) {
 			near = (d - s.Radius) * 0.5
 		}
@@ -444,10 +453,11 @@ func (c *Camera) Far() float64 {
 // orthoDepthRange is the near and far distance of an orthographic view: the bounding sphere of the scene, or a wide range
 // around the target when the bounds are unknown.
 func (c *Camera) orthoDepthRange() (near, far float64) {
-	if c.bounds.IsEmpty() {
+	b := c.Bounds()
+	if b.IsEmpty() {
 		return -100 * c.distance, 100 * c.distance
 	}
-	s := c.bounds.BoundingSphere()
+	s := b.BoundingSphere()
 	along := s.Center.Sub(c.Eye()).Dot(c.Forward())
 	pad := math.Max(s.Radius*1.01, c.distance*0.01)
 	return along - pad, along + pad

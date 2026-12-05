@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/rm4n0s/glutter/internal/scenetest"
+	"github.com/rm4n0s/glutter/vecmath"
 	"github.com/rm4n0s/glutter/viewport3d"
 )
 
@@ -73,4 +74,29 @@ func BenchmarkFrame10000SeparateItems(b *testing.B) {
 func BenchmarkFrameAfterTheCameraMoved(b *testing.B) {
 	scene, cam := scenetest.InstancedScene(1920, 1080)
 	timedFrames(b, newDrawRig(b, false, scene, cam), func() { cam.Orbit(0.001, 0) })
+}
+
+// BenchmarkFrame10000MovingItems is a frame of the same 10,000 instanced items in which every one has another transform.
+func BenchmarkFrame10000MovingItems(b *testing.B) {
+	scene, cam := scenetest.InstancedScene(1920, 1080)
+	items := scene.Items()
+	transforms := [2][]vecmath.Mat4{make([]vecmath.Mat4, len(items)), make([]vecmath.Mat4, len(items))}
+	for i := range items {
+		for k := range transforms {
+			transforms[k][i] = vecmath.NewMat4Translation(vecmath.Vec3{X: float64(i % 100), Y: float64(i / 100), Z: float64(k)})
+		}
+	}
+	n := 0
+	move := func() {
+		n++
+		for i, it := range items {
+			it.SetTransform(transforms[n%2][i])
+		}
+	}
+	b.Run("the moves", func(b *testing.B) {
+		for b.Loop() {
+			move()
+		}
+	})
+	b.Run("the frame", func(b *testing.B) { timedFrames(b, newDrawRig(b, false, scene, cam), move) })
 }

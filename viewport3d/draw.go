@@ -127,6 +127,9 @@ type Renderer struct {
 	// that the commands of the last frame name, which are let go of when the next frame starts.
 	pbr     pbrState
 	pending []releaser
+
+	// ret are the items that stay on the GPU between the frames.
+	ret retained
 }
 
 // drawItem is an item of triangles in the frame's draw list.
@@ -201,6 +204,7 @@ func (r *Renderer) Init(d *gpu.Device) {
 func (r *Renderer) Dispose() {
 	r.failPicks()
 	r.releaseMask()
+	r.ret.release()
 	r.pbr.release(r)
 	r.releasePending()
 	for len(r.meshes) > 0 {
@@ -446,16 +450,21 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 	var mv [16]float32
 	// A scene that is wholly in view needs no test of its items. The last mesh and material are kept: a batch is many items that
 	// share them.
-	inView := frustumHoldsBox(&frustum, r.scene.Bounds())
+	loose := r.scene.items
+	if r.ret.on = false; mode == DisplayModeShaded && planes == 0 && !dc.shadowOn {
+		loose = r.retain(cam, eye, float64(f.Height))
+	}
+	inView := len(loose) >= 32 && frustumHoldsBox(&frustum, r.scene.Bounds())
 	var lastMesh *Mesh
 	var lastMeshGPU *meshGPU
 	var lastMaterial Material
 	var lastMatGPU *matGPU
-	for _, it := range r.scene.items {
+	for _, it := range loose {
 		if !it.visible || it.layers&r.layers == 0 {
 			r.stats.Hidden++
 			continue
 		}
+		it.placed()
 		// A skinned item or one with morph targets moves out of the box of its mesh at rest: it is never culled by it.
 		if !inView && it.sphere.Radius > 0 && it.skin == nil && len(it.morphWeights) == 0 && !frustum.IntersectsSphere(it.sphere) {
 			r.stats.Culled++
@@ -735,6 +744,13 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 	if len(r.ubytes) < uniformBytes {
 		r.ubytes = slices.Grow(r.ubytes[:len(r.ubytes)], uniformBytes-len(r.ubytes))[:uniformBytes]
 	}
+	if r.ret.on {
+		// The camera is in the matrix of the view: the retained items are relative to their anchor.
+		copy(r.ubytes[retainedFrame:], r.ubytes[:frameUniformSize])
+		anchor := vecmath.NewMat4Translation(r.ret.anchor)
+		modelView(&rot, eye, &anchor, &mv)
+		putMat(r.ubytes, retainedFrame+frameViewOffset, &mv)
+	}
 	q := r.dev.Queue()
 	q.WriteBuffer(r.uniforms, 0, r.ubytes[:uniformBytes])
 	if n > 0 {
@@ -773,6 +789,10 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 		DepthStencilAttachment: &gpu.RenderPassDepthStencilAttachment{View: f.Depth.View(), DepthLoadOp: depthLoad, StencilLoadOp: depthLoad,
 			DepthClearValue: 0, StencilClearValue: 0},
 	})
+	if r.ret.on {
+		pass.SetBindGroup(0, r.frameGroup, retainedFrame)
+		r.drawRetained(pass, base, basePipe, &frustum)
+	}
 	pass.SetBindGroup(0, r.frameGroup, 0)
 	var curMat *matGPU
 	var curMesh *meshGPU
@@ -970,4 +990,6 @@ func (r *Renderer) writeFrameAt(off int, proj *[16]float32, w, h float32, style 
 	putVec4(b, 240, w, h, 1/w, 1/h)
 	putVec4(b, 256, float32(cam.Near()), float32(dpr), 0, 0)
 	putSectionPlanes(b, r.scene.planes, rot, cam.Eye())
+	ident := vecmath.Mat4Identity().Float32()
+	putMat(b, frameViewOffset, &ident)
 }

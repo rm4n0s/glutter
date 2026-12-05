@@ -28,12 +28,12 @@ struct VOut {
 }
 
 fn vertex_common(p: vec3<f32>, n: vec3<f32>, uv: vec2<f32>, c: vec4<f32>, m0: vec4<f32>, m1: vec4<f32>, m2: vec4<f32>, m3: vec4<f32>, tint: vec4<f32>) -> VOut {
-	let mv = mat4x4<f32>(m0, m1, m2, m3);
-	let vp = mv * vec4<f32>(p, 1.0);
+	let m = mat4x4<f32>(m0, m1, m2, m3);
+	let vp = frame.view * (m * vec4<f32>(p, 1.0));
 	var o: VOut;
 	o.view_pos = vp.xyz;
 	o.clip = frame.proj * vp;
-	o.normal = (mv * vec4<f32>(n, 0.0)).xyz;
+	o.normal = (frame.view * (m * vec4<f32>(n, 0.0))).xyz;
 	o.uv = uv;
 	o.color = c;
 	o.tint = tint;
@@ -86,6 +86,26 @@ fn vs_puc(@location(0) p: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) c:
 fn vs_pnuc(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) c: vec4<f32>,
 	@location(4) m0: vec4<f32>, @location(5) m1: vec4<f32>, @location(6) m2: vec4<f32>, @location(7) m3: vec4<f32>, @location(8) tint: vec4<f32>) -> VOut {
 	return vertex_common(p, n, uv, c, m0, m1, m2, m3, tint);
+}
+
+// The merged meshes (retained.go): the vertices of many items in one buffer, each with the number of its item, whose matrix is
+// four texels (its columns) of a texture of 1024 texels a row.
+@group(2) @binding(0) var item_matrices: texture_2d<f32>;
+
+fn item_column(i: u32) -> vec4<f32> {
+	return textureLoad(item_matrices, vec2<i32>(i32(i % 1024u), i32(i / 1024u)), 0);
+}
+
+@vertex
+fn vs_merged_p(@location(0) p: vec3<f32>, @location(9) item: u32) -> VOut {
+	let i = 4u * item;
+	return vertex_common(p, vec3<f32>(0.0), vec2<f32>(0.0), vec4<f32>(1.0), item_column(i), item_column(i + 1u), item_column(i + 2u), item_column(i + 3u), vec4<f32>(0.0));
+}
+
+@vertex
+fn vs_merged_pn(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(9) item: u32) -> VOut {
+	let i = 4u * item;
+	return vertex_common(p, n, vec2<f32>(0.0), vec4<f32>(1.0), item_column(i), item_column(i + 1u), item_column(i + 2u), item_column(i + 3u), vec4<f32>(0.0));
 }
 
 @fragment

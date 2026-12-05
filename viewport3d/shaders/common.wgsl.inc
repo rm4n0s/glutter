@@ -21,6 +21,9 @@ struct Frame {
 	planes: array<vec4<f32>, 6>,
 	// section is the number of planes in x.
 	section: vec4<f32>,
+	// view takes what the matrices of the instances give to the view: the identity for the matrices that are made for the frame,
+	// which give it already, and the camera for the retained ones (retained.go), which are relative to an anchor near the eye.
+	view: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;

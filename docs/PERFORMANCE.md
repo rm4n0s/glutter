@@ -994,3 +994,22 @@ Before this step a layer whose picture was recorded again was redrawn whole, wha
 | A row whose text changed | 172,800 | the tiles of the row, at most 61,440 |
 
 What it costs: the tracker hashes each operation of a picture once, when it first sees the picture, and in every frame it puts an item for each operation of each picture (at most 768 for a picture, which is folded into a grid past 512 operations) into the tiles it reaches, where it put one item for each picture. `BenchmarkDamageOfKeptPictures` of `internal/gpu` (an update of 40 kept pictures of 31 operations each at 1920x1080, 2026-11-14, the Linux laptop of this file while other tests ran): 12 µs before, 65 µs after, with 2.3 KB allocated instead of 4.6 KB.
+
+## 3D scenes of many items, beside three.js (step 70.1)
+
+Glutter 1.18.1 and 1.18.2 beside three.js 0.187.0 (`WebGLRenderer` and `WebGPURenderer`), headless Chromium on the Radeon RX 6800M (RADV), 2026-12-05, through `.claude/no-nvidia.sh`, one browser at a time. Each draws the same geometry along the same camera path into a 1920x1080 target with 4x multisampling, with at most six frames in flight; 3 s of measurement, the median of three runs, in frames a second. (With two frames in flight the numbers were those of the browser's report that a frame is done, not of the drawing.) The pictures cover the same pixels on WebGPU. "Mesh" is an object for each item, "fast path" is `InstancedMesh`, or `BatchedMesh` for the items that have meshes of their own. The benchmark was a page outside the repository; three.js is not a dependency.
+
+| Scene | API | 1.18.1 | 1.18.2 | three.js, Mesh | three.js, fast path |
+|---|---|---|---|---|---|
+| A mesh of 1,002,528 triangles | WebGL 2 | 574 | 1,963 | 2,079 | |
+| | WebGPU | 1,977 | 1,918 | 2,237 | |
+| 10,000 items of one mesh | WebGL 2 | 277 | 4,946 | 77 | 4,228 |
+| | WebGPU | 354 | 3,944 | 36 | 7,302 |
+| 10,000 items of 10,000 meshes | WebGL 2 | 10 | 5,236 | 32 | 376 |
+| | WebGPU | 32 | 3,993 | 22 | 620 |
+| 10,000 items of one mesh, all moving | WebGL 2 | 64 | 453 | 73 | 2,491 |
+| | WebGPU | 66 | 404 | 16 | 1,538 |
+
+What is still slower than three.js: the items that all move (2.1 to 2.3 ms of the main thread a frame, against 0.4 to 0.6: `InstancedMesh` writes the numbers straight into the buffer, and an `Item` has a transform in float64, bounds and listeners), and a steady frame of few draws on WebGPU (0.11 ms against 0.07: the calls from WebAssembly).
+
+On the recording device (the CPU of the renderer and of package `gpu`, release build): a steady frame of 10,000 items 0.011 ms, of 10,000 items with a mesh each 0.011 ms (the target of 4 ms, which step 30.13 did not meet), and a frame after the camera moved 0.006 ms (0.71 ms before).

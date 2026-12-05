@@ -43,6 +43,41 @@ func topDown(h int, pixelsPerUnit float64) *viewport3d.Camera {
 	return cam
 }
 
+// retainedCase is a scene of many items after some frames, when the renderer keeps them on the GPU (viewport3d's retained items):
+// boxes that share a mesh, and shapes that each have their own, in two materials. Then the camera turns, some items move, one is
+// selected, one is hidden, one turns transparent and one goes.
+func retainedCase() Case {
+	still := func(*viewport3d.Scene, *viewport3d.Camera) {}
+	return Case{Name: "retained", Width: 480, Height: 360, Build: func(*gpu.Device) (*viewport3d.Scene, *viewport3d.Camera, func()) {
+		s := viewport3d.NewScene()
+		blue, red := viewport3d.NewPhongMaterial(viewport3d.PhongOpts{Color: color32(0xFF6FA8DC)}), viewport3d.NewPhongMaterial(viewport3d.PhongOpts{Color: color32(0xFFD8673A)})
+		box := Box(0.5, 0.5, 0.5)
+		for i := 0; i < 900; i++ {
+			mesh, mat := box, viewport3d.Material(blue)
+			switch i % 3 {
+			case 1:
+				mesh, mat = Box(0.3+float32(i%7)*0.05, 0.4, 0.5), red
+			case 2:
+				mesh = Sphere(0.2+float32(i%5)*0.03, 8+i%4, 6)
+			}
+			turn := vecmath.NewQuatAxisAngle(vecmath.Vec3{X: 1, Y: float64(i % 4), Z: 2}.Normalize(), float64(i)*0.3)
+			m := vecmath.NewMat4TRS(vecmath.Vec3{X: float64(i%30) * 0.7, Y: math.Sin(float64(i)*0.05) * 1.5, Z: float64(i/30) * 0.7}, turn, vecmath.Vec3{X: 1, Y: 1 + float64(i%3)*0.4, Z: 1})
+			s.Add(viewport3d.NewItem(mesh, mat, viewport3d.ItemOpts{Transform: foundation.Some(m)}))
+		}
+		return s, Isometric(s, 480, 360), nil
+	}, Steps: []func(*viewport3d.Scene, *viewport3d.Camera){still, still, still, still, still, func(s *viewport3d.Scene, cam *viewport3d.Camera) {
+		cam.Orbit(0.3, -0.1)
+		items := s.Items()
+		for i := 0; i < 900; i += 10 {
+			items[i].SetTransform(vecmath.NewMat4Translation(vecmath.Vec3{Y: 1.2}).Mul(items[i].Transform()))
+		}
+		items[451].SetSelected(true)
+		items[452].SetVisible(false)
+		items[453].SetMaterial(viewport3d.NewPhongMaterial(viewport3d.PhongOpts{Color: color32(0x8040C060)}))
+		s.Remove(items[454])
+	}}}
+}
+
 // sectionCase is the part cut by section planes (each cuts away what its normal points to), with the caps and the outlines.
 func sectionCase(name string, mode viewport3d.DisplayMode, planes ...vecmath.Plane) Case {
 	return Case{Name: name, Width: W, Height: H, Depth: gpu.TextureFormatDepth24PlusStencil8, Build: func(d *gpu.Device) (*viewport3d.Scene, *viewport3d.Camera, func()) {
@@ -236,6 +271,7 @@ func Cases() []Case {
 			s.Add(items...)
 			return s, Isometric(s, 640, 480), nil
 		}},
+		retainedCase(),
 		sectionCase("section", viewport3d.DisplayModeShaded, vecmath.Plane{Normal: vecmath.Vec3X, D: -0.3}),
 		sectionCase("section-two", viewport3d.DisplayModeShadedWithEdges, vecmath.Plane{Normal: vecmath.Vec3X, D: -0.3}, vecmath.Plane{Normal: vecmath.Vec3Y, D: -0.6}),
 		{Name: "section-torus", Width: W, Height: H, Depth: gpu.TextureFormatDepth24PlusStencil8, Build: func(d *gpu.Device) (*viewport3d.Scene, *viewport3d.Camera, func()) {

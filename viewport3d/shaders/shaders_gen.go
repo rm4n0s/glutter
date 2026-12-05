@@ -2274,6 +2274,9 @@ struct Frame {
 	planes: array<vec4<f32>, 6>,
 	// section is the number of planes in x.
 	section: vec4<f32>,
+	// view takes what the matrices of the instances give to the view: the identity for the matrices that are made for the frame,
+	// which give it already, and the camera for the retained ones (retained.go), which are relative to an anchor near the eye.
+	view: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -2425,6 +2428,7 @@ struct Frame {
     float4 params;
     float4 planes[6];
     float4 section;
+    row_major float4x4 view;
 };
 
 struct Item {
@@ -2659,6 +2663,7 @@ struct Frame {
     metal::float4 params;
     type_4 planes;
     metal::float4 section;
+    metal::float4x4 view;
 };
 struct Item {
     metal::float4x4 mv;
@@ -2921,6 +2926,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct GridItem {
     vec4 plane;
@@ -3085,7 +3091,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "item", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "GridItem_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 			},
 		},
@@ -3126,6 +3132,9 @@ struct Frame {
 	planes: array<vec4<f32>, 6>,
 	// section is the number of planes in x.
 	section: vec4<f32>,
+	// view takes what the matrices of the instances give to the view: the identity for the matrices that are made for the frame,
+	// which give it already, and the camera for the retained ones (retained.go), which are relative to an anchor near the eye.
+	view: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -3373,6 +3382,7 @@ struct Frame {
     float4 params;
     float4 planes[6];
     float4 section;
+    row_major float4x4 view;
 };
 
 struct Item {
@@ -3784,6 +3794,7 @@ struct Frame {
     metal::float4 params;
     type_4 planes;
     metal::float4 section;
+    metal::float4x4 view;
 };
 struct Item {
     metal::float4x4 mv;
@@ -4236,6 +4247,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -4415,7 +4427,7 @@ void main() {
 				{Name: "corner", Location: 3, Type: gpu.ShaderTypeFloat32x2},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "line", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 64, GLName: "LineMaterial_block_1Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "item", Group: 2, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_2Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 2, Index: 0}, MetalIndex: 2},
 			},
@@ -4437,6 +4449,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -4619,7 +4632,7 @@ void main() {
 				{Name: "seg", Location: 4, Type: gpu.ShaderTypeFloat32},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "line", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 64, GLName: "LineMaterial_block_1Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "item", Group: 2, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_2Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 2, Index: 0}, MetalIndex: 2},
 			},
@@ -4641,6 +4654,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -4797,7 +4811,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "line", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 64, GLName: "LineMaterial_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "item", Group: 2, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_2Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 2, Index: 0}, MetalIndex: 2},
 			},
@@ -4819,6 +4833,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -4928,7 +4943,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "line", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 64, GLName: "LineMaterial_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "item", Group: 2, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_2Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 2, Index: 0}, MetalIndex: 2},
 			},
@@ -4970,6 +4985,9 @@ struct Frame {
 	planes: array<vec4<f32>, 6>,
 	// section is the number of planes in x.
 	section: vec4<f32>,
+	// view takes what the matrices of the instances give to the view: the identity for the matrices that are made for the frame,
+	// which give it already, and the camera for the retained ones (retained.go), which are relative to an anchor near the eye.
+	view: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -5033,12 +5051,12 @@ struct VOut {
 }
 
 fn vertex_common(p: vec3<f32>, n: vec3<f32>, uv: vec2<f32>, c: vec4<f32>, m0: vec4<f32>, m1: vec4<f32>, m2: vec4<f32>, m3: vec4<f32>, tint: vec4<f32>) -> VOut {
-	let mv = mat4x4<f32>(m0, m1, m2, m3);
-	let vp = mv * vec4<f32>(p, 1.0);
+	let m = mat4x4<f32>(m0, m1, m2, m3);
+	let vp = frame.view * (m * vec4<f32>(p, 1.0));
 	var o: VOut;
 	o.view_pos = vp.xyz;
 	o.clip = frame.proj * vp;
-	o.normal = (mv * vec4<f32>(n, 0.0)).xyz;
+	o.normal = (frame.view * (m * vec4<f32>(n, 0.0))).xyz;
 	o.uv = uv;
 	o.color = c;
 	o.tint = tint;
@@ -5091,6 +5109,26 @@ fn vs_puc(@location(0) p: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) c:
 fn vs_pnuc(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(2) uv: vec2<f32>, @location(3) c: vec4<f32>,
 	@location(4) m0: vec4<f32>, @location(5) m1: vec4<f32>, @location(6) m2: vec4<f32>, @location(7) m3: vec4<f32>, @location(8) tint: vec4<f32>) -> VOut {
 	return vertex_common(p, n, uv, c, m0, m1, m2, m3, tint);
+}
+
+// The merged meshes (retained.go): the vertices of many items in one buffer, each with the number of its item, whose matrix is
+// four texels (its columns) of a texture of 1024 texels a row.
+@group(2) @binding(0) var item_matrices: texture_2d<f32>;
+
+fn item_column(i: u32) -> vec4<f32> {
+	return textureLoad(item_matrices, vec2<i32>(i32(i % 1024u), i32(i / 1024u)), 0);
+}
+
+@vertex
+fn vs_merged_p(@location(0) p: vec3<f32>, @location(9) item: u32) -> VOut {
+	let i = 4u * item;
+	return vertex_common(p, vec3<f32>(0.0), vec2<f32>(0.0), vec4<f32>(1.0), item_column(i), item_column(i + 1u), item_column(i + 2u), item_column(i + 3u), vec4<f32>(0.0));
+}
+
+@vertex
+fn vs_merged_pn(@location(0) p: vec3<f32>, @location(1) n: vec3<f32>, @location(9) item: u32) -> VOut {
+	let i = 4u * item;
+	return vertex_common(p, n, vec2<f32>(0.0), vec4<f32>(1.0), item_column(i), item_column(i + 1u), item_column(i + 2u), item_column(i + 3u), vec4<f32>(0.0));
 }
 
 @fragment
@@ -5169,6 +5207,7 @@ struct Frame {
     float4 params;
     float4 planes[6];
     float4 section;
+    row_major float4x4 view;
 };
 
 struct Item {
@@ -5202,6 +5241,7 @@ cbuffer frame : register(b0, space0) { Frame frame; }
 cbuffer material : register(b0, space1) { Material material; }
 Texture2D<float4> tex : register(t1, space1);
 SamplerState samp : register(s2, space1);
+Texture2D<float4> item_matrices : register(t0, space2);
 
 struct VertexOutput_vs_p {
     float3 view_pos : LOC0;
@@ -5275,17 +5315,16 @@ struct VertexOutput_vs_pnuc {
     float4 clip_7 : SV_Position;
 };
 
-struct FragmentInput_fs_main {
+struct VertexOutput_vs_merged_p {
     float3 view_pos_8 : LOC0;
     float3 normal_8 : LOC1;
     float2 uv_13 : LOC2;
     float4 color_8 : LOC3;
     float4 tint_17 : LOC4;
     float4 clip_8 : SV_Position;
-    bool front_1 : SV_IsFrontFace;
 };
 
-struct FragmentInput_fs_mask {
+struct VertexOutput_vs_merged_pn {
     float3 view_pos_9 : LOC0;
     float3 normal_9 : LOC1;
     float2 uv_14 : LOC2;
@@ -5294,11 +5333,30 @@ struct FragmentInput_fs_mask {
     float4 clip_9 : SV_Position;
 };
 
+struct FragmentInput_fs_main {
+    float3 view_pos_10 : LOC0;
+    float3 normal_10 : LOC1;
+    float2 uv_15 : LOC2;
+    float4 color_10 : LOC3;
+    float4 tint_19 : LOC4;
+    float4 clip_10 : SV_Position;
+    bool front_1 : SV_IsFrontFace;
+};
+
+struct FragmentInput_fs_mask {
+    float3 view_pos_11 : LOC0;
+    float3 normal_11 : LOC1;
+    float2 uv_16 : LOC2;
+    float4 color_11 : LOC3;
+    float4 tint_20 : LOC4;
+    float4 clip_11 : SV_Position;
+};
+
 int naga_f2i32(float value) {
     return int(clamp(value, -2147483600.0, 2147483500.0));
 }
 
-bool section_clipped(float3 p_8, int skip)
+bool section_clipped(float3 p_10, int skip)
 {
     int i_1 = int(0);
 
@@ -5330,7 +5388,7 @@ bool section_clipped(float3 p_8, int skip)
             }
             int _e18 = i_1;
             float4 plane = frame.planes[_e18];
-            if (((dot(plane.xyz, p_8) + plane.w) > 0.0)) {
+            if (((dot(plane.xyz, p_10) + plane.w) > 0.0)) {
                 return true;
             }
         }
@@ -5338,22 +5396,38 @@ bool section_clipped(float3 p_8, int skip)
     return false;
 }
 
-VOut vertex_common(float3 p_9, float3 n_5, float2 uv_4, float4 c_4, float4 m0_8, float4 m1_8, float4 m2_8, float4 m3_8, float4 tint_8)
+VOut vertex_common(float3 p_11, float3 n_6, float2 uv_4, float4 c_4, float4 m0_8, float4 m1_8, float4 m2_8, float4 m3_8, float4 tint_8)
 {
     VOut o = (VOut)0;
 
-    float4x4 mv = float4x4(m0_8, m1_8, m2_8, m3_8);
-    float4 vp = mul(float4(p_9, 1.0), mv);
+    float4x4 m = float4x4(m0_8, m1_8, m2_8, m3_8);
+    float4x4 _e12 = frame.view;
+    float4 vp = mul(mul(float4(p_11, 1.0), m), _e12);
     o.view_pos = vp.xyz;
-    float4x4 _e19 = frame.proj;
-    o.clip_ = mul(vp, _e19);
-    o.normal = mul(float4(n_5, 0.0), mv).xyz;
+    float4x4 _e23 = frame.proj;
+    o.clip_ = mul(vp, _e23);
+    float4x4 _e28 = frame.view;
+    o.normal = mul(mul(float4(n_6, 0.0), m), _e28).xyz;
     o.uv = uv_4;
     o.color = c_4;
     o.tint = tint_8;
-    VOut _e29 = o;
-    VOut vout = _e29;
+    VOut _e37 = o;
+    VOut vout = _e37;
     return vout;
+}
+
+uint naga_mod(uint lhs, uint rhs) {
+    return lhs % (rhs == 0u ? 1u : rhs);
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / (rhs == 0u ? 1u : rhs);
+}
+
+float4 item_column(uint i_2)
+{
+    float4 _e10 = item_matrices.Load(int3(int2(int(naga_mod(i_2, 1024u)), int(naga_div(i_2, 1024u))), int(0)));
+    return _e10;
 }
 
 VertexOutput_vs_p vs_p(float3 p : LOC0, float4 m0_ : LOC4, float4 m1_ : LOC5, float4 m2_ : LOC6, float4 m3_ : LOC7, float4 tint : LOC8)
@@ -5420,13 +5494,39 @@ VertexOutput_vs_pnuc vs_pnuc(float3 p_7 : LOC0, float3 n_3 : LOC1, float2 uv_3 :
     return vout_8_;
 }
 
+VertexOutput_vs_merged_p vs_merged_p(float3 p_8 : LOC0, uint item : LOC9)
+{
+    uint i_3 = (4u * item);
+    const float4 _e10 = item_column(i_3);
+    const float4 _e13 = item_column((i_3 + 1u));
+    const float4 _e16 = item_column((i_3 + 2u));
+    const float4 _e19 = item_column((i_3 + 3u));
+    VOut _e22 = vertex_common(p_8, (0.0).xxx, (0.0).xx, (1.0).xxxx, _e10, _e13, _e16, _e19, (0.0).xxxx);
+    VOut vout_9 = _e22;
+    VertexOutput_vs_merged_p vout_9_ = { vout_9.view_pos, vout_9.normal, vout_9.uv, vout_9.color, vout_9.tint, vout_9.clip_ };
+    return vout_9_;
+}
+
+VertexOutput_vs_merged_pn vs_merged_pn(float3 p_9 : LOC0, float3 n_4 : LOC1, uint item_1 : LOC9)
+{
+    uint i_4 = (4u * item_1);
+    const float4 _e9 = item_column(i_4);
+    const float4 _e12 = item_column((i_4 + 1u));
+    const float4 _e15 = item_column((i_4 + 2u));
+    const float4 _e18 = item_column((i_4 + 3u));
+    VOut _e21 = vertex_common(p_9, n_4, (0.0).xx, (1.0).xxxx, _e9, _e12, _e15, _e18, (0.0).xxxx);
+    VOut vout_10 = _e21;
+    VertexOutput_vs_merged_pn vout_10_ = { vout_10.view_pos, vout_10.normal, vout_10.uv, vout_10.color, vout_10.tint, vout_10.clip_ };
+    return vout_10_;
+}
+
 float4 fs_main(FragmentInput_fs_main fragmentinput_fs_main) : SV_Target0
 {
-    VOut in_ = { fragmentinput_fs_main.clip_8, fragmentinput_fs_main.view_pos_8, fragmentinput_fs_main.normal_8, fragmentinput_fs_main.uv_13, fragmentinput_fs_main.color_8, fragmentinput_fs_main.tint_17 };
+    VOut in_ = { fragmentinput_fs_main.clip_10, fragmentinput_fs_main.view_pos_10, fragmentinput_fs_main.normal_10, fragmentinput_fs_main.uv_15, fragmentinput_fs_main.color_10, fragmentinput_fs_main.tint_19 };
     bool front = fragmentinput_fs_main.front_1;
     float4 base = (float4)0;
     float3 rgb = (float3)0;
-    float3 n_4 = (float3)0;
+    float3 n_5 = (float3)0;
     float3 light = (float3)0;
     float3 spec = (0.0).xxx;
     int i = int(0);
@@ -5457,22 +5557,22 @@ float4 fs_main(FragmentInput_fs_main fragmentinput_fs_main) : SV_Target0
     float _e46 = material.flags.x;
     if ((_e46 > 0.5)) {
         float3 v = normalize(-(in_.view_pos));
-        n_4 = in_.normal;
-        float3 _e54 = n_4;
-        float3 _e55 = n_4;
+        n_5 = in_.normal;
+        float3 _e54 = n_5;
+        float3 _e55 = n_5;
         if ((dot(_e54, _e55) < 0.25)) {
-            n_4 = normalize(flat_normal);
-            float3 _e60 = n_4;
+            n_5 = normalize(flat_normal);
+            float3 _e60 = n_5;
             if ((dot(_e60, v) < 0.0)) {
-                float3 _e64 = n_4;
-                n_4 = -(_e64);
+                float3 _e64 = n_5;
+                n_5 = -(_e64);
             }
         } else {
-            float3 _e66 = n_4;
-            n_4 = normalize(_e66);
+            float3 _e66 = n_5;
+            n_5 = normalize(_e66);
             if (!(front)) {
-                float3 _e69 = n_4;
-                n_4 = -(_e69);
+                float3 _e69 = n_5;
+                n_5 = -(_e69);
             }
         }
         float4 _e73 = frame.ambient;
@@ -5496,7 +5596,7 @@ float4 fs_main(FragmentInput_fs_main fragmentinput_fs_main) : SV_Target0
                 int _e86 = i;
                 float4 _e89 = frame.lights[_e86].dir;
                 float3 l = normalize(_e89.xyz);
-                float3 _e92 = n_4;
+                float3 _e92 = n_5;
                 float nl = max(dot(_e92, l), 0.0);
                 float3 _e96 = light;
                 int _e99 = i;
@@ -5507,7 +5607,7 @@ float4 fs_main(FragmentInput_fs_main fragmentinput_fs_main) : SV_Target0
                     float3 _e110 = spec;
                     int _e113 = i;
                     float4 _e116 = frame.lights[_e113].color;
-                    float3 _e118 = n_4;
+                    float3 _e118 = n_5;
                     float _e125 = material.specular.w;
                     spec = (_e110 + (_e116.xyz * pow(max(dot(_e118, h), 0.0), _e125)));
                 }
@@ -5533,7 +5633,7 @@ float4 fs_main(FragmentInput_fs_main fragmentinput_fs_main) : SV_Target0
 
 float4 fs_mask(FragmentInput_fs_mask fragmentinput_fs_mask) : SV_Target0
 {
-    VOut in_1 = { fragmentinput_fs_mask.clip_9, fragmentinput_fs_mask.view_pos_9, fragmentinput_fs_mask.normal_9, fragmentinput_fs_mask.uv_14, fragmentinput_fs_mask.color_9, fragmentinput_fs_mask.tint_18 };
+    VOut in_1 = { fragmentinput_fs_mask.clip_11, fragmentinput_fs_mask.view_pos_11, fragmentinput_fs_mask.normal_11, fragmentinput_fs_mask.uv_16, fragmentinput_fs_mask.color_11, fragmentinput_fs_mask.tint_20 };
     const bool _e3 = section_clipped(in_1.view_pos, int(-1));
     if (_e3) {
         discard;
@@ -5565,6 +5665,7 @@ struct Frame {
     metal::float4 params;
     type_4 planes;
     metal::float4 section;
+    metal::float4x4 view;
 };
 struct Item {
     metal::float4x4 mv;
@@ -5597,7 +5698,7 @@ int naga_f2i32(float value) {
 }
 
 bool section_clipped(
-    metal::float3 p_8,
+    metal::float3 p_10,
     int skip,
     constant Frame& frame
 ) {
@@ -5630,7 +5731,7 @@ bool section_clipped(
             }
             int _e18 = i_1;
             metal::float4 plane = frame.planes.inner[_e18];
-            if ((metal::dot(plane.xyz, p_8) + plane.w) > 0.0) {
+            if ((metal::dot(plane.xyz, p_10) + plane.w) > 0.0) {
                 return true;
             }
         }
@@ -5639,8 +5740,8 @@ bool section_clipped(
 }
 
 VOut vertex_common(
-    metal::float3 p_9,
-    metal::float3 n_5,
+    metal::float3 p_11,
+    metal::float3 n_6,
     metal::float2 uv_4,
     metal::float4 c_4,
     metal::float4 m0_8,
@@ -5651,17 +5752,35 @@ VOut vertex_common(
     constant Frame& frame
 ) {
     VOut o = {};
-    metal::float4x4 mv = metal::float4x4(m0_8, m1_8, m2_8, m3_8);
-    metal::float4 vp = mv * metal::float4(p_9, 1.0);
+    metal::float4x4 m = metal::float4x4(m0_8, m1_8, m2_8, m3_8);
+    metal::float4x4 _e12 = frame.view;
+    metal::float4 vp = _e12 * (m * metal::float4(p_11, 1.0));
     o.view_pos = vp.xyz;
-    metal::float4x4 _e19 = frame.proj;
-    o.clip = _e19 * vp;
-    o.normal = (mv * metal::float4(n_5, 0.0)).xyz;
+    metal::float4x4 _e23 = frame.proj;
+    o.clip = _e23 * vp;
+    metal::float4x4 _e28 = frame.view;
+    o.normal = (_e28 * (m * metal::float4(n_6, 0.0))).xyz;
     o.uv = uv_4;
     o.color = c_4;
     o.tint = tint_8;
-    VOut _e29 = o;
-    return _e29;
+    VOut _e37 = o;
+    return _e37;
+}
+
+uint naga_mod(uint lhs, uint rhs) {
+    return lhs % metal::select(rhs, 1u, rhs == 0u);
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / metal::select(rhs, 1u, rhs == 0u);
+}
+
+metal::float4 item_column(
+    uint i_2,
+    metal::texture2d<float, metal::access::sample> item_matrices
+) {
+    metal::float4 _e10 = item_matrices.read(metal::uint2(metal::int2(static_cast<int>(naga_mod(i_2, 1024u)), static_cast<int>(naga_div(i_2, 1024u)))), 0);
+    return _e10;
 }
 
 struct vs_pInput {
@@ -5944,6 +6063,68 @@ vertex vs_pnucOutput vs_pnuc(
 }
 
 
+struct vs_merged_pInput {
+    metal::float3 p_8 [[attribute(0)]];
+    uint item [[attribute(9)]];
+};
+struct vs_merged_pOutput {
+    metal::float4 clip [[position]];
+    metal::float3 view_pos [[user(loc0), center_perspective]];
+    metal::float3 normal [[user(loc1), center_perspective]];
+    metal::float2 uv [[user(loc2), center_perspective]];
+    metal::float4 color [[user(loc3), center_perspective]];
+    metal::float4 tint [[user(loc4), center_perspective]];
+};
+vertex vs_merged_pOutput vs_merged_p(
+  vs_merged_pInput varyings_8 [[stage_in]]
+, constant Frame& frame [[buffer(0)]]
+, metal::texture2d<float, metal::access::sample> item_matrices [[texture(1)]]
+) {
+    const auto p_8 = varyings_8.p_8;
+    const auto item = varyings_8.item;
+    uint i_3 = 4u * item;
+    metal::float4 _e10 = item_column(i_3, item_matrices);
+    metal::float4 _e13 = item_column(i_3 + 1u, item_matrices);
+    metal::float4 _e16 = item_column(i_3 + 2u, item_matrices);
+    metal::float4 _e19 = item_column(i_3 + 3u, item_matrices);
+    VOut _e22 = vertex_common(p_8, metal::float3(0.0), metal::float2(0.0), metal::float4(1.0), _e10, _e13, _e16, _e19, metal::float4(0.0), frame);
+    const auto _tmp_8 = _e22;
+    return vs_merged_pOutput { _tmp_8.clip, _tmp_8.view_pos, _tmp_8.normal, _tmp_8.uv, _tmp_8.color, _tmp_8.tint };
+}
+
+
+struct vs_merged_pnInput {
+    metal::float3 p_9 [[attribute(0)]];
+    metal::float3 n_4 [[attribute(1)]];
+    uint item_1 [[attribute(9)]];
+};
+struct vs_merged_pnOutput {
+    metal::float4 clip [[position]];
+    metal::float3 view_pos [[user(loc0), center_perspective]];
+    metal::float3 normal [[user(loc1), center_perspective]];
+    metal::float2 uv [[user(loc2), center_perspective]];
+    metal::float4 color [[user(loc3), center_perspective]];
+    metal::float4 tint [[user(loc4), center_perspective]];
+};
+vertex vs_merged_pnOutput vs_merged_pn(
+  vs_merged_pnInput varyings_9 [[stage_in]]
+, constant Frame& frame [[buffer(0)]]
+, metal::texture2d<float, metal::access::sample> item_matrices [[texture(1)]]
+) {
+    const auto p_9 = varyings_9.p_9;
+    const auto n_4 = varyings_9.n_4;
+    const auto item_1 = varyings_9.item_1;
+    uint i_4 = 4u * item_1;
+    metal::float4 _e9 = item_column(i_4, item_matrices);
+    metal::float4 _e12 = item_column(i_4 + 1u, item_matrices);
+    metal::float4 _e15 = item_column(i_4 + 2u, item_matrices);
+    metal::float4 _e18 = item_column(i_4 + 3u, item_matrices);
+    VOut _e21 = vertex_common(p_9, n_4, metal::float2(0.0), metal::float4(1.0), _e9, _e12, _e15, _e18, metal::float4(0.0), frame);
+    const auto _tmp_9 = _e21;
+    return vs_merged_pnOutput { _tmp_9.clip, _tmp_9.view_pos, _tmp_9.normal, _tmp_9.uv, _tmp_9.color, _tmp_9.tint };
+}
+
+
 struct fs_mainInput {
     metal::float3 view_pos [[user(loc0), center_perspective]];
     metal::float3 normal [[user(loc1), center_perspective]];
@@ -5952,10 +6133,10 @@ struct fs_mainInput {
     metal::float4 tint_9 [[user(loc4), center_perspective]];
 };
 struct fs_mainOutput {
-    metal::float4 member_8 [[color(0)]];
+    metal::float4 member_10 [[color(0)]];
 };
 fragment fs_mainOutput fs_main(
-  fs_mainInput varyings_8 [[stage_in]]
+  fs_mainInput varyings_10 [[stage_in]]
 , metal::float4 clip [[position]]
 , bool front [[front_facing]]
 , constant Frame& frame [[buffer(0)]]
@@ -5963,10 +6144,10 @@ fragment fs_mainOutput fs_main(
 , metal::texture2d<float, metal::access::sample> tex [[texture(0)]]
 , metal::sampler samp [[sampler(0)]]
 ) {
-    const VOut in = { clip, varyings_8.view_pos, varyings_8.normal, varyings_8.uv_5, {}, varyings_8.color, varyings_8.tint_9 };
+    const VOut in = { clip, varyings_10.view_pos, varyings_10.normal, varyings_10.uv_5, {}, varyings_10.color, varyings_10.tint_9 };
     metal::float4 base = {};
     metal::float3 rgb = {};
-    metal::float3 n_4 = {};
+    metal::float3 n_5 = {};
     metal::float3 light = {};
     metal::float3 spec = metal::float3(0.0);
     int i = 0;
@@ -5996,22 +6177,22 @@ fragment fs_mainOutput fs_main(
     float _e46 = material.flags.x;
     if (_e46 > 0.5) {
         metal::float3 v = metal::normalize(-(in.view_pos));
-        n_4 = in.normal;
-        metal::float3 _e54 = n_4;
-        metal::float3 _e55 = n_4;
+        n_5 = in.normal;
+        metal::float3 _e54 = n_5;
+        metal::float3 _e55 = n_5;
         if (metal::dot(_e54, _e55) < 0.25) {
-            n_4 = metal::normalize(flat_normal);
-            metal::float3 _e60 = n_4;
+            n_5 = metal::normalize(flat_normal);
+            metal::float3 _e60 = n_5;
             if (metal::dot(_e60, v) < 0.0) {
-                metal::float3 _e64 = n_4;
-                n_4 = -(_e64);
+                metal::float3 _e64 = n_5;
+                n_5 = -(_e64);
             }
         } else {
-            metal::float3 _e66 = n_4;
-            n_4 = metal::normalize(_e66);
+            metal::float3 _e66 = n_5;
+            n_5 = metal::normalize(_e66);
             if (!(front)) {
-                metal::float3 _e69 = n_4;
-                n_4 = -(_e69);
+                metal::float3 _e69 = n_5;
+                n_5 = -(_e69);
             }
         }
         metal::float4 _e73 = frame.ambient;
@@ -6035,7 +6216,7 @@ fragment fs_mainOutput fs_main(
                 int _e86 = i;
                 metal::float4 _e89 = frame.lights.inner[_e86].dir;
                 metal::float3 l = metal::normalize(_e89.xyz);
-                metal::float3 _e92 = n_4;
+                metal::float3 _e92 = n_5;
                 float nl = metal::max(metal::dot(_e92, l), 0.0);
                 metal::float3 _e96 = light;
                 int _e99 = i;
@@ -6046,7 +6227,7 @@ fragment fs_mainOutput fs_main(
                     metal::float3 _e110 = spec;
                     int _e113 = i;
                     metal::float4 _e116 = frame.lights.inner[_e113].color;
-                    metal::float3 _e118 = n_4;
+                    metal::float3 _e118 = n_5;
                     float _e125 = material.specular.w;
                     spec = _e110 + (_e116.xyz * metal::pow(metal::max(metal::dot(_e118, h), 0.0), _e125));
                 }
@@ -6079,14 +6260,14 @@ struct fs_maskInput {
     metal::float4 tint_9 [[user(loc4), center_perspective]];
 };
 struct fs_maskOutput {
-    metal::float4 member_9 [[color(0)]];
+    metal::float4 member_11 [[color(0)]];
 };
 fragment fs_maskOutput fs_mask(
-  fs_maskInput varyings_9 [[stage_in]]
+  fs_maskInput varyings_11 [[stage_in]]
 , metal::float4 clip_1 [[position]]
 , constant Frame& frame [[buffer(0)]]
 ) {
-    const VOut in_1 = { clip_1, varyings_9.view_pos, varyings_9.normal, varyings_9.uv_5, {}, varyings_9.color, varyings_9.tint_9 };
+    const VOut in_1 = { clip_1, varyings_11.view_pos, varyings_11.normal, varyings_11.uv_5, {}, varyings_11.color, varyings_11.tint_9 };
     bool _e3 = section_clipped(in_1.view_pos, -1, frame);
     if (_e3) {
         metal::discard_fragment();
@@ -6112,6 +6293,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct VOut {
     vec4 clip;
@@ -6137,17 +6319,19 @@ smooth out vec4 _vs2fs_location4;
 
 VOut vertex_common(vec3 p_1, vec3 n, vec2 uv, vec4 c, vec4 m0_1, vec4 m1_1, vec4 m2_1, vec4 m3_1, vec4 tint_1) {
     VOut o = VOut(vec4(0.0), vec3(0.0), vec3(0.0), vec2(0.0), vec4(0.0), vec4(0.0));
-    mat4x4 mv = mat4x4(m0_1, m1_1, m2_1, m3_1);
-    vec4 vp = (mv * vec4(p_1, 1.0));
+    mat4x4 m = mat4x4(m0_1, m1_1, m2_1, m3_1);
+    mat4x4 _e12 = _group_0_binding_0_vs.view;
+    vec4 vp = (_e12 * (m * vec4(p_1, 1.0)));
     o.view_pos = vp.xyz;
-    mat4x4 _e19 = _group_0_binding_0_vs.proj;
-    o.clip = (_e19 * vp);
-    o.normal = (mv * vec4(n, 0.0)).xyz;
+    mat4x4 _e23 = _group_0_binding_0_vs.proj;
+    o.clip = (_e23 * vp);
+    mat4x4 _e28 = _group_0_binding_0_vs.view;
+    o.normal = (_e28 * (m * vec4(n, 0.0))).xyz;
     o.uv = uv;
     o.color = c;
     o.tint = tint_1;
-    VOut _e29 = o;
-    return _e29;
+    VOut _e37 = o;
+    return _e37;
 }
 
 void main() {
@@ -6178,7 +6362,7 @@ void main() {
 				{Name: "tint", Location: 8, Type: gpu.ShaderTypeFloat32x4},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 			},
 		},
 		{Name: "vs_pn", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
@@ -6198,6 +6382,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct VOut {
     vec4 clip;
@@ -6224,17 +6409,19 @@ smooth out vec4 _vs2fs_location4;
 
 VOut vertex_common(vec3 p_1, vec3 n_1, vec2 uv, vec4 c, vec4 m0_1, vec4 m1_1, vec4 m2_1, vec4 m3_1, vec4 tint_1) {
     VOut o = VOut(vec4(0.0), vec3(0.0), vec3(0.0), vec2(0.0), vec4(0.0), vec4(0.0));
-    mat4x4 mv = mat4x4(m0_1, m1_1, m2_1, m3_1);
-    vec4 vp = (mv * vec4(p_1, 1.0));
+    mat4x4 m = mat4x4(m0_1, m1_1, m2_1, m3_1);
+    mat4x4 _e12 = _group_0_binding_0_vs.view;
+    vec4 vp = (_e12 * (m * vec4(p_1, 1.0)));
     o.view_pos = vp.xyz;
-    mat4x4 _e19 = _group_0_binding_0_vs.proj;
-    o.clip = (_e19 * vp);
-    o.normal = (mv * vec4(n_1, 0.0)).xyz;
+    mat4x4 _e23 = _group_0_binding_0_vs.proj;
+    o.clip = (_e23 * vp);
+    mat4x4 _e28 = _group_0_binding_0_vs.view;
+    o.normal = (_e28 * (m * vec4(n_1, 0.0))).xyz;
     o.uv = uv;
     o.color = c;
     o.tint = tint_1;
-    VOut _e29 = o;
-    return _e29;
+    VOut _e37 = o;
+    return _e37;
 }
 
 void main() {
@@ -6267,7 +6454,7 @@ void main() {
 				{Name: "tint", Location: 8, Type: gpu.ShaderTypeFloat32x4},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 			},
 		},
 		{Name: "vs_pu", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
@@ -6287,6 +6474,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct VOut {
     vec4 clip;
@@ -6313,17 +6501,19 @@ smooth out vec4 _vs2fs_location4;
 
 VOut vertex_common(vec3 p_1, vec3 n, vec2 uv_1, vec4 c, vec4 m0_1, vec4 m1_1, vec4 m2_1, vec4 m3_1, vec4 tint_1) {
     VOut o = VOut(vec4(0.0), vec3(0.0), vec3(0.0), vec2(0.0), vec4(0.0), vec4(0.0));
-    mat4x4 mv = mat4x4(m0_1, m1_1, m2_1, m3_1);
-    vec4 vp = (mv * vec4(p_1, 1.0));
+    mat4x4 m = mat4x4(m0_1, m1_1, m2_1, m3_1);
+    mat4x4 _e12 = _group_0_binding_0_vs.view;
+    vec4 vp = (_e12 * (m * vec4(p_1, 1.0)));
     o.view_pos = vp.xyz;
-    mat4x4 _e19 = _group_0_binding_0_vs.proj;
-    o.clip = (_e19 * vp);
-    o.normal = (mv * vec4(n, 0.0)).xyz;
+    mat4x4 _e23 = _group_0_binding_0_vs.proj;
+    o.clip = (_e23 * vp);
+    mat4x4 _e28 = _group_0_binding_0_vs.view;
+    o.normal = (_e28 * (m * vec4(n, 0.0))).xyz;
     o.uv = uv_1;
     o.color = c;
     o.tint = tint_1;
-    VOut _e29 = o;
-    return _e29;
+    VOut _e37 = o;
+    return _e37;
 }
 
 void main() {
@@ -6356,7 +6546,7 @@ void main() {
 				{Name: "tint", Location: 8, Type: gpu.ShaderTypeFloat32x4},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 			},
 		},
 		{Name: "vs_pc", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
@@ -6376,6 +6566,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct VOut {
     vec4 clip;
@@ -6402,17 +6593,19 @@ smooth out vec4 _vs2fs_location4;
 
 VOut vertex_common(vec3 p_1, vec3 n, vec2 uv, vec4 c_1, vec4 m0_1, vec4 m1_1, vec4 m2_1, vec4 m3_1, vec4 tint_1) {
     VOut o = VOut(vec4(0.0), vec3(0.0), vec3(0.0), vec2(0.0), vec4(0.0), vec4(0.0));
-    mat4x4 mv = mat4x4(m0_1, m1_1, m2_1, m3_1);
-    vec4 vp = (mv * vec4(p_1, 1.0));
+    mat4x4 m = mat4x4(m0_1, m1_1, m2_1, m3_1);
+    mat4x4 _e12 = _group_0_binding_0_vs.view;
+    vec4 vp = (_e12 * (m * vec4(p_1, 1.0)));
     o.view_pos = vp.xyz;
-    mat4x4 _e19 = _group_0_binding_0_vs.proj;
-    o.clip = (_e19 * vp);
-    o.normal = (mv * vec4(n, 0.0)).xyz;
+    mat4x4 _e23 = _group_0_binding_0_vs.proj;
+    o.clip = (_e23 * vp);
+    mat4x4 _e28 = _group_0_binding_0_vs.view;
+    o.normal = (_e28 * (m * vec4(n, 0.0))).xyz;
     o.uv = uv;
     o.color = c_1;
     o.tint = tint_1;
-    VOut _e29 = o;
-    return _e29;
+    VOut _e37 = o;
+    return _e37;
 }
 
 void main() {
@@ -6445,7 +6638,7 @@ void main() {
 				{Name: "tint", Location: 8, Type: gpu.ShaderTypeFloat32x4},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 			},
 		},
 		{Name: "vs_pnu", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
@@ -6465,6 +6658,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct VOut {
     vec4 clip;
@@ -6492,17 +6686,19 @@ smooth out vec4 _vs2fs_location4;
 
 VOut vertex_common(vec3 p_1, vec3 n_1, vec2 uv_1, vec4 c, vec4 m0_1, vec4 m1_1, vec4 m2_1, vec4 m3_1, vec4 tint_1) {
     VOut o = VOut(vec4(0.0), vec3(0.0), vec3(0.0), vec2(0.0), vec4(0.0), vec4(0.0));
-    mat4x4 mv = mat4x4(m0_1, m1_1, m2_1, m3_1);
-    vec4 vp = (mv * vec4(p_1, 1.0));
+    mat4x4 m = mat4x4(m0_1, m1_1, m2_1, m3_1);
+    mat4x4 _e12 = _group_0_binding_0_vs.view;
+    vec4 vp = (_e12 * (m * vec4(p_1, 1.0)));
     o.view_pos = vp.xyz;
-    mat4x4 _e19 = _group_0_binding_0_vs.proj;
-    o.clip = (_e19 * vp);
-    o.normal = (mv * vec4(n_1, 0.0)).xyz;
+    mat4x4 _e23 = _group_0_binding_0_vs.proj;
+    o.clip = (_e23 * vp);
+    mat4x4 _e28 = _group_0_binding_0_vs.view;
+    o.normal = (_e28 * (m * vec4(n_1, 0.0))).xyz;
     o.uv = uv_1;
     o.color = c;
     o.tint = tint_1;
-    VOut _e29 = o;
-    return _e29;
+    VOut _e37 = o;
+    return _e37;
 }
 
 void main() {
@@ -6537,7 +6733,7 @@ void main() {
 				{Name: "tint", Location: 8, Type: gpu.ShaderTypeFloat32x4},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 			},
 		},
 		{Name: "vs_pnc", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
@@ -6557,6 +6753,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct VOut {
     vec4 clip;
@@ -6584,17 +6781,19 @@ smooth out vec4 _vs2fs_location4;
 
 VOut vertex_common(vec3 p_1, vec3 n_1, vec2 uv, vec4 c_1, vec4 m0_1, vec4 m1_1, vec4 m2_1, vec4 m3_1, vec4 tint_1) {
     VOut o = VOut(vec4(0.0), vec3(0.0), vec3(0.0), vec2(0.0), vec4(0.0), vec4(0.0));
-    mat4x4 mv = mat4x4(m0_1, m1_1, m2_1, m3_1);
-    vec4 vp = (mv * vec4(p_1, 1.0));
+    mat4x4 m = mat4x4(m0_1, m1_1, m2_1, m3_1);
+    mat4x4 _e12 = _group_0_binding_0_vs.view;
+    vec4 vp = (_e12 * (m * vec4(p_1, 1.0)));
     o.view_pos = vp.xyz;
-    mat4x4 _e19 = _group_0_binding_0_vs.proj;
-    o.clip = (_e19 * vp);
-    o.normal = (mv * vec4(n_1, 0.0)).xyz;
+    mat4x4 _e23 = _group_0_binding_0_vs.proj;
+    o.clip = (_e23 * vp);
+    mat4x4 _e28 = _group_0_binding_0_vs.view;
+    o.normal = (_e28 * (m * vec4(n_1, 0.0))).xyz;
     o.uv = uv;
     o.color = c_1;
     o.tint = tint_1;
-    VOut _e29 = o;
-    return _e29;
+    VOut _e37 = o;
+    return _e37;
 }
 
 void main() {
@@ -6629,7 +6828,7 @@ void main() {
 				{Name: "tint", Location: 8, Type: gpu.ShaderTypeFloat32x4},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 			},
 		},
 		{Name: "vs_puc", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
@@ -6649,6 +6848,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct VOut {
     vec4 clip;
@@ -6676,17 +6876,19 @@ smooth out vec4 _vs2fs_location4;
 
 VOut vertex_common(vec3 p_1, vec3 n, vec2 uv_1, vec4 c_1, vec4 m0_1, vec4 m1_1, vec4 m2_1, vec4 m3_1, vec4 tint_1) {
     VOut o = VOut(vec4(0.0), vec3(0.0), vec3(0.0), vec2(0.0), vec4(0.0), vec4(0.0));
-    mat4x4 mv = mat4x4(m0_1, m1_1, m2_1, m3_1);
-    vec4 vp = (mv * vec4(p_1, 1.0));
+    mat4x4 m = mat4x4(m0_1, m1_1, m2_1, m3_1);
+    mat4x4 _e12 = _group_0_binding_0_vs.view;
+    vec4 vp = (_e12 * (m * vec4(p_1, 1.0)));
     o.view_pos = vp.xyz;
-    mat4x4 _e19 = _group_0_binding_0_vs.proj;
-    o.clip = (_e19 * vp);
-    o.normal = (mv * vec4(n, 0.0)).xyz;
+    mat4x4 _e23 = _group_0_binding_0_vs.proj;
+    o.clip = (_e23 * vp);
+    mat4x4 _e28 = _group_0_binding_0_vs.view;
+    o.normal = (_e28 * (m * vec4(n, 0.0))).xyz;
     o.uv = uv_1;
     o.color = c_1;
     o.tint = tint_1;
-    VOut _e29 = o;
-    return _e29;
+    VOut _e37 = o;
+    return _e37;
 }
 
 void main() {
@@ -6721,7 +6923,7 @@ void main() {
 				{Name: "tint", Location: 8, Type: gpu.ShaderTypeFloat32x4},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 			},
 		},
 		{Name: "vs_pnuc", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
@@ -6741,6 +6943,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct VOut {
     vec4 clip;
@@ -6769,17 +6972,19 @@ smooth out vec4 _vs2fs_location4;
 
 VOut vertex_common(vec3 p_1, vec3 n_1, vec2 uv_1, vec4 c_1, vec4 m0_1, vec4 m1_1, vec4 m2_1, vec4 m3_1, vec4 tint_1) {
     VOut o = VOut(vec4(0.0), vec3(0.0), vec3(0.0), vec2(0.0), vec4(0.0), vec4(0.0));
-    mat4x4 mv = mat4x4(m0_1, m1_1, m2_1, m3_1);
-    vec4 vp = (mv * vec4(p_1, 1.0));
+    mat4x4 m = mat4x4(m0_1, m1_1, m2_1, m3_1);
+    mat4x4 _e12 = _group_0_binding_0_vs.view;
+    vec4 vp = (_e12 * (m * vec4(p_1, 1.0)));
     o.view_pos = vp.xyz;
-    mat4x4 _e19 = _group_0_binding_0_vs.proj;
-    o.clip = (_e19 * vp);
-    o.normal = (mv * vec4(n_1, 0.0)).xyz;
+    mat4x4 _e23 = _group_0_binding_0_vs.proj;
+    o.clip = (_e23 * vp);
+    mat4x4 _e28 = _group_0_binding_0_vs.view;
+    o.normal = (_e28 * (m * vec4(n_1, 0.0))).xyz;
     o.uv = uv_1;
     o.color = c_1;
     o.tint = tint_1;
-    VOut _e29 = o;
-    return _e29;
+    VOut _e37 = o;
+    return _e37;
 }
 
 void main() {
@@ -6816,7 +7021,190 @@ void main() {
 				{Name: "tint", Location: 8, Type: gpu.ShaderTypeFloat32x4},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+			},
+		},
+		{Name: "vs_merged_p", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Light {
+    vec4 dir;
+    vec4 color;
+};
+struct Frame {
+    mat4x4 proj;
+    Light lights[5];
+    vec4 ambient;
+    vec4 viewport;
+    vec4 params;
+    vec4 planes[6];
+    vec4 section;
+    mat4x4 view;
+};
+struct VOut {
+    vec4 clip;
+    vec3 view_pos;
+    vec3 normal;
+    vec2 uv;
+    vec4 color;
+    vec4 tint;
+};
+layout(std140) uniform Frame_block_0Vertex { Frame _group_0_binding_0_vs; };
+
+uniform highp sampler2D _group_2_binding_0_vs;
+
+layout(location = 0) in vec3 _p2vs_location0;
+layout(location = 9) in uint _p2vs_location9;
+smooth out vec3 _vs2fs_location0;
+smooth out vec3 _vs2fs_location1;
+smooth out vec2 _vs2fs_location2;
+smooth out vec4 _vs2fs_location3;
+smooth out vec4 _vs2fs_location4;
+
+VOut vertex_common(vec3 p_1, vec3 n, vec2 uv, vec4 c, vec4 m0_, vec4 m1_, vec4 m2_, vec4 m3_, vec4 tint) {
+    VOut o = VOut(vec4(0.0), vec3(0.0), vec3(0.0), vec2(0.0), vec4(0.0), vec4(0.0));
+    mat4x4 m = mat4x4(m0_, m1_, m2_, m3_);
+    mat4x4 _e12 = _group_0_binding_0_vs.view;
+    vec4 vp = (_e12 * (m * vec4(p_1, 1.0)));
+    o.view_pos = vp.xyz;
+    mat4x4 _e23 = _group_0_binding_0_vs.proj;
+    o.clip = (_e23 * vp);
+    mat4x4 _e28 = _group_0_binding_0_vs.view;
+    o.normal = (_e28 * (m * vec4(n, 0.0))).xyz;
+    o.uv = uv;
+    o.color = c;
+    o.tint = tint;
+    VOut _e37 = o;
+    return _e37;
+}
+
+vec4 item_column(uint i) {
+    vec4 _e10 = texelFetch(_group_2_binding_0_vs, ivec2(int((i % 1024u)), int((i / 1024u))), 0);
+    return _e10;
+}
+
+void main() {
+    vec3 p = _p2vs_location0;
+    uint item = _p2vs_location9;
+    uint i_1 = (4u * item);
+    vec4 _e10 = item_column(i_1);
+    vec4 _e13 = item_column((i_1 + 1u));
+    vec4 _e16 = item_column((i_1 + 2u));
+    vec4 _e19 = item_column((i_1 + 3u));
+    VOut _e22 = vertex_common(p, vec3(0.0), vec2(0.0), vec4(1.0), _e10, _e13, _e16, _e19, vec4(0.0));
+    gl_Position = _e22.clip;
+    _vs2fs_location0 = _e22.view_pos;
+    _vs2fs_location1 = _e22.normal;
+    _vs2fs_location2 = _e22.uv;
+    _vs2fs_location3 = _e22.color;
+    _vs2fs_location4 = _e22.tint;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`,
+			Inputs: []gpu.VertexInput{
+				{Name: "p", Location: 0, Type: gpu.ShaderTypeFloat32x3},
+				{Name: "item", Location: 9, Type: gpu.ShaderTypeUint32},
+			},
+			Bindings: []gpu.ShaderBinding{
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "item_matrices", Group: 2, Binding: 0, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_2_binding_0_vs", Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 0}, MetalIndex: 1},
+			},
+		},
+		{Name: "vs_merged_pn", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Light {
+    vec4 dir;
+    vec4 color;
+};
+struct Frame {
+    mat4x4 proj;
+    Light lights[5];
+    vec4 ambient;
+    vec4 viewport;
+    vec4 params;
+    vec4 planes[6];
+    vec4 section;
+    mat4x4 view;
+};
+struct VOut {
+    vec4 clip;
+    vec3 view_pos;
+    vec3 normal;
+    vec2 uv;
+    vec4 color;
+    vec4 tint;
+};
+layout(std140) uniform Frame_block_0Vertex { Frame _group_0_binding_0_vs; };
+
+uniform highp sampler2D _group_2_binding_0_vs;
+
+layout(location = 0) in vec3 _p2vs_location0;
+layout(location = 1) in vec3 _p2vs_location1;
+layout(location = 9) in uint _p2vs_location9;
+smooth out vec3 _vs2fs_location0;
+smooth out vec3 _vs2fs_location1;
+smooth out vec2 _vs2fs_location2;
+smooth out vec4 _vs2fs_location3;
+smooth out vec4 _vs2fs_location4;
+
+VOut vertex_common(vec3 p_1, vec3 n_1, vec2 uv, vec4 c, vec4 m0_, vec4 m1_, vec4 m2_, vec4 m3_, vec4 tint) {
+    VOut o = VOut(vec4(0.0), vec3(0.0), vec3(0.0), vec2(0.0), vec4(0.0), vec4(0.0));
+    mat4x4 m = mat4x4(m0_, m1_, m2_, m3_);
+    mat4x4 _e12 = _group_0_binding_0_vs.view;
+    vec4 vp = (_e12 * (m * vec4(p_1, 1.0)));
+    o.view_pos = vp.xyz;
+    mat4x4 _e23 = _group_0_binding_0_vs.proj;
+    o.clip = (_e23 * vp);
+    mat4x4 _e28 = _group_0_binding_0_vs.view;
+    o.normal = (_e28 * (m * vec4(n_1, 0.0))).xyz;
+    o.uv = uv;
+    o.color = c;
+    o.tint = tint;
+    VOut _e37 = o;
+    return _e37;
+}
+
+vec4 item_column(uint i) {
+    vec4 _e10 = texelFetch(_group_2_binding_0_vs, ivec2(int((i % 1024u)), int((i / 1024u))), 0);
+    return _e10;
+}
+
+void main() {
+    vec3 p = _p2vs_location0;
+    vec3 n = _p2vs_location1;
+    uint item = _p2vs_location9;
+    uint i_1 = (4u * item);
+    vec4 _e9 = item_column(i_1);
+    vec4 _e12 = item_column((i_1 + 1u));
+    vec4 _e15 = item_column((i_1 + 2u));
+    vec4 _e18 = item_column((i_1 + 3u));
+    VOut _e21 = vertex_common(p, n, vec2(0.0), vec4(1.0), _e9, _e12, _e15, _e18, vec4(0.0));
+    gl_Position = _e21.clip;
+    _vs2fs_location0 = _e21.view_pos;
+    _vs2fs_location1 = _e21.normal;
+    _vs2fs_location2 = _e21.uv;
+    _vs2fs_location3 = _e21.color;
+    _vs2fs_location4 = _e21.tint;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`,
+			Inputs: []gpu.VertexInput{
+				{Name: "p", Location: 0, Type: gpu.ShaderTypeFloat32x3},
+				{Name: "n", Location: 1, Type: gpu.ShaderTypeFloat32x3},
+				{Name: "item", Location: 9, Type: gpu.ShaderTypeUint32},
+			},
+			Bindings: []gpu.ShaderBinding{
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "item_matrices", Group: 2, Binding: 0, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_2_binding_0_vs", Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 0}, MetalIndex: 1},
 			},
 		},
 		{Name: "fs_main", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
@@ -6836,6 +7224,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Material {
     vec4 color;
@@ -7007,7 +7396,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "material", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 48, GLName: "Material_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "tex", Group: 1, Binding: 1, Kind: gpu.BindingSampledTexture, GLName: "_group_1_binding_1_fs", GLSampler: &gpu.BindingRef{Group: 1, Binding: 2}, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 1}, MetalIndex: 0},
 				{Name: "samp", Group: 1, Binding: 2, Kind: gpu.BindingSampler, Register: gpu.ShaderRegister{Class: "s", Space: 1, Index: 2}, MetalIndex: 0},
@@ -7030,6 +7419,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct VOut {
     vec4 clip;
@@ -7095,7 +7485,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 			},
 		},
 	},
@@ -7164,6 +7554,9 @@ struct Frame {
 	planes: array<vec4<f32>, 6>,
 	// section is the number of planes in x.
 	section: vec4<f32>,
+	// view takes what the matrices of the instances give to the view: the identity for the matrices that are made for the frame,
+	// which give it already, and the camera for the retained ones (retained.go), which are relative to an anchor near the eye.
+	view: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -7559,6 +7952,7 @@ struct Frame {
     float4 params;
     float4 planes[6];
     float4 section;
+    row_major float4x4 view;
 };
 
 struct Item {
@@ -8244,6 +8638,7 @@ struct Frame {
     metal::float4 params;
     type_8 planes;
     metal::float4 section;
+    metal::float4x4 view;
 };
 struct Item {
     metal::float4x4 mv;
@@ -8971,7 +9366,7 @@ fragment fs_pbrOutput fs_pbr(
 				{Name: "extra", Location: 13, Type: gpu.ShaderTypeFloat32x4},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "joint_matrices", Group: 2, Binding: 5, Kind: gpu.BindingStorageBufferReadOnly, Size: 64, Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 5}, MetalIndex: 3},
 				{Name: "morph_weights", Group: 2, Binding: 6, Kind: gpu.BindingStorageBufferReadOnly, Size: 4, Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 6}, MetalIndex: 4},
 				{Name: "morph_deltas", Group: 3, Binding: 0, Kind: gpu.BindingStorageBufferReadOnly, Size: 16, Register: gpu.ShaderRegister{Class: "t", Space: 3, Index: 0}, MetalIndex: 5},
@@ -8994,6 +9389,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct TexSlot {
     vec4 a;
@@ -9489,7 +9885,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "material", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 224, GLName: "Material_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "tex_base", Group: 1, Binding: 1, Kind: gpu.BindingSampledTexture, GLName: "_group_1_binding_1_fs", GLSampler: &gpu.BindingRef{Group: 1, Binding: 6}, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 1}, MetalIndex: 0},
 				{Name: "tex_mr", Group: 1, Binding: 2, Kind: gpu.BindingSampledTexture, GLName: "_group_1_binding_2_fs", GLSampler: &gpu.BindingRef{Group: 1, Binding: 7}, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 2}, MetalIndex: 1},
@@ -9571,6 +9967,9 @@ struct Frame {
 	planes: array<vec4<f32>, 6>,
 	// section is the number of planes in x.
 	section: vec4<f32>,
+	// view takes what the matrices of the instances give to the view: the identity for the matrices that are made for the frame,
+	// which give it already, and the camera for the retained ones (retained.go), which are relative to an anchor near the eye.
+	view: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -9966,6 +10365,7 @@ struct Frame {
     float4 params;
     float4 planes[6];
     float4 section;
+    row_major float4x4 view;
 };
 
 struct Item {
@@ -10670,6 +11070,7 @@ struct Frame {
     metal::float4 params;
     type_8 planes;
     metal::float4 section;
+    metal::float4x4 view;
 };
 struct Item {
     metal::float4x4 mv;
@@ -11420,6 +11821,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct VOut {
     vec4 clip;
@@ -11616,7 +12018,7 @@ void main() {
 				{Name: "extra", Location: 13, Type: gpu.ShaderTypeFloat32x4},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "joint_matrices", Group: 2, Binding: 5, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_2_binding_5_vs", Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 5}, MetalIndex: 8},
 				{Name: "morph_weights", Group: 2, Binding: 6, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_2_binding_6_vs", Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 6}, MetalIndex: 9},
 				{Name: "morph_deltas", Group: 3, Binding: 0, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_3_binding_0_vs", Register: gpu.ShaderRegister{Class: "t", Space: 3, Index: 0}, MetalIndex: 10},
@@ -11639,6 +12041,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct TexSlot {
     vec4 a;
@@ -12134,7 +12537,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "material", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 224, GLName: "Material_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "tex_base", Group: 1, Binding: 1, Kind: gpu.BindingSampledTexture, GLName: "_group_1_binding_1_fs", GLSampler: &gpu.BindingRef{Group: 1, Binding: 6}, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 1}, MetalIndex: 0},
 				{Name: "tex_mr", Group: 1, Binding: 2, Kind: gpu.BindingSampledTexture, GLName: "_group_1_binding_2_fs", GLSampler: &gpu.BindingRef{Group: 1, Binding: 7}, Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 2}, MetalIndex: 1},
@@ -12190,6 +12593,9 @@ struct Frame {
 	planes: array<vec4<f32>, 6>,
 	// section is the number of planes in x.
 	section: vec4<f32>,
+	// view takes what the matrices of the instances give to the view: the identity for the matrices that are made for the frame,
+	// which give it already, and the camera for the retained ones (retained.go), which are relative to an anchor near the eye.
+	view: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -12273,6 +12679,7 @@ struct Frame {
     float4 params;
     float4 planes[6];
     float4 section;
+    row_major float4x4 view;
 };
 
 struct Item {
@@ -12417,6 +12824,7 @@ struct Frame {
     metal::float4 params;
     type_4 planes;
     metal::float4 section;
+    metal::float4x4 view;
 };
 struct Item {
     metal::float4x4 mv;
@@ -12563,6 +12971,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -12606,7 +13015,7 @@ void main() {
 				{Name: "p", Location: 0, Type: gpu.ShaderTypeFloat32x3},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "item", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_1Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 			},
 		},
@@ -12627,6 +13036,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -12705,7 +13115,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "item", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 			},
 		},
@@ -12745,6 +13155,9 @@ struct Frame {
 	planes: array<vec4<f32>, 6>,
 	// section is the number of planes in x.
 	section: vec4<f32>,
+	// view takes what the matrices of the instances give to the view: the identity for the matrices that are made for the frame,
+	// which give it already, and the camera for the retained ones (retained.go), which are relative to an anchor near the eye.
+	view: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -12892,6 +13305,7 @@ struct Frame {
     float4 params;
     float4 planes[6];
     float4 section;
+    row_major float4x4 view;
 };
 
 struct Item {
@@ -13148,6 +13562,7 @@ struct Frame {
     metal::float4 params;
     type_4 planes;
     metal::float4 section;
+    metal::float4x4 view;
 };
 struct Item {
     metal::float4x4 mv;
@@ -13441,6 +13856,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -13517,7 +13933,7 @@ void main() {
 				{Name: "corner", Location: 1, Type: gpu.ShaderTypeFloat32x2},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "point", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 32, GLName: "PointMaterial_block_1Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "item", Group: 2, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_2Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 2, Index: 0}, MetalIndex: 2},
 			},
@@ -13539,6 +13955,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -13618,7 +14035,7 @@ void main() {
 				{Name: "color", Location: 3, Type: gpu.ShaderTypeFloat32x4},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "point", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 32, GLName: "PointMaterial_block_1Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "item", Group: 2, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_2Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 2, Index: 0}, MetalIndex: 2},
 			},
@@ -13640,6 +14057,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -13719,7 +14137,7 @@ void main() {
 				{Name: "index", Location: 2, Type: gpu.ShaderTypeFloat32},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "point", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 32, GLName: "PointMaterial_block_1Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "item", Group: 2, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_2Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 2, Index: 0}, MetalIndex: 2},
 			},
@@ -13741,6 +14159,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -13835,7 +14254,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "point", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 32, GLName: "PointMaterial_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "item", Group: 2, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_2Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 2, Index: 0}, MetalIndex: 2},
 			},
@@ -13857,6 +14276,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -13959,7 +14379,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "point", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 32, GLName: "PointMaterial_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "item", Group: 2, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_2Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 2, Index: 0}, MetalIndex: 2},
 			},
@@ -14007,6 +14427,9 @@ struct Frame {
 	planes: array<vec4<f32>, 6>,
 	// section is the number of planes in x.
 	section: vec4<f32>,
+	// view takes what the matrices of the instances give to the view: the identity for the matrices that are made for the frame,
+	// which give it already, and the camera for the retained ones (retained.go), which are relative to an anchor near the eye.
+	view: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -14292,6 +14715,7 @@ struct Frame {
     float4 params;
     float4 planes[6];
     float4 section;
+    row_major float4x4 view;
 };
 
 struct Item {
@@ -14732,6 +15156,7 @@ struct Frame {
     metal::float4 params;
     type_4 planes;
     metal::float4 section;
+    metal::float4x4 view;
 };
 struct Item {
     metal::float4x4 mv;
@@ -15204,6 +15629,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -15242,7 +15668,7 @@ void main() {
 				{Name: "p", Location: 0, Type: gpu.ShaderTypeFloat32x3},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "item", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_1Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 			},
 		},
@@ -15263,6 +15689,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -15294,7 +15721,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "item", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 			},
 		},
@@ -15344,6 +15771,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -15454,7 +15882,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "item", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 			},
 		},
@@ -15496,6 +15924,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -15696,7 +16125,7 @@ void main() {
 				{Name: "corner", Location: 3, Type: gpu.ShaderTypeFloat32x2},
 			},
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "item", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_1Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 			},
 		},
@@ -15717,6 +16146,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -15805,7 +16235,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "item", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 			},
 		},
@@ -15847,6 +16277,9 @@ struct Frame {
 	planes: array<vec4<f32>, 6>,
 	// section is the number of planes in x.
 	section: vec4<f32>,
+	// view takes what the matrices of the instances give to the view: the identity for the matrices that are made for the frame,
+	// which give it already, and the camera for the retained ones (retained.go), which are relative to an anchor near the eye.
+	view: mat4x4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> frame: Frame;
@@ -15946,6 +16379,7 @@ struct Frame {
     float4 params;
     float4 planes[6];
     float4 section;
+    row_major float4x4 view;
 };
 
 struct Item {
@@ -16167,6 +16601,7 @@ struct Frame {
     metal::float4 params;
     type_4 planes;
     metal::float4 section;
+    metal::float4x4 view;
 };
 struct Item {
     metal::float4x4 mv;
@@ -16406,6 +16841,7 @@ struct Frame {
     vec4 params;
     vec4 planes[6];
     vec4 section;
+    mat4x4 view;
 };
 struct Item {
     mat4x4 mv;
@@ -16518,7 +16954,7 @@ void main() {
 
 `,
 			Bindings: []gpu.ShaderBinding{
-				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 384, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
 				{Name: "item", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 112, GLName: "Item_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
 				{Name: "mask", Group: 1, Binding: 1, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_1_binding_1_fs", Register: gpu.ShaderRegister{Class: "t", Space: 1, Index: 1}, MetalIndex: 0},
 			},

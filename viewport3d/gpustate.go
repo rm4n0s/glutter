@@ -12,7 +12,7 @@ import (
 
 // The sizes of the uniform data, as the shaders declare them (std140-like: a vec4 is 16 bytes).
 const (
-	frameUniformSize   = 384
+	frameUniformSize   = 448
 	surfaceUniformSize = 48
 	lineUniformSize    = 64
 	pointUniformSize   = 32
@@ -27,8 +27,13 @@ const (
 	uniformAlign = 256
 	// frameSectionOffset is where the section planes are in the frame's data, then their number.
 	frameSectionOffset = 272
+	// frameViewOffset is where the matrix of the view is in the frame's data (common.wgsl.inc).
+	frameViewOffset = 384
+	// retainedFrame is where the frame's data of the retained items are in the uniform buffer: the frame's, with the camera in the
+	// matrix of the view (retained.go).
+	retainedFrame = 2 * uniformAlign
 	// itemBase is where the records of the lines and points start in the uniform buffer, after the frame's data.
-	itemBase = 2 * uniformAlign
+	itemBase = 4 * uniformAlign
 )
 
 // pipeKind is which shader a pipeline runs.
@@ -59,6 +64,8 @@ const (
 	pipeShadowSimple
 	pipeShadowFull
 	pipeTonemap
+	// pipeMerged draws the merged meshes of the retained items (retained.go).
+	pipeMerged
 )
 
 // pipeKey is what tells the pipelines of a renderer apart.
@@ -118,7 +125,7 @@ func (r *Renderer) makePipeline(k pipeKey) (*gpu.RenderPipeline, error) {
 			return nil, err
 		}
 	}
-	if k.kind >= pipePBR {
+	if k.kind >= pipePBR && k.kind <= pipeTonemap {
 		if err := r.ensurePBRModules(); err != nil {
 			return nil, err
 		}
@@ -142,6 +149,22 @@ func (r *Renderer) makePipeline(k pipeKey) (*gpu.RenderPipeline, error) {
 		desc.Vertex = gpu.VertexState{Module: r.mods.mesh, EntryPoint: variantEntries[k.variant], Buffers: triangleLayouts(k.variant)}
 		desc.Fragment = gpu.FragmentState{Module: r.mods.mesh, EntryPoint: "fs_main", Targets: []gpu.ColorTargetState{target}}
 		desc.Primitive = gpu.PrimitiveState{CullMode: cull}
+	case pipeMerged:
+		depth.DepthWriteEnabled = true
+		if !k.noCull {
+			desc.Primitive = gpu.PrimitiveState{CullMode: gpu.CullModeBack}
+		} else {
+			desc.Primitive = gpu.PrimitiveState{CullMode: gpu.CullModeNone}
+		}
+		desc.Label = "viewport3d merged triangles"
+		entry, buffers := "vs_merged_p", triangleLayouts(k.variant)
+		if k.variant != 0 {
+			entry = "vs_merged_pn"
+		}
+		// The number of the item is in place of the instance.
+		buffers[len(buffers)-1] = gpu.VertexBufferLayout{ArrayStride: 4, Attributes: []gpu.VertexAttribute{{ShaderLocation: 9, Format: gpu.VertexFormatUint32}}}
+		desc.Vertex = gpu.VertexState{Module: r.mods.mesh, EntryPoint: entry, Buffers: buffers}
+		desc.Fragment = gpu.FragmentState{Module: r.mods.mesh, EntryPoint: "fs_main", Targets: []gpu.ColorTargetState{target}}
 	case pipeLines:
 		target.Blend = premult
 		if k.noDepthTest {
