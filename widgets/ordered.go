@@ -1,27 +1,46 @@
 package widgets
 
+// smallOrdered is the most entries that an orderedSet or an orderedMap holds in a slice alone,
+// searched in order; past it they also keep a map. Most hold one to three (the inherited widgets
+// an element depends on, the aspects of a model it depends on): a map for each would be most of
+// what a short Text keeps (step 72.6).
+const smallOrdered = 8
+
 // orderedSet is a set that keeps the order of insertion, so that the messages
 // and the processing order of the framework do not depend on map iteration.
 type orderedSet[T comparable] struct {
 	items []T
-	set   map[T]struct{}
+	set   map[T]struct{} // when there are more than smallOrdered items
 }
 
 func (s *orderedSet[T]) add(v T) bool {
-	if _, ok := s.set[v]; ok {
+	if s.has(v) {
 		return false
 	}
-	if s.set == nil {
-		s.set = map[T]struct{}{}
-	}
-	s.set[v] = struct{}{}
 	s.items = append(s.items, v)
+	switch {
+	case s.set != nil:
+		s.set[v] = struct{}{}
+	case len(s.items) > smallOrdered:
+		s.set = make(map[T]struct{}, len(s.items))
+		for _, x := range s.items {
+			s.set[x] = struct{}{}
+		}
+	}
 	return true
 }
 
 func (s *orderedSet[T]) has(v T) bool {
-	_, ok := s.set[v]
-	return ok
+	if s.set != nil {
+		_, ok := s.set[v]
+		return ok
+	}
+	for _, x := range s.items {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *orderedSet[T]) len() int { return len(s.items) }
@@ -34,33 +53,75 @@ func (s *orderedSet[T]) clear() {
 // orderedMap is a map that keeps the order in which keys were first put.
 type orderedMap[K comparable, V any] struct {
 	keys []K
-	m    map[K]V
+	vals []V
+	idx  map[K]int // the index of each key, when there are more than smallOrdered
+}
+
+// index returns the index of the key in keys, or -1.
+func (m *orderedMap[K, V]) index(k K) int {
+	if m.idx != nil {
+		if i, ok := m.idx[k]; ok {
+			return i
+		}
+		return -1
+	}
+	for i, x := range m.keys {
+		if x == k {
+			return i
+		}
+	}
+	return -1
 }
 
 func (m *orderedMap[K, V]) get(k K) (V, bool) {
-	v, ok := m.m[k]
-	return v, ok
+	if i := m.index(k); i >= 0 {
+		return m.vals[i], true
+	}
+	var zero V
+	return zero, false
 }
 
 func (m *orderedMap[K, V]) put(k K, v V) {
-	if m.m == nil {
-		m.m = map[K]V{}
+	if i := m.index(k); i >= 0 {
+		m.vals[i] = v
+		return
 	}
-	if _, ok := m.m[k]; !ok {
-		m.keys = append(m.keys, k)
+	m.keys = append(m.keys, k)
+	m.vals = append(m.vals, v)
+	switch {
+	case m.idx != nil:
+		m.idx[k] = len(m.keys) - 1
+	case len(m.keys) > smallOrdered:
+		m.reindex()
 	}
-	m.m[k] = v
+}
+
+// reindex makes the map of the indices of the keys again.
+func (m *orderedMap[K, V]) reindex() {
+	m.idx = make(map[K]int, len(m.keys))
+	for i, x := range m.keys {
+		m.idx[x] = i
+	}
 }
 
 func (m *orderedMap[K, V]) remove(k K) {
-	if _, ok := m.m[k]; !ok {
+	i := m.index(k)
+	if i < 0 {
 		return
 	}
-	delete(m.m, k)
-	for i, x := range m.keys {
-		if x == k {
-			m.keys = append(m.keys[:i], m.keys[i+1:]...)
-			break
+	// The last places are cleared, so that the arrays do not keep what was removed.
+	n := len(m.keys) - 1
+	copy(m.keys[i:], m.keys[i+1:])
+	copy(m.vals[i:], m.vals[i+1:])
+	var zeroK K
+	var zeroV V
+	m.keys[n], m.vals[n] = zeroK, zeroV
+	m.keys, m.vals = m.keys[:n], m.vals[:n]
+	if m.idx != nil {
+		if len(m.keys) <= smallOrdered {
+			m.idx = nil
+		} else {
+			m.reindex()
 		}
 	}
 }
@@ -68,6 +129,5 @@ func (m *orderedMap[K, V]) remove(k K) {
 func (m *orderedMap[K, V]) len() int { return len(m.keys) }
 
 func (m *orderedMap[K, V]) clear() {
-	m.keys = nil
-	m.m = nil
+	m.keys, m.vals, m.idx = nil, nil, nil
 }

@@ -12,8 +12,7 @@ import (
 //
 // Flutter: widgets/framework.dart Element.doesDependOnInheritedElement
 func (b *ElementBase) DoesDependOnInheritedElement(ancestor Element) bool {
-	_, ok := b.dependencies[ancestor]
-	return ok
+	return b.dependencies.has(ancestor)
 }
 
 // DependOnInheritedElement registers this element as a dependent of the
@@ -21,12 +20,7 @@ func (b *ElementBase) DoesDependOnInheritedElement(ancestor Element) bool {
 //
 // Flutter: widgets/framework.dart Element.dependOnInheritedElement
 func (b *ElementBase) DependOnInheritedElement(ancestor InheritedElementSelf, aspect any) Widget {
-	if b.dependencies == nil {
-		b.dependencies = map[Element]struct{}{}
-	}
-	if _, ok := b.dependencies[ancestor]; !ok {
-		b.dependencies[ancestor] = struct{}{}
-	}
+	b.dependencies.add(ancestor)
 	ancestor.UpdateDependencies(b.self, aspect)
 	return ancestor.AsElement().widget
 }
@@ -49,10 +43,7 @@ func (b *ElementBase) inheritedElementOfType(t reflect.Type) Element {
 //
 // Flutter: widgets/framework.dart Element._dependencies
 func (b *ElementBase) DebugDependencies() []Element {
-	out := make([]Element, 0, len(b.dependencies))
-	for d := range b.dependencies {
-		out = append(out, d)
-	}
+	out := append([]Element(nil), b.dependencies.items...)
 	sortElementsByShortName(out)
 	return out
 }

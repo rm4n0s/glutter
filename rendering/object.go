@@ -634,8 +634,15 @@ func (b *RenderObjectBase) Attach(owner *PipelineOwner) {
 		b.needsPaint = false
 		b.MarkNeedsPaint()
 	}
-	if sem := b.semantics(); sem.configProv.effective().IsSemanticBoundary() && (sem.parentDataDirty() || !sem.built) {
-		b.self.MarkNeedsSemanticsUpdate()
+	// Deviation: Flutter asks the semantics of every object it attaches, which makes its
+	// configuration, and then MarkNeedsSemanticsUpdate does nothing when no semantics are asked
+	// for. Without a semantics owner the question is not asked, so that an app without assistive
+	// technology does not keep a configuration for each render object (step 72.6); the tree is
+	// marked whole when semantics are asked for (scheduleInitialSemantics).
+	if owner != nil && owner.semanticsOwner != nil {
+		if sem := b.semantics(); sem.configProv.effective().IsSemanticBoundary() && (sem.parentDataDirty() || !sem.built) {
+			b.self.MarkNeedsSemanticsUpdate()
+		}
 	}
 	if b.model != nil {
 		b.model.attachChildren(owner)

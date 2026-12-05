@@ -3,6 +3,7 @@ package widgets
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/rm4n0s/errors"
@@ -214,7 +215,7 @@ type ElementBase struct {
 	// The inherited widgets above this element, by type, and the ones this
 	// element depends on.
 	inheritedElements          map[reflect.Type]Element
-	dependencies               map[Element]struct{}
+	dependencies               orderedSet[Element]
 	hadUnsatisfiedDependencies bool
 	// forgottenWithGlobalKey are the children with a global key that moved to
 	// another parent; their reservations are released when this element updates.
@@ -589,11 +590,8 @@ func (b *ElementBase) DebugFillProperties(properties *foundation.DiagnosticPrope
 		d.DebugFillProperties(properties)
 	}
 	properties.Add(foundation.NewFlagProperty("dirty", foundation.Some(b.dirty), foundation.FlagPropertyOpts{IfTrue: "dirty"}))
-	if len(b.dependencies) > 0 {
-		deps := make([]Element, 0, len(b.dependencies))
-		for d := range b.dependencies {
-			deps = append(deps, d)
-		}
+	if b.dependencies.len() > 0 {
+		deps := slices.Clone(b.dependencies.items)
 		sortElementsByShortName(deps)
 		descriptions := make([]string, len(deps))
 		for i, d := range deps {

@@ -1150,3 +1150,107 @@ the rest of the frame is the platform's: the Wayland events and the frame callba
 of boxes leaves the raster cache out, and one in which the list scrolls by a fraction of a pixel (a fling that slows down, a trackpad)
 is drawn as before.
 
+
+## The memory of an app (step 72.6)
+
+Where the memory of the 2D benchmark app goes. `benchmarks/ui/glutter` with `GLUTTER_BENCH_MEMREPORT=1` prints the Go runtime's account
+after two collections and the resident memory of each mapping of `/proc/self/smaps` (`=all` lists every mapping). The setup: Linux, a
+headless sway at 60 Hz, a window of 1280x800, Vulkan on the Radeon 680M (RADV), the build of the step, 2026-12-05. MB of resident
+memory:
+
+| Part | Empty window (one bar) | 480 changing texts | The list | 2,000 short texts |
+|---|---|---|---|---|
+| Resident memory of the process (`rss_mb`) | 76 to 80 | 97 to 101 | 87 to 90 | 108 to 112 |
+| The Go heap: live objects | 1.2 | 9.2 | 4.8 | 14.6 to 15.0 |
+| The Go heap: free, kept for the next cycle of the collector | 1.0 to 1.2 | 5.6 to 7.4 | 1.8 to 2.2 | 12.7 to 15.5 |
+| All anonymous memory (the Go heap, its spans' gaps, stacks and metadata, and the driver's own) | 6.4 to 6.8 | 20.7 to 25.3 | 14.2 to 14.5 | 29.3 to 32.4 |
+| The program: code / read-only data, tables and types / data (the embedded fonts) | 10.0 / 10.9 / 2.0 | 10.4 / 11.6 / 2.0 | 10.4 / 11.6 / 2.0 | 10.4 / 11.4 / 2.0 |
+| `libLLVM.so` (code and data), which RADV links on this machine | 24.1 | 24.1 | 24.1 | 24.1 |
+| `libvulkan_radeon.so`, `libvulkan_lvp.so` (the loader loads every driver), the Vulkan loader | 5.0, 2.5, 0.6 | the same | the same | the same |
+| The C heap (`[heap]`: the drivers, libwayland, fontconfig) | 2.5 | 3.2 | 3.2 | 3.2 |
+| `libc`, `libstdc++`, glib, libxml2 and the rest | 5 | 5 | 5 | 5 |
+
+The GPU's buffers and textures are not counted in the resident memory of the process: their mappings of `/dev/dri/renderD128` count
+0 KB. This machine's GPU has no memory of its own, though, so they do take the system's memory.
+
+**The renderers** (task 4). The same app with `GLUTTER_RENDERER` set, in resident MB:
+
+| | Empty window | 2,000 short texts | What it adds |
+|---|---|---|---|
+| `soft` (the software renderer into `wl_shm`) | 54 | 86 | the 7.8 MB of the window's shared memory (`memfd:glutter-shm`); a Go heap 3 to 4 MB larger (the rasterizer's buffers) |
+| `vulkan` (the default) | 76 | 108 | 29 MB of the driver: RADV with the `libLLVM` that it links (24 MB), lavapipe, the loader |
+| `gles` (radeonsi) | 119 to 126 | 156 to 161 | 50 to 55 MB of the driver: `libgallium` (16 MB) and `libLLVM` (34 MB resident here); also 18 to 22 MB more anonymous memory and 7 MB more C heap that the GL driver takes |
+
+So the Vulkan driver costs about 22 MB in an empty window and GL about 65 MB. Neither is Glutter's to fix.
+`VK_LOADER_DRIVERS_DISABLE='*lvp*'` leaves lavapipe out and saves 2.5 MB; `libLLVM` belongs to RADV here and stays. The `gles`
+renderer took 10 to 12 ms of CPU for a frame of the scene of 2,000 texts, against 2.3 ms for `vulkan`, because it draws every frame
+whole. Step 72.7 looks at that together with the web, whose WebGL 2 renderer shares that code.
+
+**What one short text keeps** (task 2). The measure is `widgets.TestAShortTextKeepsLittle`: a tree of 10,000 `Text`s of one or two
+characters in `SizedBox`es, against the same window with none, after two collections (`TEXT_MEMORY_PROFILE=dir` writes the two heap
+profiles). A short text went from 10,644 bytes in 72 objects to 5,929 bytes in 50, in three changes:
+
+1. 10,644 → 6,482 bytes. The semantics configuration of each render object was 2.6 KB of a text. It is no longer made when a render
+   object is attached and nothing asks for semantics (no `SemanticsOwner`), only at the first `MarkNeedsSemanticsUpdate` once
+   semantics are turned on (a deviation, SPEC §12.10). The rest of the drop came from the dependencies on inherited widgets: an
+   element's set of them, and the inherited element's map of its dependents with their aspects. These are now a slice for up to 8
+   entries, and a map only past that (`orderedSet`, `orderedMap`).
+2. 6,482 → 6,158 bytes. Each paragraph kept its own resolved text style (`ParagraphBuilder.PushStyle`, 305 bytes). The paragraphs now
+   share one copy of each style (`ui.TextStyleTable`, which the text engine keeps).
+3. 6,158 → 5,929 bytes. The font tables (below). This is a cost paid once, which the measure spreads over the texts.
+
+What a short text keeps now, by object (bytes for each text, from the profile):
+
+| Object | Bytes |
+|---|---|
+| The paragraph of the text engine: its struct (718), its line (234), its run and glyphs (216), the analysis and its pieces (180), the pieces cut from runs for the line (105), the segments and breaks (62) | 1,530 |
+| The render objects: `RenderParagraph` (625), `RenderConstrainedBox` (313), the parent data of the row (79), the rest of a layout (93) | 1,110 |
+| The elements: of `RichText` (372), of `SizedBox` (281), of `Text` (234) | 887 |
+| The widgets: `Text` (313), `RichText` (281), `TextSpan` (219), `SizedBox` (63) | 876 |
+| The dependencies on inherited widgets (`MediaQuery`, `DefaultTextStyle` and the like): the inherited elements' records of the text and its aspects, the element's set | 394 |
+| `TextPainter` (281) and its layout cache (109) | 390 |
+| The `ui.Paragraph` and what built it: the paragraph style (125), the content and the builder's runs (101), the wrapper (31), the style of the painter (16) | 273 |
+| The picture's operation, the glyphs parsed for the digits, and the rest | about 470 |
+
+What is left follows the shape of Flutter's tree: four widgets, three elements and two render objects for a text in a box, each with
+its fields. Nothing is out of proportion any more. No buffer keeps spare capacity for good, the string is not copied for each layer of
+the stack, and the analysis that a paragraph keeps is what a layout at another width and the hit tests need.
+
+**The font tables.** A face of a font in memory (the bundled Roboto, or a font loaded at run time) kept a copy of the tables it parsed.
+Now `third_party/typesetting` gives a table of an `opentype.BytesResource` as a part of the font's bytes (`internal/text.memFont`):
+
+- opening Roboto held 3.9 MB and holds 1.6 MB now (`internal/text.TestOpeningAVariableFontKeepsLittle`, whose bound is now the size of
+  the file);
+- checking a bundled font when it is registered no longer reads all of it, so the resident data of the program went from 4.5 to 2.0 MB.
+
+The benchmark app's texts use the system's sans-serif font. That font is read from a file, which still copies its tables.
+
+**What the renderer keeps** (task 3). Its CPU side is small: 512 KB of staging bytes for the frames in flight in the scene of 2,000
+texts, and 430 KB of arrays in the frame builder. Several things grew for the largest frame and were never given back: the buffers of
+the frames in flight, the staging bytes, the uniform ring, the frame builder's arrays, and the texture through which a scroll moves
+pixels. Now:
+
+- each of them watches 120 of its own frames. When it is four times larger than the most those frames used (and larger than 64 KB),
+  it is given back for one of twice that size;
+- the scroll texture is only as large as the part that scrolled (not the whole window), and it is given back after 120 frames without
+  a scroll.
+
+`explicit.TestAQuietRendererGivesBackWhatItsLargestFrameNeeded` checks it: the buffers of a frame of 20,000 shapes, 7.8 MB, go back to
+263 KB after quiet frames. An app that draws nothing draws no frame, so it gives nothing back until it draws again; the caches of masks
+and images work the same way (`gpu.IdleFrames`). The atlas pages and the pipeline cache are kept: the atlas gives back its pages by its
+own rules (step 29.21), and the pipelines are what the next frame needs.
+
+**The goal** was 100 MB or less for the app with 2,000 short texts (1.19: 131 MB). It takes 108 to 112 MB. What is left, and why it
+stays:
+
+- **The Go collector's room.** With `GOGC=100` the heap grows to twice the live heap before a collection, so the 12 MB of live objects
+  of 2,000 texts (and 3 MB of the rest) take about 30 MB. `GOGC=50` gives 106 MB and `GOGC=25` gives 102 MB, for 15% and 35% more CPU
+  time in a frame. An app can set this (`debug.SetGCPercent`, or `GOMEMLIMIT`); Glutter does not set it for the app.
+- **The program.** 23 to 24 MB of code, tables and data are resident, out of a 47 MB binary (Flutter's widgets, Material and
+  Cupertino, the text engine, the renderers of every platform). The kernel maps what the start touches.
+- **The driver.** 29 MB for RADV with its LLVM and lavapipe. The other toolkits that draw with Vulkan pay this too (egui and iced
+  through wgpu), and GTK pays as much for GL.
+
+The memory row of `docs/BENCHMARKS.md` was measured again with `benchmarks/ui/run.sh` (three runs of each scene). For the changing
+texts, the list and the static texts: 1.19 (the build of `step-72.1`) took 109 to 110, 88 to 89 and 130 to 133 MB; the build of the
+step took 97, 87 and 108 to 109 MB.

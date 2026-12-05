@@ -69,7 +69,9 @@ ms of a frame). One bar among 2,000 texts: 3.37 → 2.76 ms with the groups of o
 the step's, one session; the renderer's share of a frame 1.54 → 0.76 ms, the damage tracker's 0.67 → 0.06 ms), and 13.6 → 13.0 ms for the
 480 changing texts; with the bar in a `RepaintBoundary`, 1.7 ms either way. The list that scrolls: 1.98 → 1.78 ms with the kept
 commands and the scroll of the kept frame of step 72.5 (the build of `step-72.4` against the step's, one session); unthrottled, 0.88 →
-0.70 ms a frame.
+0.70 ms a frame. The memory of the process (step 72.6, `benchmarks/ui/run.sh`, three runs; the build of `step-72.1` against the
+step's): 109 to 110 → 97 MB for the changing texts, 88 to 89 → 87 MB for the list, 130 to 133 → 108 to 109 MB for the 2,000 texts, of
+which a short text keeps 5.9 KB where it kept 10.6. Where the rest goes is in `docs/PERFORMANCE.md` ("The memory of an app").
 
 **The slowest frames** (step 72.1). The averages above hide a frame that comes late now and then, such as one that waits for the
 garbage collector. Each app also measures the time between two frames: Glutter and Flutter from the times at which their frames were

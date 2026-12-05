@@ -125,10 +125,12 @@ type window struct {
 	kept *gpu.KeptCommands
 	// scene is the scene of the last frame, and pixelsKept says that frame holds its pixels, so that
 	// a frame that only scrolled moves them (gpu.FindScroll); scratch is the texture they are moved
-	// through.
-	scene      *ui.Scene
-	pixelsKept bool
-	scratch    Texture
+	// through, as large as the largest part moved, and sinceScroll the frames since the last that
+	// did: after shrinkWindow of them the texture is given back (step 72.6).
+	scene       *ui.Scene
+	pixelsKept  bool
+	scratch     Texture
+	sinceScroll int
 }
 
 // invalidate forgets the last frame: the next one is drawn and presented whole.
@@ -416,7 +418,13 @@ func (r *Renderer) frame(w *window, fb *frameBuilder, width, height int, damage 
 	bg := r.background()
 
 	// The pixels of the last frame that a scroll moved, then the background of the part, then the scene.
+	w.sinceScroll++
+	if scroll == nil && w.sinceScroll >= shrinkWindow && w.scratch != nil {
+		w.scratch.Destroy() // the GPU finishes the frames that use it first
+		w.scratch = nil
+	}
 	if scroll != nil {
+		w.sinceScroll = 0
 		if err := r.moveKept(enc, w, *scroll, width, height); err != nil {
 			_ = enc.Submit()
 			return nil, err
@@ -620,21 +628,23 @@ func subtractRect(b, a image.Rectangle) []image.Rectangle {
 // moveKept moves the pixels of the last frame inside the clip of a scroll, through the scratch texture of the window (a copy cannot
 // read and write overlapping parts of one texture).
 func (r *Renderer) moveKept(enc Encoder, w *window, s gpu.Scroll, width, height int) error {
-	if w.scratch == nil || w.scratch.Desc().Width != width || w.scratch.Desc().Height != height {
+	delta := image.Pt(s.DX, s.DY)
+	dst := s.Clip.Intersect(s.Clip.Add(delta)).Intersect(image.Rect(0, 0, width, height))
+	if dst.Empty() {
+		return nil
+	}
+	if w.scratch == nil || w.scratch.Desc().Width < dst.Dx() || w.scratch.Desc().Height < dst.Dy() {
+		sw, sh := dst.Dx(), dst.Dy()
 		if w.scratch != nil {
+			sw, sh = max(sw, w.scratch.Desc().Width), max(sh, w.scratch.Desc().Height)
 			w.scratch.Destroy()
 		}
-		t, err := r.dev.NewTexture(TextureDesc{Width: width, Height: height, Format: TextureFormatRGBA8Unorm, MipLevels: 1, Usage: TextureCopySource})
+		t, err := r.dev.NewTexture(TextureDesc{Width: sw, Height: sh, Format: TextureFormatRGBA8Unorm, MipLevels: 1, Usage: TextureCopySource})
 		if err != nil {
 			w.scratch = nil
 			return err
 		}
 		w.scratch = t
-	}
-	delta := image.Pt(s.DX, s.DY)
-	dst := s.Clip.Intersect(s.Clip.Add(delta)).Intersect(image.Rect(0, 0, width, height))
-	if dst.Empty() {
-		return nil
 	}
 	enc.CopyTexture(w.frame, dst.Sub(delta), w.scratch, image.Point{})
 	enc.CopyTexture(w.scratch, image.Rect(0, 0, dst.Dx(), dst.Dy()), w.frame, dst.Min)

@@ -52,6 +52,8 @@ type Engine struct {
 
 	// shapes caches the glyphs of the runs that paragraphs shape (shapecache.go).
 	shapes *shapeCache
+	// styles keeps one copy of each text style of the paragraphs (ui.TextStyleTabler, step 72.6).
+	styles *ui.TextStyleTable
 	// analyses caches what is found out about a text before it is shaped (analysis.go).
 	analyses    *lruCache[string, *analysis]
 	analysisBuf []byte
@@ -147,9 +149,13 @@ func (e *Engine) LoadFontFromList(list []byte, family string) error {
 //
 // Flutter: no counterpart
 func NewEngine(ctx context.Context, fonts *text.Collection, opts ...EngineOpts) *Engine {
-	return &Engine{ctx: ctx, fonts: fonts, opts: oneOpts(opts), byStyle: map[string]*styleFonts{}, shapes: newShapeCache(), analyses: newWeightedLRU(maxAnalyses, maxAnalysisBytes, weighAnalysis),
+	return &Engine{ctx: ctx, fonts: fonts, opts: oneOpts(opts), byStyle: map[string]*styleFonts{}, shapes: newShapeCache(), styles: ui.NewTextStyleTable(), analyses: newWeightedLRU(maxAnalyses, maxAnalysisBytes, weighAnalysis),
 		paths: newLRU[glyphKey, *ui.Path](maxCachedGlyphs), inks: newLRU[inkKey, *ui.GlyphInk](maxCachedGlyphs), pictures: newLRU[colorKey, *ui.Picture](maxCachedGlyphs)}
 }
+
+// TextStyles returns the table that keeps one copy of each text style of the paragraphs that the
+// engine's builders make (ui.TextStyleTabler).
+func (e *Engine) TextStyles() *ui.TextStyleTable { return e.styles }
 
 func (e *Engine) fontError(err error) {
 	if e.opts.OnFontError != nil {

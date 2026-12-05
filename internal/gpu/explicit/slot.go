@@ -19,9 +19,25 @@ const (
 	maxUniformWindow = 1024
 )
 
+// shrinkWindow is the number of frames over which the renderer watches the most that its buffers held: a buffer
+// that is four times larger than that, and larger than minDynamicBuffer, is given back for one of twice the most,
+// so that a quiet app does not keep the memory of its largest frame for good (step 72.6).
+const shrinkWindow = 120
+
+// shrunk returns the capacity that a buffer of capacity bytes that held at most peak bytes in the last window
+// gets, which is capacity when the buffer is not too large.
+func shrunk(capacity, peak int) int {
+	target := max(2*peak, minDynamicBuffer)
+	if capacity < 2*target {
+		return capacity
+	}
+	return target
+}
+
 // frameSlot is the dynamic buffers of one frame in flight: the instance data of the frame's
 // shapes, and the ring of uniforms addressed with dynamic offsets (SPEC §9.3 "Frames").
-// The buffers grow when a frame needs more and are never shrunk.
+// The buffers grow when a frame needs more, and shrink when the frames of a window
+// (shrinkWindow) needed much less.
 type frameSlot struct {
 	instances Buffer
 	instCap   int
@@ -33,6 +49,39 @@ type frameSlot struct {
 	ring []byte
 	// stage holds the bytes of the instances while they are written to the buffer.
 	stage []byte
+
+	// frames is the number of frames of the window so far, and peakInst and peakUni the most
+	// bytes of instances and of uniforms that one of them needed.
+	frames            int
+	peakInst, peakUni int
+	// wantInst and wantUni are the sizes of the buffers that replace those that shrink gave back,
+	// for the next ensure.
+	wantInst, wantUni int
+}
+
+// shrink gives back the memory of the slot that the frames of the last window did not need,
+// at the end of the window. inst and uni are what the frame being uploaded needs.
+func (s *frameSlot) shrink(inst, uni int) {
+	s.frames++
+	s.peakInst, s.peakUni = max(s.peakInst, inst), max(s.peakUni, uni)
+	if s.frames < shrinkWindow {
+		return
+	}
+	if n := shrunk(s.instCap, s.peakInst); n < s.instCap {
+		s.instances.Destroy() // the GPU finishes the frames that use it first
+		s.instances, s.instCap, s.wantInst = nil, 0, n
+	}
+	if n := shrunk(s.uniCap, s.peakUni); n < s.uniCap {
+		s.uniforms.Destroy()
+		s.uniforms, s.uniCap, s.wantUni = nil, 0, n
+	}
+	if n := shrunk(cap(s.stage), s.peakInst); n < cap(s.stage) {
+		s.stage = nil
+	}
+	if n := shrunk(cap(s.ring), s.peakUni); n < cap(s.ring) {
+		s.ring = append(make([]byte, 0, n), s.ring...)
+	}
+	s.frames, s.peakInst, s.peakUni = 0, 0, 0
 }
 
 // ensure makes the buffer big enough for need bytes, replacing it (the GPU finishes the
@@ -79,6 +128,11 @@ func (r *Renderer) upload(s *frameSlot, data *[numPipes][]float32) (base [numPip
 		base[p] = total
 		total += 4 * len(data[p])
 	}
+	uni := 0
+	if len(s.ring) > 0 {
+		uni = len(s.ring) + maxUniformWindow
+	}
+	s.shrink(total, uni)
 	// The bytes are staged in a buffer the slot keeps, so that a frame allocates none for them;
 	// the device copies what WriteBuffer is given.
 	if cap(s.stage) < total {
@@ -89,17 +143,19 @@ func (r *Renderer) upload(s *frameSlot, data *[numPipes][]float32) (base [numPip
 		putFloats(all[base[p]:], data[p])
 	}
 	if len(all) > 0 {
-		if err := r.ensure(&s.instances, &s.instCap, len(all), BufferVertex); err != nil {
+		if err := r.ensure(&s.instances, &s.instCap, max(len(all), s.wantInst), BufferVertex); err != nil {
 			return base, err
 		}
+		s.wantInst = 0
 		r.dev.WriteBuffer(s.instances, 0, all)
 	}
 	if len(s.ring) > 0 {
 		// The last window of the ring must fit the buffer: a binding is at most
 		// maxUniformWindow bytes at the dynamic offset.
-		if err := r.ensure(&s.uniforms, &s.uniCap, len(s.ring)+maxUniformWindow, BufferUniform); err != nil {
+		if err := r.ensure(&s.uniforms, &s.uniCap, max(uni, s.wantUni), BufferUniform); err != nil {
 			return base, err
 		}
+		s.wantUni = 0
 		r.dev.WriteBuffer(s.uniforms, 0, s.ring)
 	}
 	return base, nil

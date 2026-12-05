@@ -11,6 +11,7 @@
 //   - scroll: a list of 10,000 rows that scrolls by 7 pixels a frame
 //   - static: 2,000 texts of which nothing changes but one bar above them
 //   - staticrb: the same with the bar in a RepaintBoundary
+//   - empty: the bar alone, for the memory of a window with next to nothing in it
 //
 // After a warm-up of 2 seconds it measures for SECS seconds (GLUTTER_BENCH_SECS; 5 by
 // default), prints a line such as
@@ -21,8 +22,11 @@
 // memory, the time from START_NS (the script's clock when it started the process) to the
 // first frame, and the median, 99th percentile and longest time between two presented
 // frames. GLUTTER_BENCH_CPUPROF names a file for a CPU profile of the measured part, and
-// GLUTTER_BENCH_MEMPROF one for a heap profile of its end. benchmarks/README.md says how to run
-// the comparison.
+// GLUTTER_BENCH_MEMPROF one for a heap profile of its end. GLUTTER_BENCH_MEMREPORT, set to
+// anything, prints where the memory of the process goes at the end (lines that start with MEM:
+// the Go runtime's account and the resident memory of the largest mappings, or of every mapping
+// when it is "all"). benchmarks/README.md says how
+// to run the comparison.
 package main
 
 import (
@@ -42,6 +46,9 @@ func main() {
 		pprof.StopCPUProfile()
 		if p := env(os.Getenv, "MEMPROF"); p != "" {
 			writeHeapProfile(p)
+		}
+		if r := env(os.Getenv, "MEMREPORT"); r != "" {
+			writeMemReport(os.Stdout, r == "all")
 		}
 		os.Exit(0)
 	})

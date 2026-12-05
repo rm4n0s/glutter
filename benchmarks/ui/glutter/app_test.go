@@ -15,19 +15,20 @@ import (
 func TestEveryScenePumps(t *testing.T) {
 	tests := []struct {
 		scene string
-		text  string // a text the scene shows
+		text  string // a text the scene shows; none for the empty scene
 	}{
 		{"cells", "r39 c11 "},
 		{"scroll", "Item 0"},
 		{"static", "49"},
 		{"staticrb", "49"},
+		{"empty", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.scene, func(t *testing.T) {
 			ts := gluttertest.New(t, gluttertest.Opts{Size: m.Size{Width: 1280, Height: 800}})
 			meter := &meter{now: time.Now, cpuMs: func() float64 { return 0 }, rssMB: func() float64 { return 0 }}
 			ts.PumpWidget(newApp(tt.scene, meter))
-			if n := ts.Count(gluttertest.ByTextContaining(tt.text)); n == 0 {
+			if n := ts.Count(gluttertest.ByTextContaining(tt.text)); tt.text != "" && n == 0 {
 				t.Errorf("the first frame does not show %q", tt.text)
 			}
 			for i := 0; i < 30; i++ {

@@ -704,10 +704,13 @@ type FontMetricsEngine interface {
 // Flutter: ui/text.dart ParagraphBuilder
 type ParagraphBuilder struct {
 	factory ParagraphFactory
-	style   *ParagraphStyle
-	stack   []*ResolvedTextStyle
-	text    strings.Builder
-	runs    []TextRun
+	// table keeps one copy of each style, when the factory has one (TextStyleTabler).
+	table  *TextStyleTable
+	style  *ParagraphStyle
+	stack  []*ResolvedTextStyle
+	stack0 [4]*ResolvedTextStyle // the first places of stack
+	text   strings.Builder
+	runs   []TextRun
 
 	placeholders []PlaceholderSpec
 }
@@ -717,7 +720,22 @@ type ParagraphBuilder struct {
 // Flutter: ui/text.dart ParagraphBuilder
 func NewParagraphBuilder(factory ParagraphFactory, style *ParagraphStyle) *ParagraphBuilder {
 	base := style.BaseTextStyle()
-	return &ParagraphBuilder{factory: factory, style: style, stack: []*ResolvedTextStyle{&base}}
+	b := &ParagraphBuilder{factory: factory, style: style}
+	if t, ok := factory.(TextStyleTabler); ok {
+		b.table = t.TextStyles()
+	}
+	b.stack = append(b.stack0[:0], b.intern(&base))
+	return b
+}
+
+// intern returns the table's copy of the style when the builder has a table (TextStyleTabler),
+// else the style.
+func (b *ParagraphBuilder) intern(s *ResolvedTextStyle) *ResolvedTextStyle {
+	if b.table == nil {
+		c := *s
+		return &c
+	}
+	return b.table.Intern(s)
 }
 
 // PushStyle applies the text style to text added after, until the matching Pop. Fields the style did not set inherit from the style below.
@@ -725,7 +743,7 @@ func NewParagraphBuilder(factory ParagraphFactory, style *ParagraphStyle) *Parag
 // Flutter: ui/text.dart ParagraphBuilder.pushStyle
 func (b *ParagraphBuilder) PushStyle(style *TextStyle) {
 	resolved := style.Resolve(*b.stack[len(b.stack)-1])
-	b.stack = append(b.stack, &resolved)
+	b.stack = append(b.stack, b.intern(&resolved))
 }
 
 // Pop ends the effect of the most recent PushStyle. Popping with no style pushed panics with the tag ParagraphBuilderPopEmpty.

@@ -16,3 +16,9 @@ func SetMaskAtlasForTest(r *Renderer, pageSize, kept, frame int) {
 //
 // Flutter: no counterpart
 func MaskAtlasStatsForTest(r *Renderer) gpu.AtlasStats { return r.res.masks.Atlas().Stats() }
+
+// ShrinkWindowForTest is the number of frames after which the renderer gives back the memory that
+// they did not need.
+//
+// Flutter: no counterpart
+const ShrinkWindowForTest = shrinkWindow

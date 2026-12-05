@@ -54,6 +54,15 @@ type tableSection struct {
 	zLength uint32 // Uncompressed length of this table.
 }
 
+// BytesResource is a Resource whose bytes are in memory and never change: RawTable gives a table
+// of it as a part of those bytes instead of a copy, so that a font that a program embeds or keeps
+// in memory is not held twice (Glutter's change, step 72.6). RawTableTo still copies, into the
+// buffer it is given.
+type BytesResource interface {
+	Resource
+	Bytes() []byte
+}
+
 // Loader is the low level font reader, providing
 // full control over table loading.
 type Loader struct {
@@ -173,6 +182,15 @@ func (ld *Loader) Tables() []Tag {
 // RawTable returns the binary content of the given table,
 // or an error if not found.
 func (pr *Loader) RawTable(tag Tag) ([]byte, error) {
+	// Glutter: a table of a font in memory is a part of its bytes, not a copy (BytesResource).
+	if br, ok := pr.file.(BytesResource); ok {
+		if s, found := pr.tables[tag]; found && (s.length == 0 || s.length >= s.zLength) {
+			b := br.Bytes()
+			if end := uint64(s.offset) + uint64(s.length); end <= uint64(len(b)) {
+				return b[s.offset:end:end], nil
+			}
+		}
+	}
 	return pr.RawTableTo(tag, nil)
 }
 

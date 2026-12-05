@@ -70,7 +70,8 @@ type Device struct {
 	quietPass    pass
 	spare        []func()
 
-	live Live
+	live        Live
+	bufferBytes int
 }
 
 // Live is how many resources of each kind the device made that were not destroyed yet. A
@@ -87,6 +88,11 @@ type Live struct {
 //
 // Flutter: no counterpart
 func (d *Device) Live() Live { return d.live }
+
+// BufferBytes returns the bytes of the buffers that are alive.
+//
+// Flutter: no counterpart
+func (d *Device) BufferBytes() int { return d.bufferBytes }
 
 // BufferWrite is one call of WriteBuffer.
 //
@@ -196,6 +202,7 @@ func (d *Device) NewBuffer(size int, usage explicit.BufferUsage) (explicit.Buffe
 		return nil, err
 	}
 	d.live.Buffers++
+	d.bufferBytes += size
 	return &buffer{d: d, data: make([]byte, size), usage: usage}, nil
 }
 
@@ -443,6 +450,7 @@ func (b *buffer) Destroy() {
 	if !b.destroyed {
 		b.destroyed = true
 		b.d.live.Buffers--
+		b.d.bufferBytes -= len(b.data)
 	}
 }
 

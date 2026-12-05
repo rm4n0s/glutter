@@ -224,7 +224,7 @@ func normalizeFamily(family string) string { return font.NormalizeFamily(family)
 //
 // Flutter: engine/src/flutter/third_party/txt/src/txt/font_collection.cc FontCollection::RegisterFont
 func (c *Collection) AddBundled(family string, data []byte) error {
-	if _, err := parseFont(bytes.NewReader(data), 0, "FontBundledInvalid", "family", family); err != nil {
+	if _, err := parseFont(newMemFont(data), 0, "FontBundledInvalid", "family", family); err != nil {
 		return err
 	}
 	c.mu.Lock()
@@ -364,7 +364,7 @@ func (c *Collection) Generation() uint64 {
 // describeFont parses the font at index 0 of data: its family and aspect, and the axes of its fvar table.
 // A failure has the tag that the caller gives (the failure that its callers know) and the metadata pairs.
 func describeFont(data []byte, tag string, metadata ...any) (font.Description, []tables.VariationAxisRecord, error) {
-	loaders, err := ot.NewLoaders(bytes.NewReader(data))
+	loaders, err := ot.NewLoaders(newMemFont(data))
 	if err != nil {
 		return font.Description{}, nil, errors.NewErr(tag, err).SetMetadata(metadata...)
 	}
@@ -680,7 +680,7 @@ func hasGlyph(cmap font.Cmap, r rune) bool {
 // loadCmap reads the cmap table of a loaded font, of a bundled family or of a file.
 func (c *Collection) loadCmap(k fontKey) (font.Cmap, error) {
 	if lf, ok := c.loadedByID[k.path]; ok {
-		cmap, err := readCmap(bytes.NewReader(lf.data), k.index, "FontLoadFailed", "path", k.path, "index", k.index)
+		cmap, err := readCmap(newMemFont(lf.data), k.index, "FontLoadFailed", "path", k.path, "index", k.index)
 		if err != nil {
 			return nil, err
 		}
@@ -691,7 +691,7 @@ func (c *Collection) loadCmap(k fontKey) (font.Cmap, error) {
 		if !found {
 			return nil, errors.New(tagFontLoadFailed, "there is no bundled font with that family", "path", k.path)
 		}
-		cmap, err := readCmap(bytes.NewReader(data), k.index, "FontLoadFailed", "path", k.path, "index", k.index)
+		cmap, err := readCmap(newMemFont(data), k.index, "FontLoadFailed", "path", k.path, "index", k.index)
 		if err != nil {
 			return nil, err
 		}
@@ -752,7 +752,7 @@ func (c *Collection) ParsedFonts() int {
 func (c *Collection) load(k fontKey) (*font.Font, error) {
 	c.parses++
 	if lf, ok := c.loadedByID[k.path]; ok {
-		ft, err := parseFont(bytes.NewReader(lf.data), k.index, "FontLoadFailed", "path", k.path, "index", k.index)
+		ft, err := parseFont(newMemFont(lf.data), k.index, "FontLoadFailed", "path", k.path, "index", k.index)
 		if err != nil {
 			return nil, err
 		}
@@ -763,7 +763,7 @@ func (c *Collection) load(k fontKey) (*font.Font, error) {
 		if !found {
 			return nil, errors.New(tagFontLoadFailed, "there is no bundled font with that family", "path", k.path)
 		}
-		ft, err := parseFont(bytes.NewReader(data), k.index, "FontLoadFailed", "path", k.path, "index", k.index)
+		ft, err := parseFont(newMemFont(data), k.index, "FontLoadFailed", "path", k.path, "index", k.index)
 		if err != nil {
 			return nil, err
 		}
@@ -780,6 +780,21 @@ func (c *Collection) load(k fontKey) (*font.Font, error) {
 	}
 	return ft, nil
 }
+
+// memFont is a font file in memory that never changes: the bundled fonts and the copies that AddFont
+// keeps. Its tables are parts of its bytes, not copies (opentype.BytesResource, step 72.6): a face
+// of the embedded Roboto held a copy of 2 MB of them.
+type memFont struct {
+	*bytes.Reader
+	data []byte
+}
+
+func newMemFont(data []byte) memFont { return memFont{Reader: bytes.NewReader(data), data: data} }
+
+// Bytes implements opentype.BytesResource.
+func (m memFont) Bytes() []byte { return m.data }
+
+var _ ot.BytesResource = memFont{}
 
 // parseFont reads the font at index of a font file or collection. A failure has the tag that
 // the caller gives (the failure that its callers know) and the metadata pairs.

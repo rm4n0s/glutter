@@ -16,7 +16,7 @@ import (
 )
 
 // scenes are the names of the scenes, in the order of the comparison.
-var scenes = []string{"cells", "scroll", "static", "staticrb"}
+var scenes = []string{"cells", "scroll", "static", "staticrb", "empty"}
 
 // sceneFrom returns the scene that the arguments or the environment ask for.
 func sceneFrom(args []string, getenv func(string) string) string {
@@ -93,7 +93,7 @@ func (s *state) InitState() {
 			if s.n > 1 && s.scroll.HasClients() {
 				s.scroll.JumpTo(float64(s.n * 7 % 390000))
 			}
-		case "static", "staticrb":
+		case "static", "staticrb", "empty":
 			s.bar.SetValue(float64(s.n%400) / 400)
 		}
 	})
@@ -142,7 +142,10 @@ func (s *state) Build(bc w.BuildContext) w.Widget {
 		if s.Widget().scene == "staticrb" {
 			moving = w.NewRepaintBoundary(moving)
 		}
-		body = w.NewColumn([]w.Widget{moving, s.still})
+		body = moving
+		if s.still != nil {
+			body = w.NewColumn([]w.Widget{moving, s.still})
+		}
 	}
 	return w.NewDirectionality(ui.TextDirectionLTR, w.NewColoredBox(ui.NewColor(0xFFFFFFFF), body))
 }

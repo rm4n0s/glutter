@@ -151,7 +151,13 @@ type frameBuilder struct {
 
 	data  [numPipes][]float32
 	calls []drawCall
-	stats FrameStats
+	// frames is the number of frames of the window of shrinkWindow frames so far, and peakData and
+	// peakCalls the most that one of them put in data and calls: at the end of the window, an
+	// array four times larger than that is given back (step 72.6).
+	frames    int
+	peakData  [numPipes]int
+	peakCalls int
+	stats     FrameStats
 	// skipping is the depth of the unsupported group being skipped; 0 when none.
 	skipping int
 	// reasons are the unsupported features seen, to count each once.
@@ -190,10 +196,36 @@ type frameBuilder struct {
 	missing  map[int64]bool
 }
 
+// shrink gives back, at the end of a window of shrinkWindow frames, the arrays that are four times
+// larger than the most that a frame of the window put in them. It is called before the frame that
+// was built last is cleared.
+func (b *frameBuilder) shrink() {
+	b.frames++
+	for i := range b.data {
+		b.peakData[i] = max(b.peakData[i], len(b.data[i]))
+	}
+	b.peakCalls = max(b.peakCalls, len(b.calls))
+	if b.frames < shrinkWindow {
+		return
+	}
+	const floor = minDynamicBuffer / 4 // floats
+	for i := range b.data {
+		if cap(b.data[i]) > floor && cap(b.data[i]) >= 4*b.peakData[i] {
+			b.data[i] = nil
+		}
+	}
+	if cap(b.calls) > 64 && cap(b.calls) >= 4*b.peakCalls {
+		clear(b.calls)
+		b.calls = nil
+	}
+	b.frames, b.peakData, b.peakCalls = 0, [numPipes]int{}, 0
+}
+
 // reset makes the builder ready for a frame of w x h pixels, keeping the memory of the frame before
 // it: the data of the pipelines, the draw calls, the paint specs and the contexts. What a frame
 // holds on to is copied to the device by upload before the next frame starts building.
 func (b *frameBuilder) reset(w, h int, skip bool, res *resources) {
+	b.shrink()
 	for i := range b.data {
 		b.data[i] = b.data[i][:0]
 	}

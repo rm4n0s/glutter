@@ -82,8 +82,9 @@ func TestVariableOutlinesAreReadOnDemand(t *testing.T) {
 	}
 }
 
-// Opening a variable font does not keep the variations of every glyph: the memory it holds stays near the size of the file's
-// tables, where unpacking every glyph's deltas took several times that.
+// Opening a variable font does not keep the variations of every glyph, where unpacking every glyph's deltas took several times
+// the size of the file (step 37.1), nor a copy of the tables of a font in memory (step 72.6: it held 3.9 MB, 1.6 MB now): the
+// memory it holds stays below the size of the file.
 func TestOpeningAVariableFontKeepsLittle(t *testing.T) {
 	c := bundledCollection(t)
 	var before, after runtime.MemStats
@@ -97,8 +98,9 @@ func TestOpeningAVariableFontKeepsLittle(t *testing.T) {
 	runtime.ReadMemStats(&after)
 	runtime.KeepAlive(face)
 	held := int64(after.HeapAlloc) - int64(before.HeapAlloc)
+	t.Logf("opening Roboto-Variable holds %d bytes", held)
 	const file = 2352808 // material/fonts/Roboto-Variable.ttf
-	if held > 2*file {
-		t.Errorf("opening Roboto-Variable holds %d bytes, more than twice the %d of its file", held, file)
+	if held > file {
+		t.Errorf("opening Roboto-Variable holds %d bytes, more than the %d of its file", held, file)
 	}
 }

@@ -443,11 +443,11 @@ func activateRecursively(element Element) {
 //
 // Flutter: widgets/framework.dart Element.activate
 func (b *ElementBase) Activate() {
-	hadDependencies := len(b.dependencies) > 0 || b.hadUnsatisfiedDependencies
+	hadDependencies := b.dependencies.len() > 0 || b.hadUnsatisfiedDependencies
 	b.lifecycle = lifecycleActive
 	// The dependencies were unregistered in Deactivate but never cleared; the
 	// element is reused now.
-	clear(b.dependencies)
+	b.dependencies.clear()
 	b.hadUnsatisfiedDependencies = false
 	b.self.updateInheritance()
 	if b.dirty {
@@ -465,7 +465,7 @@ func (b *ElementBase) Activate() {
 func (b *ElementBase) Deactivate() { b.ensureDeactivated() }
 
 func (b *ElementBase) ensureDeactivated() {
-	for dependency := range b.dependencies {
+	for _, dependency := range b.dependencies.items {
 		if d, ok := dependency.(interface{ RemoveDependent(Element) }); ok {
 			d.RemoveDependent(b.self)
 		}
@@ -493,7 +493,7 @@ func (b *ElementBase) Unmount() {
 		}
 	}
 	b.widget = nil
-	b.dependencies = nil
+	b.dependencies.clear()
 	b.lifecycle = lifecycleDefunct
 }
 
