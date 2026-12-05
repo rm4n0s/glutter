@@ -282,6 +282,13 @@ func TestVulkanRunsTheScenesOfTheExplicitDevice(t *testing.T) {
 	}
 }
 
+// denseEdgesTolerance is the tolerance of the scene retained-edges on the emulator: 900 items with their edges in 480x360, where
+// the edges are most of what is drawn. SwiftShader places the samples of a thin line otherwise than lavapipe: the picture is 44
+// pixels in a thousand off by more than 8, 14 by more than 32, and 105 pixels by more than 96. The same scene drawn an item at a
+// time on the emulator is off as much (step 71.2), so it is the device, not the retained edges. A picture without its edges is off
+// in 5,620 pixels by more than 96, which this still fails.
+var denseEdgesTolerance = gputest.Tolerance{Over8Permille: 60, Over32Permille: 20, Over96: 300}
+
 // TestVulkanDrawsTheScenesOfThe3DView draws the scenes of the 3D view (internal/scenetest, step 30.9) through package gpu on the
 // emulator's Vulkan device with the validation layer on, and compares each picture with the golden that Vulkan on lavapipe made,
 // within gputest.ScenesTolerance (SPEC §27.12).
@@ -343,7 +350,11 @@ func TestVulkanDrawsTheScenesOfThe3DView(t *testing.T) {
 			t.Errorf("%s: the picture is %v, the golden %v", name, gotRGBA.Bounds(), want.Bounds())
 			continue
 		}
-		gputest.ScenesTolerance.Check(t, name, gputest.DiffRect(gotRGBA, want, want.Bounds()))
+		tol := gputest.ScenesTolerance
+		if name == "retained-edges.png" {
+			tol = denseEdgesTolerance
+		}
+		tol.Check(t, name, gputest.DiffRect(gotRGBA, want, want.Bounds()))
 		compared++
 	}
 	if compared < 16 {
