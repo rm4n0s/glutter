@@ -5,6 +5,8 @@ package ui
 //
 // Flutter: no counterpart
 type ParagraphDraw struct {
+	// Ink, when it is not nil, is the glyph that Op draws: the same one wherever the glyph is drawn with the color.
+	Ink *GlyphInk
 	// Op is the drawing operation (OpDrawPath, OpDrawRect or OpDrawPicture), in the
 	// coordinates of its own origin.
 	Op DisplayOp
@@ -16,6 +18,19 @@ type ParagraphDraw struct {
 	// horizontal position at a quarter of a pixel and its vertical one at a pixel, when the
 	// transform allows it. Glyphs are snapped; the lines of decorations are not.
 	Snap bool
+}
+
+// GlyphInk is the outline of a glyph at a size, filled with a color. The text engine makes one for all the places where the glyph
+// is drawn so, and a renderer may keep what it finds out about it.
+//
+// Flutter: no counterpart
+type GlyphInk struct {
+	// Op is the OpDrawPath that draws the glyph.
+	Op DisplayOp
+	// Color is the color of its paint, which has nothing else.
+	Color Color
+	// Signature is the signature of Op (package opsig), for the damage.
+	Signature uint64
 }
 
 // ParagraphPainter is a ParagraphLayout that can draw itself: the renderers draw a

@@ -544,7 +544,9 @@ func (d *Draws) Add(draw ui.ParagraphDraw) {
 		d.h = seed
 	}
 	d.n++
-	if !d.h.op(draw.Op) {
+	if draw.Ink != nil {
+		d.h.u(draw.Ink.Signature)
+	} else if !d.h.op(draw.Op) {
 		d.failed = true
 	}
 	d.h.offset(draw.Offset)

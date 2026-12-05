@@ -22,7 +22,7 @@ const subpixels = 4
 //
 // Flutter: no counterpart
 func Expand(op ui.OpDrawParagraph, ctm *ui.Matrix4, emit func(ui.DisplayOp, *ui.Matrix4)) bool {
-	return expandIn(op, ctm, nil, emit)
+	return expandIn(op, ctm, nil, func(op ui.DisplayOp, m *ui.Matrix4, _ *ui.GlyphInk) { emit(op, m) })
 }
 
 // RowPainter is a paragraph painter that can leave out the lines that lie outside a range of
@@ -65,14 +65,15 @@ func Bounds(op ui.OpDrawParagraph) (ui.Rect, bool) {
 // visible, a rectangle of the surface in the coordinates that ctm maps to: the lines of a
 // paragraph that lie wholly outside it are not expanded, so that a screenful of a long text
 // costs what the screenful costs. It may emit operations outside visible (the caller's clip
-// removes them), and all of those inside.
+// removes them), and all of those inside. The last argument of emit is the glyph that the
+// operation draws, when the text engine shares it.
 //
 // Flutter: no counterpart
-func ExpandVisible(op ui.OpDrawParagraph, ctm *ui.Matrix4, visible ui.Rect, emit func(ui.DisplayOp, *ui.Matrix4)) bool {
+func ExpandVisible(op ui.OpDrawParagraph, ctm *ui.Matrix4, visible ui.Rect, emit func(ui.DisplayOp, *ui.Matrix4, *ui.GlyphInk)) bool {
 	return expandIn(op, ctm, &visible, emit)
 }
 
-func expandIn(op ui.OpDrawParagraph, ctm *ui.Matrix4, visible *ui.Rect, emit func(ui.DisplayOp, *ui.Matrix4)) bool {
+func expandIn(op ui.OpDrawParagraph, ctm *ui.Matrix4, visible *ui.Rect, emit func(ui.DisplayOp, *ui.Matrix4, *ui.GlyphInk)) bool {
 	if op.Paragraph == nil {
 		return true
 	}
@@ -96,7 +97,7 @@ func expandIn(op ui.OpDrawParagraph, ctm *ui.Matrix4, visible *ui.Rect, emit fun
 			s[12] = float32(math.Round(float64(s[12])*subpixels) / subpixels)
 			s[13] = float32(math.Round(float64(s[13])))
 		}
-		emit(d.Op, &m)
+		emit(d.Op, &m, d.Ink)
 	}
 	if rp, ok := layouter.(RowPainter); ok && visible != nil {
 		if top, bottom, ok := rows(ctm, op.Offset, *visible); ok {

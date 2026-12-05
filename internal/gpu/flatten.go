@@ -52,6 +52,8 @@ type Command struct {
 	// CommandBeginLayer that a canvas made. Clips, transforms and Save are not
 	// commands: they are folded into Transform and Clip.
 	Op ui.DisplayOp
+	// Ink is the glyph that Op draws, when it is one that the text engine shares (MaskCache.Glyph).
+	Ink *ui.GlyphInk
 	// Layer is the scene layer of a CommandBeginLayer that a scene made, or nil.
 	// Its Offset, if it has one, is already part of the transform of the commands
 	// inside the group.
@@ -477,7 +479,7 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 				break
 			}
 			var err error
-			textdraw.ExpandVisible(v, &st.m, visible, func(op ui.DisplayOp, m *ui.Matrix4) {
+			textdraw.ExpandVisible(v, &st.m, visible, func(op ui.DisplayOp, m *ui.Matrix4, ink *ui.GlyphInk) {
 				if err != nil {
 					return
 				}
@@ -487,7 +489,7 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 					err = f.picture(pic.Picture, sub)
 					return
 				}
-				f.emit(Command{Kind: CommandDraw, Op: op, Transform: *m, Clip: st.clip})
+				f.emit(Command{Kind: CommandDraw, Op: op, Ink: ink, Transform: *m, Clip: st.clip})
 			})
 			if err != nil {
 				return err

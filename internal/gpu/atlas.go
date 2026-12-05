@@ -59,6 +59,7 @@ type AtlasEntry[K comparable] struct {
 	queue    int // the index of the list of Atlas.lru the entry is on
 	lastUsed uint64
 	elem     *list.Element
+	gone     bool // the atlas no longer has it
 }
 
 // atlasPage is one page: a square cut into slots of one class.
@@ -190,6 +191,7 @@ func (a *Atlas[K]) EndFrame() []int {
 		if !e.Empty && gone[e.Page] {
 			a.lru[e.queue].Remove(e.elem)
 			delete(a.entries, e.Key)
+			e.gone = true
 			a.evicted++
 		}
 	}
@@ -208,6 +210,19 @@ func (a *Atlas[K]) Get(key K) *AtlasEntry[K] {
 		a.touch(e)
 	}
 	return e
+}
+
+// Use marks a tile that a caller kept as used in this frame, and says whether the atlas still has it.
+//
+// Flutter: no counterpart
+func (a *Atlas[K]) Use(e *AtlasEntry[K]) bool {
+	if e.gone {
+		return false
+	}
+	if e.lastUsed != a.frame {
+		a.touch(e)
+	}
+	return true
 }
 
 func (a *Atlas[K]) touch(e *AtlasEntry[K]) {
@@ -355,6 +370,7 @@ func (a *Atlas[K]) evict(e *AtlasEntry[K]) {
 	}
 	a.lru[e.queue].Remove(e.elem)
 	delete(a.entries, e.Key)
+	e.gone = true
 	a.evicted++
 }
 
@@ -406,6 +422,9 @@ func (a *Atlas[K]) Stats() AtlasStats {
 func (a *Atlas[K]) Clear() {
 	a.pages = nil
 	a.live = 0
+	for _, e := range a.entries {
+		e.gone = true
+	}
 	a.entries = map[K]*AtlasEntry[K]{}
 	for _, l := range a.lru {
 		l.Init()

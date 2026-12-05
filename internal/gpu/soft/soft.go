@@ -304,7 +304,7 @@ func (r *renderer) drawParagraph(v ui.OpDrawParagraph, st *state) error {
 	var err error
 	b := st.clip.bounds
 	visible := ui.NewRectFromLTRB(float64(b.Min.X), float64(b.Min.Y), float64(b.Max.X), float64(b.Max.Y))
-	textdraw.ExpandVisible(v, st.m, visible, func(op ui.DisplayOp, m *ui.Matrix4) {
+	textdraw.ExpandVisible(v, st.m, visible, func(op ui.DisplayOp, m *ui.Matrix4, _ *ui.GlyphInk) {
 		if err != nil {
 			return
 		}

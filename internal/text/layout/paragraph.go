@@ -2,6 +2,7 @@ package layout
 
 import (
 	"sort"
+	"unicode/utf8"
 
 	ot "github.com/go-text/typesetting/font/opentype"
 	"github.com/rm4n0s/glutter/internal/opts"
@@ -88,11 +89,15 @@ var _ ui.ParagraphLayout = (*paragraph)(nil)
 // before it is laid out is laid out with an infinite width first.
 func (e *Engine) BuildParagraph(c *ui.ParagraphContent) ui.ParagraphLayout {
 	p := &paragraph{eng: e, style: c.Style, base: c.Style.BaseTextStyle(), strut: c.Style.Strut(), content: c,
-		placeholders: make([]*placeholder, len(c.Placeholders)), phAt: map[int]int{}}
+		placeholders: make([]*placeholder, len(c.Placeholders))}
+	if len(c.Placeholders) > 0 {
+		p.phAt = map[int]int{}
+	}
 	if c.Style != nil && c.Style.Options().Locale != nil {
 		p.baseLocale = *c.Style.Options().Locale
 	}
 	p.byteOffset = make([]int, 0, len(c.Text)+1)
+	p.runes = make([]rune, 0, utf8.RuneCountInString(c.Text))
 	for i, r := range c.Text {
 		p.byteOffset = append(p.byteOffset, i)
 		p.runes = append(p.runes, r)

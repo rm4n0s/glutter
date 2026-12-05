@@ -26,6 +26,9 @@ type placedGlyph struct {
 	// pen is where the glyph's advance starts, from the start of its run, and width the
 	// advance with the justification added.
 	pen, width float64
+	// ink is how the glyph is drawn, found the first time it is (paint.go); noInk says that it has none.
+	ink   *ui.GlyphInk
+	noInk bool
 }
 
 // placedRun is a run, or the part of one that is on a line, with its glyphs placed.
@@ -235,7 +238,18 @@ func (p *paragraph) buildLine(lr lineRange) *line {
 // of the tabs of the line that starts at the rune lineStart (see lineTabs); a tab glyph takes it.
 func (p *paragraph) cut(r *run, lo, hi, lineStart int, tabs []float64) placedRun {
 	pr := placedRun{run: r, start: lo, end: hi}
-	for _, g := range r.glyphs {
+	count := len(r.glyphs)
+	if lo > r.start || hi < r.end {
+		count = 0
+		for i := range r.glyphs {
+			if c := r.glyphs[i].cluster; c >= lo && c < hi {
+				count++
+			}
+		}
+	}
+	pr.glyphs = make([]placedGlyph, 0, count)
+	for i := range r.glyphs {
+		g := &r.glyphs[i]
 		if g.cluster < lo || g.cluster >= hi {
 			continue
 		}

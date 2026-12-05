@@ -64,6 +64,8 @@ type Engine struct {
 	// segmenter splits the levels of an analysis by script; it keeps its buffers.
 	segmenter shaping.Segmenter
 
+	// inks are the glyphs drawn with a color, for the paragraphs to share.
+	inks *lruCache[inkKey, *ui.GlyphInk]
 	// paths and pictures cache the outlines and the color glyphs that paragraphs draw.
 	paths    *lruCache[glyphKey, *ui.Path]
 	pictures *lruCache[colorKey, *ui.Picture]
@@ -143,7 +145,7 @@ func (e *Engine) LoadFontFromList(list []byte, family string) error {
 // Flutter: no counterpart
 func NewEngine(ctx context.Context, fonts *text.Collection, opts ...EngineOpts) *Engine {
 	return &Engine{ctx: ctx, fonts: fonts, opts: oneOpts(opts), byStyle: map[string]*styleFonts{}, shapes: newShapeCache(), analyses: newWeightedLRU(maxAnalyses, maxAnalysisBytes, weighAnalysis),
-		paths: newLRU[glyphKey, *ui.Path](maxCachedGlyphs), pictures: newLRU[colorKey, *ui.Picture](maxCachedGlyphs)}
+		paths: newLRU[glyphKey, *ui.Path](maxCachedGlyphs), inks: newLRU[inkKey, *ui.GlyphInk](maxCachedGlyphs), pictures: newLRU[colorKey, *ui.Picture](maxCachedGlyphs)}
 }
 
 func (e *Engine) fontError(err error) {

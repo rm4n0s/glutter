@@ -215,6 +215,80 @@ type MaskCache struct {
 	// frame of thousands of shapes makes no allocation for them.
 	mm    ui.Matrix4
 	tiles []MaskTile
+	// glyphs are the tiles of the glyphs that the text engine shares, and entries those of the last call of Tiles.
+	glyphs  map[inkKey]inkTiles
+	entries []*AtlasEntry[MaskKey]
+}
+
+// inkKey identifies the coverage of a shared glyph: the glyph, the linear part of the transform and the part of a pixel that its origin
+// is off the pixel grid.
+type inkKey struct {
+	ink    *ui.GlyphInk
+	lin    [4]float32
+	fx, fy float32
+}
+
+// inkTiles are the tiles of a shared glyph that is wholly visible. A glyph at the size of a text has one to four.
+type inkTiles struct {
+	n     int
+	tiles [4]*AtlasEntry[MaskKey]
+}
+
+// maxInkGlyphs is how many glyphs a MaskCache remembers the tiles of; it starts again when it is full.
+const maxInkGlyphs = 1 << 13
+
+// Glyph is Tiles for a glyph that the text engine shares: one that was drawn before costs one lookup, with no hash of its outline and
+// its paint. It may return tiles that are not in view.
+//
+// Flutter: no counterpart
+func (c *MaskCache) Glyph(ink *ui.GlyphInk, m *ui.Matrix4, visible image.Rectangle) ([]MaskTile, error) {
+	st := m.Storage()
+	ox, oy := math.Floor(float64(st[12])), math.Floor(float64(st[13]))
+	key := inkKey{ink: ink, lin: [4]float32{st[0], st[1], st[4], st[5]}, fx: float32(float64(st[12]) - ox), fy: float32(float64(st[13]) - oy)}
+	if it, ok := c.glyphs[key]; ok {
+		c.Requests++
+		tiles := c.tiles[:0]
+		for _, e := range it.tiles[:it.n] {
+			if !c.atlas.Use(e) {
+				tiles = nil
+				break
+			}
+			if !e.Empty {
+				tiles = append(tiles, tileOf(e, int(ox), int(oy)))
+			}
+		}
+		if tiles != nil || it.n == 0 {
+			c.tiles = tiles
+			return tiles, nil
+		}
+		delete(c.glyphs, key)
+	}
+	var paint ui.Paint
+	sh, ok := ShapeOfInto(ink.Op, &paint)
+	if !ok {
+		return nil, nil
+	}
+	t := AffineOf(m)
+	scale := (&ShapeEncoder{T: t}).Scale()
+	if !(scale > 0) {
+		return nil, nil
+	}
+	tiles, whole, err := c.tilesOf(ink.Op, sh, m, MaskMargin(sh, scale), visible)
+	if err != nil || !whole || len(c.entries) > len(inkTiles{}.tiles) {
+		return tiles, err
+	}
+	if c.glyphs == nil || len(c.glyphs) >= maxInkGlyphs {
+		c.glyphs = map[inkKey]inkTiles{}
+	}
+	it := inkTiles{n: len(c.entries)}
+	copy(it.tiles[:], c.entries)
+	c.glyphs[key] = it
+	return tiles, nil
+}
+
+// tileOf is the tile of an entry of a shape whose origin is at the pixel (ox, oy).
+func tileOf(e *AtlasEntry[MaskKey], ox, oy int) MaskTile {
+	return MaskTile{Page: e.Page, X0: ox + e.OX, Y0: oy + e.OY, X1: ox + e.OX + e.W, Y1: oy + e.OY + e.H, AX: e.X, AY: e.Y}
 }
 
 // NewMaskCache returns an empty cache whose atlas has pages of pageSize pixels: it keeps at
@@ -259,7 +333,7 @@ func (c *MaskCache) EndFrame() {
 // Clear forgets every tile and every page; the renderer frees the pages it made.
 //
 // Flutter: no counterpart
-func (c *MaskCache) Clear() { c.atlas.Clear(); c.made = c.made[:0] }
+func (c *MaskCache) Clear() { c.atlas.Clear(); c.made = c.made[:0]; c.glyphs = nil }
 
 // Tiles returns the tiles of coverage to draw for the shape under the transform, within the
 // visible pixels, rasterizing and uploading the ones the atlas does not have. margin is how
@@ -270,7 +344,14 @@ func (c *MaskCache) Clear() { c.atlas.Clear(); c.made = c.made[:0] }
 //
 // Flutter: no counterpart
 func (c *MaskCache) Tiles(op ui.DisplayOp, sh OpShape, m *ui.Matrix4, margin float64, visible image.Rectangle) ([]MaskTile, error) {
+	tiles, _, err := c.tilesOf(op, sh, m, margin, visible)
+	return tiles, err
+}
+
+// tilesOf is Tiles that also says whether the whole shape is visible: entries are then all its tiles.
+func (c *MaskCache) tilesOf(op ui.DisplayOp, sh OpShape, m *ui.Matrix4, margin float64, visible image.Rectangle) ([]MaskTile, bool, error) {
 	c.Requests++
+	c.entries = c.entries[:0]
 	st := m.Storage()
 	e, f := float64(st[12]), float64(st[13])
 	ox, oy := math.Floor(e), math.Floor(f)
@@ -283,13 +364,13 @@ func (c *MaskCache) Tiles(op ui.DisplayOp, sh OpShape, m *ui.Matrix4, margin flo
 	local := sh.Bounds.Inflate(margin)
 	dev := mm.TransformRect(local)
 	if !dev.IsFinite() {
-		return nil, nil
+		return nil, false, nil
 	}
 	bounds := image.Rect(int(math.Floor(dev.Left)), int(math.Floor(dev.Top)), int(math.Ceil(dev.Right)), int(math.Ceil(dev.Bottom)))
 	// The part of the shape's space that shows.
 	view := visible.Sub(image.Pt(int(ox), int(oy))).Intersect(bounds)
 	if view.Empty() {
-		return nil, nil
+		return nil, false, nil
 	}
 	key := MaskKey{
 		Geom: sh.Geom, Style: StyleKey(sh.Paint, sh.Stroke),
@@ -305,21 +386,17 @@ func (c *MaskCache) Tiles(op ui.DisplayOp, sh OpShape, m *ui.Matrix4, margin flo
 			if entry == nil {
 				var err error
 				if entry, err = c.rasterizeTile(op, mm, key, image.Rect(tx*t, ty*t, (tx+1)*t, (ty+1)*t).Intersect(bounds)); err != nil {
-					return nil, err
+					return nil, false, err
 				}
 			}
-			if entry.Empty {
-				continue
+			c.entries = append(c.entries, entry)
+			if !entry.Empty {
+				tiles = append(tiles, tileOf(entry, int(ox), int(oy)))
 			}
-			tiles = append(tiles, MaskTile{
-				Page: entry.Page,
-				X0:   int(ox) + entry.OX, Y0: int(oy) + entry.OY, X1: int(ox) + entry.OX + entry.W, Y1: int(oy) + entry.OY + entry.H,
-				AX: entry.X, AY: entry.Y,
-			})
 		}
 	}
 	c.tiles = tiles
-	return tiles, nil
+	return tiles, view == bounds, nil
 }
 
 // rasterizeTile makes the coverage of the area of the shape, stores it in the atlas and

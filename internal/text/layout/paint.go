@@ -83,6 +83,29 @@ func outlinePath(segments []font.Segment, sx, sy float64) *ui.Path {
 	return path
 }
 
+// inkKey identifies a glyph drawn with a color.
+type inkKey struct {
+	glyphKey
+	color ui.Color
+}
+
+// inkOf returns the glyph as a paint of the color draws it, or nil for a glyph without an outline.
+func (e *Engine) inkOf(face *font.Face, gid font.GID, size float64, color ui.Color) *ui.GlyphInk {
+	key := inkKey{glyphKey{face, gid, size}, color}
+	if ink, ok := e.inks.get(key); ok {
+		return ink
+	}
+	var ink *ui.GlyphInk
+	if path := e.glyphPath(face, gid, size); path != nil {
+		paint := ui.NewPaint()
+		paint.SetColor(color)
+		ink = &ui.GlyphInk{Op: ui.OpDrawPath{Path: path, Paint: *paint}, Color: color}
+		ink.Signature, _ = opsig.Op(ink.Op)
+	}
+	e.inks.put(key, ink)
+	return ink
+}
+
 // foreground is the paint that draws the text of a style.
 func foreground(st *ui.ResolvedTextStyle) *ui.Paint {
 	if st.Foreground != nil {
@@ -259,8 +282,13 @@ func (p *paragraph) paintGlyphs(l *line, ops *glyphOps, emit func(ui.ParagraphDr
 			continue
 		}
 		var paint *ui.Paint
-		for _, g := range pr.glyphs {
-			if p.drawsNothing(pr, &g) {
+		for gi := range pr.glyphs {
+			g := &pr.glyphs[gi]
+			if g.ink != nil {
+				emit(ui.ParagraphDraw{Ink: g.ink, Op: g.ink.Op, Offset: ui.Offset{Dx: l.left + pr.x + g.x, Dy: l.baseline + g.y}, Snap: true})
+				continue
+			}
+			if g.noInk || p.drawsNothing(pr, g) {
 				continue
 			}
 			origin := ui.Offset{Dx: l.left + pr.x + g.x, Dy: l.baseline + g.y}
@@ -268,6 +296,15 @@ func (p *paragraph) paintGlyphs(l *line, ops *glyphOps, emit func(ui.ParagraphDr
 				s := pr.run.size / float64(face.Upem())
 				m := ui.NewMatrix4Diagonal3Values(float32(s), float32(-s), 1)
 				emit(ui.ParagraphDraw{Op: ui.OpDrawPicture{Picture: pic}, Offset: origin, Matrix: m, Snap: true})
+				continue
+			}
+			if st.Foreground == nil {
+				// The next time the glyph is drawn, nothing is looked up.
+				if g.ink = p.eng.inkOf(face, g.id, pr.run.size, st.Color); g.ink == nil {
+					g.noInk = true
+					continue
+				}
+				emit(ui.ParagraphDraw{Ink: g.ink, Op: g.ink.Op, Offset: origin, Snap: true})
 				continue
 			}
 			path := p.eng.glyphPath(face, g.id, pr.run.size)

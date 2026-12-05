@@ -372,6 +372,9 @@ func (b *frameBuilder) draw(c gpu.Command) (bool, error) {
 	if outer.Empty() {
 		return true, nil
 	}
+	if c.Ink != nil && c.Clip.IsRect() {
+		return b.glyph(&c, outer)
+	}
 	// Culling (SPEC §9.3): a command that leaves the clip untouched is done before its paint is
 	// read, its geometry hashed, its clip mask made or the atlas asked.
 	isTexture := c.Kind == gpu.CommandTexture
@@ -468,6 +471,39 @@ func (b *frameBuilder) draw(c gpu.Command) (bool, error) {
 		return false, b.unsupported("operation " + fmt.Sprintf("%T", c.Op))
 	}
 	return ok, err
+}
+
+// glyph draws a glyph that the text engine shares, under a clip that is a rectangle: what draw and pathMask do for a path with a plain
+// color, without reading its paint and its outline.
+func (b *frameBuilder) glyph(c *gpu.Command, outer image.Rectangle) (bool, error) {
+	if gpu.OutsideClip(c.Op, &c.Transform, outer) {
+		b.stats.Culled++
+		return true, nil
+	}
+	tiles, err := b.res.masks.Glyph(c.Ink, &c.Transform, outer)
+	if err != nil {
+		if appErr, ok := errors.FromError(err); ok && appErr.Tag == TagAtlasFull {
+			b.atlasFull()
+			return false, nil
+		}
+		return false, err
+	}
+	blend, _ := gpu.FixedBlendOf(ui.BlendModeSrcOver)
+	key := callKey{pipe: pipeMask, blend: blend, scissor: outer, spec: b.plainSpec()}
+	col, cb := c.Ink.Color, &c.Clip.Bounds
+	for _, t := range tiles {
+		if t.X0 >= outer.Max.X || t.X1 <= outer.Min.X || t.Y0 >= outer.Max.Y || t.Y1 <= outer.Min.Y {
+			continue
+		}
+		in := [16]float32{
+			float32(t.X0), float32(t.Y0), float32(t.X1), float32(t.Y1), float32(t.AX), float32(t.AY), 0, 0,
+			col.R * col.A, col.G * col.A, col.B * col.A, col.A,
+			float32(cb.Left), float32(cb.Top), float32(cb.Right), float32(cb.Bottom),
+		}
+		key.page = t.Page
+		b.add(key, in[:])
+	}
+	return true, nil
 }
 
 // shapeContext is a drawing command being turned into primitives.

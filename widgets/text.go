@@ -87,6 +87,9 @@ func NewDefaultTextStyleFallback(opts ...WidgetOpts) *DefaultTextStyle {
 		painting.TextOverflowClip, foundation.None[int](), painting.TextWidthBasisParent, nil}
 }
 
+// defaultTextStyleFallback is the one that DefaultTextStyleOf returns where there is no DefaultTextStyle (a constant in Flutter).
+var defaultTextStyleFallback = NewDefaultTextStyleFallback()
+
 // DefaultTextStyleMergeOpts are the optional parameters of
 // NewDefaultTextStyleMerge. Zero values keep what the ancestor has.
 //
@@ -216,7 +219,7 @@ func DefaultTextStyleOf(bc BuildContext) *DefaultTextStyle {
 	if d, ok := DependOn[*DefaultTextStyle](bc); ok {
 		return d
 	}
-	return NewDefaultTextStyleFallback()
+	return defaultTextStyleFallback
 }
 
 // DefaultTextHeightBehavior is the text height behavior that descendant Text

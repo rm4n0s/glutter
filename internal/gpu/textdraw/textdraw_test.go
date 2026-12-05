@@ -177,7 +177,7 @@ func TestExpandVisibleAsksForTheRowsOfTheVisibleRectangle(t *testing.T) {
 			asked := 0
 			para := rowPainter{painter: painter{draws: []ui.ParagraphDraw{{Op: ui.OpDrawRect{}}, {Op: ui.OpDrawRect{}}}}, rows: &rows, asked: &asked}
 			var got int
-			ok := ExpandVisible(ui.OpDrawParagraph{Paragraph: ui.NewParagraph(para), Offset: tt.offset}, tt.ctm, tt.visible, func(ui.DisplayOp, *ui.Matrix4) { got++ })
+			ok := ExpandVisible(ui.OpDrawParagraph{Paragraph: ui.NewParagraph(para), Offset: tt.offset}, tt.ctm, tt.visible, func(ui.DisplayOp, *ui.Matrix4, *ui.GlyphInk) { got++ })
 			if !ok || got != 2 {
 				t.Fatalf("ok = %v, %d pieces, want true and 2", ok, got)
 			}
@@ -194,11 +194,11 @@ func TestExpandVisibleAsksForTheRowsOfTheVisibleRectangle(t *testing.T) {
 func TestExpandVisibleOfAParagraphWithoutRowsPaintsItAll(t *testing.T) {
 	got := 0
 	ok := ExpandVisible(ui.OpDrawParagraph{Paragraph: ui.NewParagraph(painter{draws: []ui.ParagraphDraw{{Op: ui.OpDrawRect{}}, {Op: ui.OpDrawRect{}}, {Op: ui.OpDrawRect{}}}})},
-		ui.NewMatrix4Identity(), ui.NewRectFromLTWH(0, 0, 1, 1), func(ui.DisplayOp, *ui.Matrix4) { got++ })
+		ui.NewMatrix4Identity(), ui.NewRectFromLTWH(0, 0, 1, 1), func(ui.DisplayOp, *ui.Matrix4, *ui.GlyphInk) { got++ })
 	if !ok || got != 3 {
 		t.Errorf("ok = %v, %d pieces, want true and 3", ok, got)
 	}
-	if ExpandVisible(ui.OpDrawParagraph{Paragraph: ui.NewParagraph(plain{})}, ui.NewMatrix4Identity(), ui.Rect{}, func(ui.DisplayOp, *ui.Matrix4) {}) {
+	if ExpandVisible(ui.OpDrawParagraph{Paragraph: ui.NewParagraph(plain{})}, ui.NewMatrix4Identity(), ui.Rect{}, func(ui.DisplayOp, *ui.Matrix4, *ui.GlyphInk) {}) {
 		t.Error("a paragraph that cannot draw itself was expanded")
 	}
 }
