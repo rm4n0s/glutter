@@ -204,7 +204,7 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
 }
 ```
 
-**What is new in 1.19.** Faster drawing, in 3D and in 2D ([docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the comparisons with three.js, egui, iced, gpui and GTK).
+**What is new in 1.19.** Faster drawing, in 3D and in 2D ([docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the comparisons with three.js, Flutter, egui, iced, gpui and GTK).
 - **`viewport3d.Instances`**: thousands of moving copies of one mesh in one draw, each moved by one call (`SetPosition`). 10,000 moving copies draw at about 1,300 frames a second on WebGL 2, where 10,000 `Item`s draw at 450.
 - **Still 3D scenes** also keep their edges, PBR items and shadows on the GPU.
 - **2D frames** draw only the part of the window that changed, text is drawn from shared glyphs, and draws that do not overlap become one call: in our benchmark a frame that changes little takes about a quarter of the CPU time it did, and a scrolling list about a third less.

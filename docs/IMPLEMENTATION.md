@@ -6143,3 +6143,13 @@ This milestone is for the Linux machine. On 2026-12-05, after the numbers of M70
 **Tests:** display: `TestVulkanPartialFramesAreWholeFrames` (120 frames of random drawings, partial and reordered, against whole frames in order). `internal/gpu`: `TestMaskCacheGlyphsAreTheTilesOfTheirPath`. `internal/text/layout`: `TestThePlainLineSegmentsAreTheGeneralOnes`.
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when". Release **1.19** (`v1.19.0` on the commit of `step-71.2`), and M71 is published.
+
+### 71.3 Glutter beside Flutter
+
+**Goal:** `docs/BENCHMARKS.md` has the 2D scenes of 71.2 drawn by Flutter too, with the same app in Dart.
+**Why:** after 1.19 the owner asked: "Benchmark glutter against flutter". Glutter reproduces Flutter's API, so Flutter is the toolkit that readers compare it with first.
+**Read:** `docs/BENCHMARKS.md`.
+**Tasks:** (done in the step) the app of the comparison in Dart, built with the stable Flutter of the day for Linux as a release build, run with the others in the same session; a variant of the static scene with the bar in a `RepaintBoundary`, in both apps; where Flutter's CPU time goes, by thread.
+**Tests:** none: documents only, no code changes.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the document is published with M71. No new version: nothing of the library changed.
