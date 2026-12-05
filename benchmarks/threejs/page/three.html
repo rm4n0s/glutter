@@ -1,0 +1,96 @@
+<!doctype html><meta charset="utf-8"><body><script type="module">
+// The three.js page of the 3D comparison of docs/BENCHMARKS.md: the scenes of benchmarks/threejs/app along the same camera path.
+const q = new URLSearchParams(location.search), api = q.get('api'), name = q.get('scene'), best = q.get('variant') === 'best';
+const pose = JSON.parse(q.get('pose')), secs = +q.get('secs'), W = 1920, H = 1080;
+const post = r => fetch(q.get('glutter_report') || '/glutter/results', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({kind: 'cmp', data: r})});
+window.onerror = (m) => post({error: String(m)}); window.onunhandledrejection = e => post({error: String(e.reason && e.reason.stack || e.reason)});
+const T = await import(api === 'webgpu' ? './three.webgpu.js' : './three.module.js');
+T.ColorManagement.enabled = false;
+const canvas = document.createElement('canvas'); canvas.width = canvas.height = 64; document.body.appendChild(canvas);
+let renderer, rt, adapter = '';
+const rtOpts = {samples: 4, depthBuffer: true, stencilBuffer: true};
+if (api === 'webgpu') {
+  renderer = new T.WebGPURenderer({canvas, antialias: false}); await renderer.init();
+  if (!renderer.backend.isWebGPUBackend) throw new Error('three.js fell back to WebGL');
+  rt = new T.RenderTarget(W, H, rtOpts);
+  const i = renderer.backend.device.adapterInfo; adapter = i ? [i.vendor, i.architecture, i.description].join(' ') : '';
+} else {
+  renderer = new T.WebGLRenderer({canvas, antialias: false});
+  rt = new T.WebGLRenderTarget(W, H, rtOpts);
+  const gl = renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); adapter = x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : '';
+}
+renderer.setRenderTarget(rt);
+const scene = new T.Scene(); scene.background = new T.Color(0x22272e);
+scene.add(new T.AmbientLight(0xffffff, 0.3 * Math.PI));
+const [tx, ty, tz, dist, qx, qy, qz, qw, fov] = pose;
+const cam = new T.PerspectiveCamera(fov * 180 / Math.PI, W / H, dist * 0.01, dist * 10);
+const head = new T.DirectionalLight(0xffffff, 0.7 * Math.PI); scene.add(head); scene.add(head.target); head.target.position.set(tx, ty, tz);
+const q0 = new T.Quaternion(qx, qy, qz, qw), yq = new T.Quaternion(), Y = new T.Vector3(0, 1, 0), fwd = new T.Vector3();
+const mat = c => new T.MeshPhongMaterial({color: c, shininess: 32, specular: 0x222222});
+
+const N = 10000, objs = []; let inst = null; const m4 = new T.Matrix4();
+if (name === 'terrace') {
+  const n = 708, block = 12, s = n + 1, pos = new Float32Array(s * s * 3), nor = new Float32Array(s * s * 3), idx = new Uint32Array(n * n * 6);
+  const h = (x, y) => Math.sin(Math.floor(x / block) * 0.7) * Math.cos(Math.floor(y / block) * 0.5) * 4;
+  for (let y = 0, i = 0; y <= n; y++) for (let x = 0; x <= n; x++, i += 3) { pos[i] = x * 0.1; pos[i+1] = y * 0.1; pos[i+2] = h(Math.min(x, n-1), Math.min(y, n-1)); nor[i+2] = 1; }
+  for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++) { const a = y * s + x, b = a + 1, c = a + s, d = c + 1; idx.set([a, b, d, a, d, c], i); i += 6; }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('normal', new T.BufferAttribute(nor, 3)); g.setIndex(new T.BufferAttribute(idx, 1));
+  const mm = mat(0xb8c4d0);
+  scene.add(new T.Mesh(g, mm));
+} else if (name === 'onebox') {
+  scene.add(new T.Mesh(new T.BoxGeometry(0.8, 0.8, 0.8), mat(0xb8c4d0)));
+} else {
+  const size = i => name === 'separate' ? 0.6 + (i % 7) * 0.02 : 0.8, material = mat(0xb8c4d0);
+  if (best && name === 'separate') {
+    const b = new T.BatchedMesh(N, N * 24, N * 36, material); b.sortObjects = false;
+    for (let i = 0; i < N; i++) { const g = b.addGeometry(new T.BoxGeometry(size(i), size(i), size(i))), id = b.addInstance(g); b.setMatrixAt(id, m4.makeTranslation(i % 100, Math.floor(i / 100), 0)); }
+    scene.add(b);
+  } else if (best) {
+    inst = new T.InstancedMesh(new T.BoxGeometry(0.8, 0.8, 0.8), material, N);
+    for (let i = 0; i < N; i++) inst.setMatrixAt(i, m4.makeTranslation(i % 100, Math.floor(i / 100), 0));
+    if (name === 'moving') inst.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    scene.add(inst);
+  } else {
+    const shared = new T.BoxGeometry(0.8, 0.8, 0.8);
+    for (let i = 0; i < N; i++) {
+      const o = new T.Mesh(name === 'separate' ? new T.BoxGeometry(size(i), size(i), size(i)) : shared, material);
+      o.position.set(i % 100, Math.floor(i / 100), 0);
+      if (name !== 'moving') { o.updateMatrix(); o.matrixAutoUpdate = false; }
+      objs.push(o); scene.add(o);
+    }
+  }
+}
+function update(t) {
+  cam.quaternion.copy(yq.setFromAxisAngle(Y, 0.4 * Math.sin(t))).multiply(q0);
+  fwd.set(0, 0, -1).applyQuaternion(cam.quaternion); cam.position.set(tx, ty, tz).addScaledVector(fwd, -dist); head.position.copy(cam.position);
+  if (name === 'moving') {
+    if (inst) { for (let i = 0; i < N; i++) inst.setMatrixAt(i, m4.makeTranslation(i % 100, Math.floor(i / 100), Math.sin(i * 0.1 + t))); inst.instanceMatrix.needsUpdate = true; }
+    else for (let i = 0; i < N; i++) objs[i].position.z = Math.sin(i * 0.1 + t);
+  }
+}
+let inFlight = 0; const syncs = [], gl = api === 'webgl' ? renderer.getContext() : null;
+const ch = new MessageChannel(); let wake; ch.port1.onmessage = () => wake();
+async function yieldLoop() {
+  await new Promise(r => { wake = r; ch.port2.postMessage(0); });
+  while (gl && syncs.length) { const s = gl.clientWaitSync(syncs[0], 0, 0); if (s !== gl.ALREADY_SIGNALED && s !== gl.CONDITION_SATISFIED) break; gl.deleteSync(syncs.shift()); inFlight--; }
+}
+function frame(t) {
+  const t0 = performance.now(); update(t); renderer.render(scene, cam);
+  if (gl) { syncs.push(gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)); gl.flush(); } else renderer.backend.device.queue.onSubmittedWorkDone().then(() => inFlight--);
+  const spent = performance.now() - t0; inFlight++; return spent;
+}
+for (let i = 0; i < 30; i++) { frame(i * 0.01); while (inFlight > 0) await yieldLoop(); }
+const cpu = [], begin = performance.now();
+while (performance.now() - begin < secs * 1000) { while (inFlight > (+q.get('q') || 1)) await yieldLoop(); cpu.push(frame(cpu.length * 0.01)); }
+while (inFlight > 0) await yieldLoop();
+const elapsed = (performance.now() - begin) / 1000;
+const draws = (renderer.info.render.drawCalls ?? renderer.info.render.calls);
+update(0); renderer.render(scene, cam);
+let px;
+if (gl) { px = new Uint8Array(W * H * 4); renderer.readRenderTargetPixels(rt, 0, 0, W, H, px); } else px = await renderer.readRenderTargetPixelsAsync(rt, 0, 0, W, H);
+const c = document.createElement('canvas'); c.width = W / 2; c.height = H / 2; const cx = c.getContext('2d'), img = cx.createImageData(W / 2, H / 2);
+for (let y = 0; y < H / 2; y++) for (let x = 0; x < W / 2; x++) { const sy = gl ? H - 1 - 2 * y : 2 * y, s = (sy * W + 2 * x) * 4, d = (y * W / 2 + x) * 4; for (let k = 0; k < 4; k++) img.data[d + k] = px[s + k]; }
+cx.putImageData(img, 0, 0);
+const sorted = [...cpu].sort((a, b) => a - b);
+post({fps: cpu.length / elapsed, frames: cpu.length, draws, adapter, cpuMs: cpu.reduce((a, b) => a + b, 0) / cpu.length, p99Ms: sorted[Math.floor(cpu.length * 0.99)], png: c.toDataURL('image/png').split(',')[1]});
+</script>

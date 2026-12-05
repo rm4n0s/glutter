@@ -1,0 +1,108 @@
+# Benchmarks
+
+The apps and scripts behind [docs/BENCHMARKS.md](../docs/BENCHMARKS.md), so that anyone can run the comparisons again. Two
+comparisons live here:
+
+- `ui/`: the 2D comparison. One app with the same three scenes, written for Glutter (`ui/glutter`), Flutter (`ui/flutter`),
+  egui (`ui/egui`), iced (`ui/iced`), gpui (`ui/gpui`) and GTK 4 (`ui/gtk`), and the scripts that build, run and measure them.
+- `threejs/`: the 3D comparison with three.js in headless Chromium, on WebGL 2 and WebGPU. A Glutter page (`threejs/app`), the
+  three.js page that draws the same scenes (`threejs/page/three.html`), and the driver that loads them (`threejs/driver`).
+
+Nothing of the other toolkits is a dependency of the Glutter module: `go build ./...` builds only the two Glutter apps and the
+driver. The other apps are built by their own tools from the sources here.
+
+## Where things go
+
+Everything the scripts fetch or build goes into one folder outside the repository, `BENCH_WORK`
+(`${XDG_CACHE_HOME:-$HOME/.cache}/glutter-bench` unless you set it; `env.sh` has the paths): the Flutter SDK with its home and
+caches, the caches and build folders of cargo (`CARGO_HOME` and `CARGO_TARGET_DIR` point there), the three.js package, the
+binaries, the logs of the runs, the profiles and the screenshots. Delete it to start again.
+
+## What each needs
+
+| App | Needs | Fetched by |
+|---|---|---|
+| Glutter | Go (the version of `go.mod`) | nothing to fetch |
+| GTK 4 | gcc and the GTK 4 library (the runtime package is enough: `build.sh` links against the library itself) | nothing to fetch |
+| egui 0.38, iced 0.14, gpui 0.2.2 | Rust with cargo (edition 2024), the Wayland and xkbcommon libraries | `ui/fetch.sh egui iced gpui`: the crates of the lock files |
+| Flutter 3.50.2 | git, and what `flutter build linux` needs: clang, cmake, ninja, pkg-config and the GTK 3 development files | `ui/fetch.sh flutter`: a shallow clone of the SDK at the release tag, and `flutter precache --linux` |
+| three.js 0.187.0 | curl; Chromium for the run (`internal/webtest` finds it) | `threejs/fetch.sh`: the `three` package of npm |
+
+The runs of the 2D comparison need sway and grim (`scripts/headless-wayland.sh` starts a headless sway, so nothing appears on
+your desktop). On a machine with more than one GPU, choose one with `MESA_VK_DEVICE_SELECT` (for example
+`MESA_VK_DEVICE_SELECT='1002:1681!'`) or `DRI_PRIME`: the numbers of docs/BENCHMARKS.md are of a Radeon 680M.
+
+The Flutter app is a project that `flutter create --platforms=linux` makes in `BENCH_WORK/flutter-app`, with `ui/flutter/lib/main.dart`,
+`pubspec.yaml` and `pubspec.lock` copied in and one line of its runner changed (the window is 1280x800, as the others are); its
+tests are removed. Nothing else of the generated project matters.
+
+## The 2D comparison
+
+```sh
+benchmarks/ui/fetch.sh                      # once: the crates and the Flutter SDK
+benchmarks/ui/build.sh                      # glutter gtk egui iced gpui flutter
+benchmarks/ui/build.sh "glutter glutter@v1.19.0"   # this checkout beside a release
+benchmarks/ui/run.sh 4 3 "glutter flutter egui iced gpui gtk" "cells scroll static" | tee results.txt
+benchmarks/ui/summary.py results.txt
+```
+
+`run.sh <secs> <runs> <apps> <scenes>` runs one app at a time in one headless sway at `HZ` frames a second (60 by default; 1000 to
+see how fast an app can go). Each app draws for 2 seconds of warm-up, then measures for `<secs>` seconds and prints one line, which
+`run.sh` puts after its name and scene:
+
+```
+glutter cells RESULT fps=59.8 cpu_ms=18.140 rss_mb=109 first_ms=77 p50_ms=16.67 p99_ms=17.52 max_ms=19.03
+```
+
+- `fps`: the frames a second it drew.
+- `cpu_ms`: the CPU time of the whole process (every thread, user and system) for a frame. This is the number of the tables.
+- `rss_mb`: the resident memory of the process at the end.
+- `first_ms`: from the moment the script started the process (`START_NS`) to the app's first frame.
+- `p50_ms`, `p99_ms`, `max_ms`: the median, the 99th percentile (by the nearest rank) and the longest time between two frames.
+  Glutter and Flutter take the times at which their frames were presented (`FrameTiming`'s raster finish), GTK those of its frame
+  clock, egui, iced and gpui those of the calls that build a frame (they give no time of presentation). At 60 frames a second a
+  frame that came late shows in `p99_ms` and `max_ms`, where the averages hide it.
+
+The scenes, the same in every app:
+
+| Scene | What it draws |
+|---|---|
+| `cells` | 40 rows of 12 texts, such as "r12 c5 3471", that all change at every frame |
+| `scroll` | a list of 10,000 rows (a colored square and two lines of text) that scrolls by 7 pixels a frame |
+| `static` | 2,000 short texts that do not change, below a bar whose width changes at every frame |
+| `staticrb` | the same, with the bar in a `RepaintBoundary` (Glutter and Flutter only) |
+
+The Glutter app takes its scene from its first argument or from `GLUTTER_BENCH_SCENE`, and its other settings from
+`GLUTTER_BENCH_SECS`, `GLUTTER_BENCH_START_NS` and `GLUTTER_BENCH_CPUPROF` or the same names without the prefix, so that it also runs
+where there are no arguments: on the web (`go run ./cmd/glutter-web serve ./benchmarks/ui/glutter`, then
+`?GLUTTER_BENCH_SCENE=scroll`), under Wine (`go run ./cmd/glutter-windows run ./benchmarks/ui/glutter`) and on Android
+(`go run ./cmd/glutter-android run ./benchmarks/ui/glutter`, with the variables given by the tool). It measures CPU time and memory
+only where `/proc` has them (Linux and Android); elsewhere those are 0 and the frame times are the measure.
+
+More scripts:
+
+- `profile.sh [app] [scenes]`: a CPU profile of the measured part of each scene of the Glutter app, into
+  `BENCH_WORK/profile-<app>-<scene>` (`go tool pprof -top BENCH_WORK/bin/glutter BENCH_WORK/profile-glutter-cells`).
+- `threads.sh [app] [scenes]`: the CPU time of each thread of an app, the six busiest (Flutter by default, whose threads are named).
+- `shots.sh <apps> <scenes>`: a screenshot of each app, to see that all draw the same.
+
+## The 3D comparison
+
+```sh
+benchmarks/threejs/fetch.sh                 # once: three.js
+benchmarks/threejs/run.sh 3 3               # 3 runs of 3 seconds of every scene, kind and API
+SCENES=moving KINDS=glutter,three-best APIS=webgpu benchmarks/threejs/run.sh 3 3
+```
+
+The driver builds `threejs/app` for the web, copies the three.js page and library beside it and loads each page in headless
+Chromium, one at a time, the runs interleaved; the Glutter page of a scene runs first and gives its camera to the three.js pages, so
+that both draw the same thing. Each page draws into a target of 1920x1080 with 4x multisampling and posts the frames a second, the
+CPU time of a frame and a picture (in `BENCH_WORK/threejs`). The scenes: `terrace` (one mesh of 1,002,528 triangles), `shared`
+(10,000 items of one mesh), `separate` (10,000 items of 10,000 meshes) and `moving` (10,000 objects of one mesh that all move, with
+`viewport3d.Instances`). The kinds: `glutter`, `three` (a `Mesh` for each object) and `three-best` (`InstancedMesh`, or `BatchedMesh`
+for meshes of their own).
+
+## Reading the numbers
+
+They are of one machine, so read them as ratios. A laptop's power mode changes them a lot (the numbers of 1.19 were taken in the
+low-power mode). Close other programs, run every app in the same session, and take the median of three runs or more.

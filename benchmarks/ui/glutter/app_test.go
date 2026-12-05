@@ -1,0 +1,169 @@
+package main
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rm4n0s/glutter/gluttertest"
+	m "github.com/rm4n0s/glutter/material"
+)
+
+// TestEveryScenePumps pumps each scene for some frames, so that the app keeps building
+// and running when the library changes.
+func TestEveryScenePumps(t *testing.T) {
+	tests := []struct {
+		scene string
+		text  string // a text the scene shows
+	}{
+		{"cells", "r39 c11 "},
+		{"scroll", "Item 0"},
+		{"static", "49"},
+		{"staticrb", "49"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.scene, func(t *testing.T) {
+			ts := gluttertest.New(t, gluttertest.Opts{Size: m.Size{Width: 1280, Height: 800}})
+			meter := &meter{now: time.Now, cpuMs: func() float64 { return 0 }, rssMB: func() float64 { return 0 }}
+			ts.PumpWidget(newApp(tt.scene, meter))
+			if n := ts.Count(gluttertest.ByTextContaining(tt.text)); n == 0 {
+				t.Errorf("the first frame does not show %q", tt.text)
+			}
+			for i := 0; i < 30; i++ {
+				ts.Pump(16 * time.Millisecond)
+			}
+			if meter.frames < 30 {
+				t.Errorf("the meter counted %d frames, want at least 30", meter.frames)
+			}
+			if tt.scene == "cells" {
+				// The first cell shows the number of the frame, which is past 5 now.
+				for k := 0; k <= 5; k++ {
+					if ts.Count(gluttertest.ByText("r0 c0 "+strconv.Itoa(k))) != 0 {
+						t.Errorf("the texts of cells did not change: the first one is still %d", k)
+					}
+				}
+			}
+			ts.PumpWidget(m.NewSizedBox(nil))
+		})
+	}
+}
+
+func TestSceneFrom(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		env  map[string]string
+		want string
+	}{
+		{"default", nil, nil, "cells"},
+		{"argument", []string{"scroll"}, nil, "scroll"},
+		{"environment", nil, map[string]string{"GLUTTER_BENCH_SCENE": "static"}, "static"},
+		{"the argument wins", []string{"staticrb"}, map[string]string{"GLUTTER_BENCH_SCENE": "static"}, "staticrb"},
+		{"unknown argument", []string{"-test.v"}, map[string]string{"GLUTTER_BENCH_SCENE": "scroll"}, "scroll"},
+		{"unknown everything", []string{"x"}, map[string]string{"GLUTTER_BENCH_SCENE": "y"}, "cells"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sceneFrom(tt.args, func(k string) string { return tt.env[k] }); got != tt.want {
+				t.Errorf("sceneFrom = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFrameTimes(t *testing.T) {
+	ms := func(v ...float64) []time.Duration {
+		var at time.Duration
+		out := []time.Duration{0}
+		for _, d := range v {
+			at += time.Duration(d * float64(time.Millisecond))
+			out = append(out, at)
+		}
+		return out
+	}
+	many := make([]float64, 100)
+	for i := range many {
+		many[i] = 16
+	}
+	many[30], many[60] = 40, 70 // two late frames of 100: the 99th percentile is the 99th gap
+	tests := []struct {
+		name      string
+		presented []time.Duration
+		want      times
+	}{
+		{"no frame", nil, times{}},
+		{"one frame", []time.Duration{5}, times{}},
+		{"one gap", ms(16), times{16, 16, 16}},
+		{"odd count", ms(10, 30, 20), times{20, 30, 30}},
+		{"even count: the lower middle", ms(10, 20, 30, 40), times{20, 40, 40}},
+		{"unsorted gaps", ms(33, 16, 16, 17, 50), times{17, 50, 50}},
+		{"two late frames in a hundred", ms(many...), times{16, 40, 70}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := frameTimes(tt.presented)
+			const eps = 1e-9
+			if d := got.median - tt.want.median; d > eps || d < -eps {
+				t.Errorf("median = %v, want %v", got.median, tt.want.median)
+			}
+			if d := got.p99 - tt.want.p99; d > eps || d < -eps {
+				t.Errorf("p99 = %v, want %v", got.p99, tt.want.p99)
+			}
+			if d := got.longest - tt.want.longest; d > eps || d < -eps {
+				t.Errorf("longest = %v, want %v", got.longest, tt.want.longest)
+			}
+		})
+	}
+}
+
+// TestTheMeterReportsTheMeasuredPart runs a meter on a fake clock: the warm-up is not
+// measured, nor what was presented during it.
+func TestTheMeterReportsTheMeasuredPart(t *testing.T) {
+	clock := time.Unix(1000, 0)
+	cpu := 0.0
+	var line string
+	mt := &meter{secs: 1, startNS: clock.Add(-50 * time.Millisecond).UnixNano(),
+		now: func() time.Time { return clock }, cpuMs: func() float64 { return cpu }, rssMB: func() float64 { return 99 },
+		done: func(l string) { line = l }}
+	at := time.Duration(0)
+	for i := 0; line == "" && i < 1000; i++ {
+		mt.frame()
+		gap := 10 * time.Millisecond
+		if i == 200 {
+			gap = 30 * time.Millisecond // a late frame after the warm-up
+		}
+		if i == 20 {
+			gap = 500 * time.Millisecond // a pause during the warm-up, which does not count
+		}
+		at += gap
+		mt.present(at)
+		clock = clock.Add(gap)
+		cpu += 2
+	}
+	for _, want := range []string{"fps=", "cpu_ms=2.000", "rss_mb=99", "first_ms=50", "p50_ms=10.00", "max_ms=30.00"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("the line %q does not have %q", line, want)
+		}
+	}
+}
+
+func TestParseStatCPUMs(t *testing.T) {
+	tests := []struct {
+		name string
+		stat string
+		want float64
+	}{
+		{"plain", "4242 (bench) S 1 4242 4242 0 -1 4194304 100 0 0 0 250 75 0 0 20 0 9 0 100 0 0", 3250},
+		{"a name with spaces and a parenthesis", "7 (a (b) c) R 1 7 7 0 -1 0 0 0 0 0 1 2 0 0", 30},
+		{"too short", "7 (x) R 1 2", 0},
+		{"no name", "garbage", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := parseStatCPUMs(tt.stat); got != tt.want {
+				t.Errorf("parseStatCPUMs = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

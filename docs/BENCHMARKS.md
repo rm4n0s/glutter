@@ -24,6 +24,10 @@ The 1.19 number of the moving scene is with `viewport3d.Instances`; with 10,000 
 separate meshes and for 10,000 items of one mesh on WebGL 2. three.js is ahead by about 5 to 15% on the big mesh, by a factor of two for
 10,000 items of one mesh on WebGPU, and by 1.5 to 1.9 in the moving scene.
 
+The pages and the driver are in [benchmarks/threejs](../benchmarks/README.md) (step 72.1). Run from there later the same day, with five
+frames in flight as above, every number of 1.19 and of three.js came out 2 to 15% lower than in the table, the Glutter and three.js
+numbers of a scene by about the same share, so the ratios held.
+
 ## 2D interfaces: Glutter, Flutter, egui, iced, gpui and GTK
 
 The CPU time that a frame takes in the whole process, in milliseconds, at 60 frames a second: less is better. Glutter 1.18.2 and 1.19
@@ -58,6 +62,24 @@ CPU time of its threads: with the changing texts its main thread, which builds, 
 one bar moves, its raster thread and the GL driver draw the 2,000 texts again at every frame, where Glutter's renderer draws only the box
 that changed (1.19).
 
+**The slowest frames** (step 72.1). The averages above hide a frame that comes late now and then, such as one that waits for the
+garbage collector. Each app also measures the time between two frames: Glutter and Flutter from the times at which their frames were
+presented (`FrameTiming`), GTK from its frame clock, egui, iced and gpui from the calls that build their frames. At 60 frames a second
+the time is 16.7 ms; the table has the median, the 99th percentile and the longest, in ms, the median of three runs of 4 seconds. The same
+machine and power mode as above, in a later session of the same day, run from `benchmarks/`; in that session the CPU times of the apps
+were 5 to 15% lower than in the table above, and Glutter's for the changing texts 4% higher (18.9 ms).
+
+| Scene | Glutter 1.19 | Flutter | egui | iced | gpui | GTK |
+|---|---|---|---|---|---|---|
+| 480 texts that all change | 16.5 / 22.7 / 23.3 | 41.6 / 45.5 / 47.8 | 16.4 / 17.4 / 18.0 | 16.5 / 17.9 / 18.0 | 83.6 / 86.4 / 86.4 | 16.5 / 16.8 / 16.9 |
+| A list that scrolls | 16.5 / 17.9 / 18.4 | 16.6 / 18.8 / 18.9 | 16.6 / 17.4 / 17.6 | 16.5 / 17.8 / 18.0 | 16.5 / 17.4 / 17.7 | 16.7 / 16.8 / 16.9 |
+| One bar moves among 2,000 texts | 16.4 / 18.3 / 19.2 | 16.6 / 22.0 / 22.7 | 16.4 / 17.3 / 17.5 | 16.5 / 18.1 / 19.1 | 55.2 / 58.2 / 58.2 | 16.7 / 16.8 / 16.8 |
+| The same, with a `RepaintBoundary` | 16.5 / 18.0 / 18.5 | 16.8 / 20.7 / 21.6 | | | | |
+
+Glutter's frames come on time but in the scene of the changing texts, where one frame in a hundred takes a third of a frame longer:
+a frame there takes 18.9 ms of CPU time, more than the 16.7 ms between two frames, and the work is spread over more than one thread, so
+most frames still make it. The other toolkits that keep 60 frames a second keep their 99th percentile within about a millisecond and a half.
+
 How to read it: the apps were written for this comparison and draw the same content, but the people who know Flutter, gpui, egui, iced or
-GTK well may write them faster, and gpui's numbers in particular look too high for what it is known for. The apps are outside the repository;
-nothing of these toolkits is a dependency of Glutter.
+GTK well may write them faster, and gpui's numbers in particular look too high for what it is known for. The apps and the scripts are in
+[benchmarks/](../benchmarks/README.md), which says how to run them again; nothing of these toolkits is a dependency of Glutter.

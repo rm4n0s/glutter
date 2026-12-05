@@ -2520,6 +2520,8 @@ These are measured on a 2020 laptop with an Intel Iris Xe or similar GPU and Mes
 
 Benchmarks (`go test -bench`) in `rendering`, `widgets`, `examples/gallery` and `internal/gpu/soft`, and `scripts/perf.sh`, track these numbers; the targets are for release builds (the default, without the tag `debug_mode`). `docs/PERFORMANCE.md` has the machine, the numbers and the exceptions. Regressions above 10% need a justification.
 
+**Beside other toolkits** (step 72.1). `benchmarks/` holds the comparisons of `docs/BENCHMARKS.md`, so that they can be run again: `benchmarks/ui` has one app with the same scenes for Glutter (public packages only; it builds for every platform and takes its scene from an argument or `GLUTTER_BENCH_SCENE`), Flutter, egui, iced, gpui and GTK 4, with the scripts that fetch, build, run and summarize them; `benchmarks/threejs` has the 3D comparison with three.js in headless Chromium. Every app prints the same line: the frames a second, the CPU time of the process for a frame, its memory, the time to its first frame, and the median, 99th percentile and longest time between two presented frames (Glutter and Flutter from `FrameTiming`, the others from their frame callbacks). Nothing of the other toolkits is a dependency of the module, and what they fetch and build stays outside the repository (`BENCH_WORK`, `benchmarks/README.md`).
+
 **What a frame in which only the caret of a text editor blinks allocates** (step 29.15, `BenchmarkCaretFrame`; `examples/editor`'s tree in an 820x460 window; the bytes do not depend on the length of the text, tested with 60 and 1,500 lines, measured with 50, 500 and 5,000):
 
 | Stage | Target | Measured |
