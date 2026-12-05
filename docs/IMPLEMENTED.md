@@ -7052,3 +7052,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - The layer of the overlays is not always there, which would have been the smaller fix: it lays out and paints at each camera move, also for a view that has no overlay.
   - A `gpu.View` of an app that moves in the tree without a global key is still a new view, whose `OnInit` runs before the old one's `OnDispose`; the doc comment of `OnDispose` and the guide say so.
+
+## 70.1 A scene of many items stays on the GPU
+
+- **Date:** 2026-12-05
+- **Branch:** feat/step-70.1-mesh-shader
+- **Summary:** the owner asked for a benchmark of three.js beside Glutter and for Glutter to be as fast. The opaque items of a scene of 256 or more that stay still for three frames are kept on the GPU (`viewport3d/retained.go`): instances of shared meshes, and small separate meshes merged into one draw, culled in groups of 128, relative to an anchor near the eye. On WebGL 2 vertex and index buffers have the hint `STATIC_DRAW` (Chromium kept `DYNAMIC_DRAW` ones in system memory), and a device that orders its writes lets `gpu` write a busy buffer in place. The boxes of moved items are made when they are asked for, and a view tells its camera the bounds once a frame. Found by the new tests and fixed: `Scene.Clear` did not mark the items it removed, so a retained scene kept drawing them.
+  - **Numbers:** 10,000 items with a mesh each draw at 5,236 frames a second on WebGL 2 and 3,993 on WebGPU, where 1.18.1 drew 10 and 32 (`docs/BENCHMARKS.md`, `docs/PERFORMANCE.md`). Still slower than three.js: items that all move.
+- **Main files:** `viewport3d/retained.go`, `viewport3d/{draw,gpustate,scene,select,mesh,pick,camera,view}.go`, `viewport3d/shaders/mesh.wgsl`; `gpu/queue.go`; `internal/gpu/explicit/device.go`, `internal/gpu/gles/{gpubuffer,gpudevice}.go`, `internal/gpu/webgpu/device_js.go`; `internal/scenetest`; `docs/SPEC.md` §27.8, `docs/BENCHMARKS.md` (new), `docs/PERFORMANCE.md`, `README.md`.
+- **Tests:** no Flutter test was ported. `viewport3d/retained_test.go`, `vecmath/geometry_test.go`, the write of `gpu` on a device that orders its writes, the scene `retained` of `internal/scenetest` with its golden, and the display test `TestTheRetainedItemsAreTheItemsDrawnOneByOne`.
+- **Checks:** gofmt, `go vet ./...`, `golangci-lint run` (also Windows amd64 and arm64, with and without `glutter_wine`), errcheck, apicheck, uintptrcheck, the race tests in both modes, `CGO_ENABLED=0` build and test, the wasm build, vet and unit tests in both modes, `scripts/check-android.sh`, the Windows builds, vet and unit tests under Wine in both modes: all pass. The 3D scenes also ran on lavapipe (Wayland), in the browsers with WebGPU and WebGL 2, with Direct3D 12 under Wine and with Vulkan on the Android emulator: all pass (the emulator run was without the Vulkan validation layer, which is not installed here: `AndroidTestValidationLayerMissing`).
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:** M71 (1.19) has the items that all move.
