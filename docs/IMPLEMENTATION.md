@@ -6153,3 +6153,118 @@ This milestone is for the Linux machine. On 2026-12-05, after the numbers of M70
 **Tests:** none: documents only, no code changes.
 **Proof:** none. **Manual checks:** none.
 **Done when:** the document is published with M71. No new version: nothing of the library changed.
+
+## M72: Frames of text that cost less (1.20)
+
+This milestone is for the Linux machine. On 2026-12-05, after the benchmarks of M71 (`docs/BENCHMARKS.md`), the owner asked whether Glutter needs any optimization, and then: "Create steps for all the fixes you mention". The fixes are the 2D ones: many texts that change at once (the one that matters: 18 ms of CPU a frame, over the 16.7 ms of 60 frames a second), the scrolling list, a small change in a big window, and the memory of an app; and what the benchmarks did not cover (the slowest frames, the other platforms, the laptop out of its low-power mode). 3D is not in it: three.js is ahead with 10,000 moving objects, but Glutter draws those scenes at more than 1,000 frames a second.
+
+Where the CPU time of a frame goes in 1.19, from CPU profiles of the benchmark app at 60 frames a second (the laptop in its low-power mode, 2026-12-05):
+
+| Scene | A frame | Build | Layout | Paint | Renderer | Garbage collector |
+|---|---|---|---|---|---|---|
+| 480 texts that all change | 18.4 ms | 2.0 | 6.7 (`BuildParagraph` 4.4, of which the shaper 2.3) | | 3.9 (flatten 2.0, damage 1.2, all of it `opsig.Paragraph`) | 4.6 |
+| A list that scrolls | 1.9 ms | | 0.1 | | 1.2 (flatten 0.6, the frame builder 0.4) | 0.1 |
+| 2,000 texts and one bar that moves | 3.5 ms | | | 1.2 (the whole picture is recorded again) | 1.5 (damage 0.6, flatten 0.6) | 0.6 |
+
+The sources of the benchmark apps, the scripts, the results and these profiles are in `.bench/` of the Linux machine's checkout (git-ignored; saved there from a temporary folder before a restart). Step 72.1 moves them into the repository. The Flutter SDK and the caches of cargo were not kept: they are fetched again (`.bench/scripts/fenv.sh`, `.bench/ui/fetch.sh`).
+
+### 72.1 The benchmark in the repository, and the slowest frames
+
+**Goal:** anyone can run the comparisons of `docs/BENCHMARKS.md` again from the repository, and the meter also says how long the slowest frames took.
+**Why:** the apps were in a temporary folder, so the numbers could not be checked by a reader, and the steps of this milestone need them before and after each change. The benchmark has only averages: a pause of the garbage collector that makes one frame in a hundred late does not show in them.
+**Read:** `docs/BENCHMARKS.md`; `.bench/` (above); SPEC §15.
+**Tasks:**
+1. Move the apps into `benchmarks/` at the root: `benchmarks/ui/glutter` (Go, public packages only), `benchmarks/ui/{flutter,egui,iced,gpui,gtk}` (their sources, lock files and the one changed line of Flutter's runner; no build output: add `target/`, `build/` and the like to `.gitignore`), `benchmarks/threejs` (the page, the Glutter app and the driver), and the scripts with the paths of the repository instead of the temporary folder. `benchmarks/README.md` says what each needs (the Flutter SDK, cargo, the GTK 4 library), how to fetch it into a folder outside the repository, and how to run one scene or all. Nothing of the other toolkits becomes a dependency of the module: `go build ./...` builds only the Glutter app.
+2. The meter of the Glutter app reports, beside the average CPU time, the frame times: the median, the 99th percentile and the longest, from the time between the frames that were presented. The other apps get the same where their toolkit gives the time of a frame (at least Flutter, egui and GTK).
+3. The Glutter app takes its scene from an argument, an environment variable or the query of the page's address, and builds for every platform (step 72.7 runs it on the web, under Wine and on Android).
+4. Run everything once from the repository and compare with `docs/BENCHMARKS.md`: the same numbers within the noise. Add the frame times of 1.19 to the document.
+5. Remove `.bench/` from the machine and its line from `.gitignore`.
+**Tests:** `benchmarks/ui/glutter`: a `gluttertest` test that pumps each scene for some frames (so that the app keeps building and running when the library changes). The meter's percentiles: a table of frame times.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when", and the three comparisons ran from the repository.
+
+### 72.2 A cache of shaped words
+
+**Goal:** a text that changes is shaped only where its words are new: the shaper's share of the scene of 480 changing texts (2.3 ms of 18.4) falls to a tenth.
+**Why:** the cache of shaped runs (SPEC §10, "Shaped run cache", `internal/text/layout/shapecache.go`) has the whole run as its key, so a table of numbers that change misses at every frame, though its words ("r12", "c5", a number) come again and again. In 71.2 a cache of words was not made, because it is wrong for a font whose rules reach across a space (Inter's contextual alternates). Firefox's word cache solves that: it asks each font once whether a rule can involve the space glyph, and shapes whole runs for such a font.
+**Read:** SPEC §10; `internal/text/layout/{shapecache,shape,analysis,engine}.go`; in go-text `font/opentype/tables` (GSUB and GPOS lookups, coverage, class definitions, contexts) and `harfbuzz` (which features are on by default); Firefox's `gfxFont::ShapeTextWithoutWordCache` and `gfxFontEntry::HasSpaceFeatures` for the idea only (MPL: port nothing; describe the rule in your own code).
+**Tasks:**
+1. For a face, once: does any GSUB or GPOS lookup that a default feature (or a feature that the style turns on) reaches have the space glyph in a coverage, a class, a context, a backtrack or a lookahead, or does its `kern` table have a pair with it? If yes, or if it cannot be told (an `morx` table, a lookup type the check does not read), the face has "space rules" and is shaped a run at a time, as today.
+2. For a face without space rules, a run of one script, direction, language, size and feature set is cut at its spaces, each word (and each run of spaces) is looked up in the cache and shaped when it is new, and the glyphs are joined with their clusters moved. The key has everything that the key of a run has. Letter spacing and word spacing are applied after, as today. A run with anything but simple left-to-right text without marks that reach across a space is shaped whole (start narrow: Latin, Greek, Cyrillic, digits and punctuation; say in the spec what is left out).
+3. The limits of the cache (runs and bytes) count words too; a word longer than 32 runes is not cached alone.
+4. SPEC §10 ("Shaped word cache") and `docs/PERFORMANCE.md`.
+**Tests:** `TestShapedWordsAreTheShapedRuns`: for the bundled Roboto, the system fonts that the tests of the package already use, and the test fonts of `internal/text/fonttest`, a table of texts and 2,000 random texts of words and spaces (also double spaces, a space at each end, tabs, digits beside letters, letter spacing, word spacing, features on and off) laid out with the word cache and with it off give the same glyphs, advances, offsets and clusters. `TestAFaceWithSpaceRulesIsShapedByRun`: a test font with a rule on the space glyph (made with `fonttest`: the bundled Roboto has none to rely on, and Inter, the font that showed the problem, is not bundled) is found, a font without one is not, and a font with a table the check cannot read counts as having rules. `TestAChangingTableHitsTheWordCache`: the 480 texts of the benchmark over 100 frames shape fewer than 1 word in 10. A benchmark: `BenchmarkTextGrid` of `internal/gpu/explicit` before and after.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when"; the scene of 480 texts measured before and after with `benchmarks/ui`, and the number in `docs/BENCHMARKS.md`.
+
+### 72.3 Fewer allocations for a text that changes
+
+**Goal:** the garbage collector's share of the scene of 480 changing texts (4.6 ms of 18.4) is halved, without a setting of the collector.
+**Why:** a quarter of the CPU time of that scene is the collector marking what a frame allocated: each `Text` that changes makes a new element's widgets, a `TextPainter`'s paragraph, its analysis, lines, glyphs and the picture's operations. `GOGC=200` took only 15% off, and it is the app's choice, not the library's.
+**Read:** SPEC §10, §15 ("Memory over time"); `internal/text/layout/{engine,analysis,lines,paragraph,paint}.go`, `painting/text_painter.go`, `rendering` (`RenderParagraph`), `widgets/text.go`; the notes on allocations of 71.2 in `docs/PERFORMANCE.md`.
+**Tasks:**
+1. Measure first: `BenchmarkTextGrid` with `-benchmem` and an allocation profile (`-memprofile`, `alloc_space` and `alloc_objects`) of the scene; write the ten largest sources into `docs/PERFORMANCE.md` before changing anything.
+2. Take the largest ones, in order, while each is worth it. The candidates seen in 71.2: the slices of a paragraph (glyphs, lines, runs) allocated one by one where one block for a paragraph would do; the analysis of a text that has one style and one script; a paragraph that a `RenderParagraph` replaces giving its buffers to the next one (only when nothing else holds it: a picture that was recorded holds its paragraph until it is recorded again); the strings and keys of the caches built with `fmt` or by concatenation; the closures of `GuardLazy` on the layout path.
+3. Never share a buffer that something still reads: a paragraph in a picture, in a `ui.Scene` that another goroutine draws (`offscreen`), or in the damage tracker's last frame, keeps what it has.
+4. A budget in a test, so that it does not grow back: the allocations of one changed `Text` of 12 characters (build, layout, paint), measured with `testing.AllocsPerRun`, at most the number reached plus a tenth.
+**Tests:** the budget test (`TestAChangedTextAllocatesLittle`); the leak tests of `widgets`, `material` and `internal/gpu/...` (`-run Leaks`); the golden tests of text unchanged; `offscreen`'s tests with the race detector (a buffer that was reused too early shows there).
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when"; the memory tests pass; the scene measured before and after, with the frame times of 72.1 (the 99th percentile is what the collector moves), and the numbers in `docs/BENCHMARKS.md` and `docs/PERFORMANCE.md`.
+
+### 72.4 A picture that was recorded again costs what changed in it
+
+**Goal:** when one bar moves among 2,000 texts, the frame costs about what the bar costs: 1.5 ms of CPU or less where 1.19 takes 3.9 (egui 4.3, iced 3.8, GTK 0.7), without a `RepaintBoundary` in the app; and the renderer's share of the 480 changing texts (3.9 ms) falls by a third.
+**Why:** 1.19 draws only the box that changed, but finds it the long way. A change repaints its repaint boundary, which without a `RepaintBoundary` is the whole window: 2,000 paragraphs are recorded again (1.2 ms), the damage tracker makes the signature of every operation again (0.6 ms; for a paragraph that changed, `opsig.Paragraph` walks its glyphs, 1.2 ms in the other scene), and the flattener visits every operation to drop those outside the box (0.6 ms). Flutter's answer is the `RepaintBoundary`, which also works here (2.2 ms), but an app that has none should not pay for 2,000 texts.
+**Read:** SPEC §9.3 (the partial redraw of 71.2) and the row of §12.10 on damage (`gpu.DamageTracker`, with the signatures of step 45.2), §7 (pictures); `internal/gpu/{damage,flatten}.go`, `internal/gpu/opsig`, `ui` (the recorder of a picture, `DisplayOp`), `rendering` (`PaintingContext`, `RenderParagraph.Paint`), `internal/text/layout/paint.go` (`PaintSignature`, the shared inks).
+**Tasks:**
+1. A paragraph already keeps the signature of its draws until it is laid out again (`opsig.Signed`, step 45.2), so one that did not change costs a number. One that changed is walked glyph by glyph for it, after it was painted: make the signature while the paragraph is painted (from the signatures of its shared inks and their places, which 71.2 has), so that there is no second walk.
+2. A picture keeps the bounds of its operations in groups (a grid or a tree over the operations in their order, made while it is recorded, as Skia's bounding-box hierarchy), so that the flattener and the damage tracker visit only the groups that touch the box they ask for. The order of drawing is kept. The damage tracker has a grid of its own for a picture of more than 512 operations, but makes it again for every picture that was recorded again: it reads the picture's groups instead.
+3. The damage of a picture that was recorded again is found by comparing its groups with those of the picture it replaces (the same signature at the same place: nothing to do), not by measuring and hashing every operation into the tiles again.
+4. Not in this step: skipping the recording itself (a render object whose paint did not change keeping its part of the picture). Measure what is left of the 1.2 ms of paint after tasks 1 to 3 and write it down; if it is the largest part left, say so in the entry, with what a step for it would do.
+5. SPEC §9.3 and `docs/PERFORMANCE.md`.
+**Tests:** `internal/gpu`: the bounds of the groups hold every operation (a table and random pictures); a flatten of a box through the groups gives the commands of the flatten that visits everything; the damage through the groups is the damage of the full hash, over the random frames of `gputest.PartialFrames`. Display: `TestVulkanPartialFramesAreWholeFrames` still passes, with pictures of more than one group. `opsig`: the kept signature of a paragraph is the walked one, for every case of its test table. The suites of every renderer that shares the code (the display tests of `vulkan` and `gles`, the browser tests, `d3d12` under Wine, the goldens of `soft`).
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" and the display, browser and Wine suites of `internal/gpu`; the two scenes measured before and after, and the numbers in `docs/BENCHMARKS.md`.
+
+### 72.5 A list that scrolls
+
+**Goal:** the scrolling list of the benchmark takes 1.7 ms of CPU a frame or less where 1.19 takes 2.4 (egui 1.5, iced 1.7, GTK 1.3), or what is left is measured and written down.
+**Why:** when a list scrolls, everything in the window moves, so the partial redraw of 71.2 has nothing to skip: every row's picture is flattened and its glyphs are placed again (the renderer is 1.2 ms of the 1.9 ms of a frame), though the rows are the pictures of the last frame at another offset.
+**Read:** SPEC §9.3; `internal/gpu/flatten.go`, `internal/gpu/explicit/{frame,renderer,layers}.go`; `rendering` (the viewport and its layers: each row of a `ListView` is a repaint boundary); the profiles of the scene in `benchmarks/`.
+**Tasks:**
+1. Measure first, with the scene at 60 frames a second and unthrottled: how much of a frame is the flatten of pictures that did not change, the placing of glyphs, the upload of the instance data, the submit and the present. Write it into `docs/PERFORMANCE.md`.
+2. Keep what the flattener made of a picture that did not change (its commands, relative to the picture's origin) with the picture, and use it again under a new translation. Only for a transform that is a translation by whole physical pixels, where the tiles of the glyphs stay the same; anything else is flattened as today.
+3. If task 1 says that drawing is the larger part: scroll the kept frame. When the only change of a frame is that one clipped layer moved by whole pixels, copy the kept frame's part inside the clip by the offset and draw the strip that came into view and what lies over the list. Decide by the measurement; if it is not done, say why in the entry.
+4. SPEC §9.3 and `docs/PERFORMANCE.md`.
+**Tests:** `internal/gpu`: a picture flattened once and used again at other offsets gives the commands of a fresh flatten (whole pixels), and a fractional offset or a scale flattens again. Display: a list scrolled by random offsets for 120 frames, each frame compared with the whole frame drawn fresh (a new mode of `gputest.PartialFrames`); the atlas dropping a tile between two frames (the kept commands must not point at it: `AtlasFull`, step 46.1's test still passes). The memory tests of `internal/gpu/...`: the kept commands go when their picture goes.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" and the display, browser and Wine suites of `internal/gpu`; the scene measured before and after, and the number in `docs/BENCHMARKS.md`.
+
+### 72.6 The memory of an app
+
+**Goal:** it is known where the 88 to 131 MB of the benchmark app go, and what can go is gone: the app with 2,000 short texts takes 100 MB or less where 1.19 takes 131 (egui 88, iced 81, GTK 92), or what is left is named and written down.
+**Why:** Glutter takes less memory than Flutter (136 to 183 MB) but 30 to 40 MB more than the native toolkits, and nobody has looked where. One number stands out: the app with 2,000 texts of one or two characters takes 40 MB more than the one with the list, which is 20 KB for a text.
+**Read:** SPEC §15 ("Memory over time"); `internal/leaktest`; `docs/PERFORMANCE.md`.
+**Tasks:**
+1. Measure, for the three scenes and an empty window: the Go heap by type (`runtime/metrics`, a heap profile with `inuse_space`), the stacks, the memory the Go runtime holds but does not use, and what is not Go's (`/proc/self/smaps_rollup` and `smaps` by mapping: the Vulkan driver and its shader compiler, the GPU buffers that are mapped, the fonts, libwayland). Write the table into `docs/PERFORMANCE.md`.
+2. What one short text keeps (its widget, element, render object, `TextPainter`, paragraph, analysis, glyphs, the picture's operation, the damage tracker's record): a table by object, from the heap profile of 10,000 texts against none. Fix what is out of proportion (buffers with spare capacity kept for good, a copy of the string for each layer of the stack, an analysis kept after layout).
+3. What the renderer keeps and does not need: staging buffers and instance buffers sized for the largest frame ever, the kept frame of 71.2, atlas pages, the pipeline cache. Give back what a quiet app does not use.
+4. What the driver takes is not ours to fix; say how much it is (the same app with `GLUTTER_RENDERER=soft` and with `gles`, for the difference).
+**Tests:** a memory test with a budget, which fails if it grows back: the retained bytes of a short `Text`, from a tree of 10,000 against none, at most the number reached plus a tenth (`widgets` or `material`, with `leaktest`). The leak tests unchanged.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when"; the memory row of `docs/BENCHMARKS.md` measured again.
+
+### 72.7 The 2D scenes on the other platforms, and 1.20
+
+**Goal:** `docs/BENCHMARKS.md` has the three 2D scenes on every platform this machine runs, with the frame times of 72.1, and the numbers of the laptop out of its low-power mode; 1.20 is released.
+**Why:** the 2D numbers are of Linux with Vulkan only, and the changes of this milestone are in code that the web, Windows and Android share (the text engine, the flattener, the explicit renderer). A change that helps Vulkan can cost a browser, where a call into JavaScript is dear. All numbers so far were taken in the laptop's low-power mode, which the owner had set.
+**Read:** `benchmarks/README.md`; SPEC §23, §24, §25; `scripts/perf-windows.sh`; `cmd/glutter-web`, `cmd/glutter-android`.
+**Tasks:**
+1. The web: the Glutter app of the benchmark in headless Chromium with WebGPU and with WebGL 2, and Flutter's web build of the same app beside it (`flutter build web`, its default renderer). The meter there is the frame times and the frames a second without a limit; the CPU time of a process is not to be had in a page.
+2. Windows under Wine (`d3d12` on vkd3d and lavapipe): Glutter 1.19 against the tip only, since these are Wine's numbers and say nothing of a Windows PC. Android on the emulator (Vulkan and OpenGL ES on SwiftShader): the same, 1.19 against the tip.
+3. A regression on a platform is fixed in this step or, if it is larger than a step, written down with a step for it.
+4. Linux again, everything, on the tip: the tables of `docs/BENCHMARKS.md` with a column for 1.20, and `README.md` ("What is new in 1.20").
+5. For the owner (`docs/MANUAL-CHECKS.md` § 72.7): one command that runs the 2D comparison with the laptop in its balanced or performance mode, and what to send back. The agent does not change the power mode.
+**Tests:** none new; every suite of rule 8 for the platforms touched in 72.2 to 72.6, once more on the final code: the display tests, the browser tests, the Wine tests of `d3d12`, the Android tests.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 72.7 (the power mode).
+**Done when:** the default "Done when". Release **1.20** (`v1.20.0` on the commit of `step-72.7`), and M72 is published.

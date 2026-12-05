@@ -61,3 +61,6 @@ _glutterwin-*/
 .ios-test/
 # The bundles that the macOS tests register with Launch Services (examples/macos_open_test.go, SPEC §29.13)
 .macos-test/
+
+# The benchmark apps and their results, saved before a restart (docs/IMPLEMENTATION.md, M72; step 72.1 moves them into benchmarks/)
+/.bench/
