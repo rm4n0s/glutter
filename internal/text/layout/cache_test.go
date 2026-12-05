@@ -337,6 +337,7 @@ func TestSplitByFaceShortcutMatchesTheLibrary(t *testing.T) {
 // TestUnchangedLineShapesNothing counts the runs that go to the shaper.
 func TestUnchangedLineShapesNothing(t *testing.T) {
 	e := codeEngine(t)
+	e.shapes.noWords = true // runs are counted, not the pieces of the word cache (step 72.2)
 	tests := []struct {
 		name string
 		// build is called for each build, with its number, and gives the spans.
@@ -403,7 +404,7 @@ func TestShapedRunsOfOtherSizesShareAnEntry(t *testing.T) {
 	var widths []float64
 	for _, size := range []float64{10, 14, 40} {
 		b := ui.NewParagraphBuilder(e, ui.NewParagraphStyle(ui.ParagraphStyleOpts{FontFamily: "Go Mono", FontSize: ui.Ptr(size)}))
-		b.AddText("hello world")
+		b.AddText("hello-world") // one word: a text with a space is shaped a piece at a time (step 72.2)
 		widths = append(widths, b.Build().MaxIntrinsicWidth())
 	}
 	if e.shapes.shaped != 1 || e.shapes.hits != 2 {
@@ -540,6 +541,7 @@ func TestShapeCacheBounds(t *testing.T) {
 // of before are gone.
 func TestFontLoadClearsTheCaches(t *testing.T) {
 	e := bundledEngine(t)
+	e.shapes.noWords = true // runs are counted, not the pieces of the word cache (step 72.2)
 	build := func(family string) *paragraph {
 		b := ui.NewParagraphBuilder(e, nil)
 		b.PushStyle(ui.NewTextStyle(ui.TextStyleOpts{FontFamily: family, FontFamilyFallback: []string{fonts.RobotoFamily}, FontSize: ui.Ptr(16.0)}))

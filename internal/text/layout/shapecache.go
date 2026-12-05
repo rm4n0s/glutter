@@ -2,8 +2,10 @@ package layout
 
 import (
 	"encoding/binary"
+	"unicode"
 	"unicode/utf8"
 
+	"github.com/go-text/typesetting/di"
 	"github.com/go-text/typesetting/font"
 	"github.com/go-text/typesetting/language"
 	"github.com/go-text/typesetting/shaping"
@@ -54,10 +56,13 @@ type shapeCache struct {
 	faces map[*font.Face]*faceInfo
 	key   []byte
 
-	// shaped counts the runs that went to the shaper, and hits the runs that did not.
-	shaped, hits int
-	// off turns the cache off: every run is shaped. The tests compare with it.
+	// shaped counts the runs (and pieces) that went to the shaper, and hits those that did not;
+	// pieces counts the pieces of runs that were shaped a word at a time.
+	shaped, hits, pieces int
+	// off turns the cache off: every run is shaped whole. The tests compare with it.
 	off bool
+	// noWords turns the cache of words off: every run is looked up whole. The tests compare with it.
+	noWords bool
 }
 
 func newShapeCache() *shapeCache {
@@ -76,7 +81,10 @@ type faceInfo struct {
 	// hasExtents is false when the font has no horizontal extents, and then the others are not set.
 	hasExtents bool
 	// strikes are the bitmap strikes of the font (CBDT, sbix, EBDT); its glyphs may be bitmaps (bitmap.go).
-	strikes                      []font.BitmapSize
+	strikes []font.BitmapSize
+	// spaceRules says that a rule of the font may involve the space glyph and another glyph
+	// (spacerules.go): its runs are shaped whole, never a word at a time.
+	spaceRules                   bool
 	upem                         float64
 	ascender, descender, lineGap float32
 }
@@ -86,7 +94,7 @@ func (c *shapeCache) info(f *font.Face) *faceInfo {
 	if fi, ok := c.faces[f]; ok {
 		return fi
 	}
-	fi := &faceInfo{id: uint32(len(c.faces)) + 1, strikes: f.BitmapSizes()}
+	fi := &faceInfo{id: uint32(len(c.faces)) + 1, strikes: f.BitmapSizes(), spaceRules: hasSpaceRules(f)}
 	if ext, ok := f.FontHExtents(); ok && (ext.Ascender != 0 || ext.Descender != 0) {
 		fi.hasExtents, fi.upem = true, float64(f.Upem())
 		fi.ascender, fi.descender, fi.lineGap = ext.Ascender, ext.Descender, ext.LineGap
@@ -168,6 +176,117 @@ func (c *shapeCache) shape(shaper *shaping.HarfbuzzShaper, in shaping.Input) *sh
 	v := shapeRaw(shaper, in)
 	c.runs.put(string(key), v)
 	return v
+}
+
+// maxWordRunes is the longest piece that the cache keeps alone; a longer one is shaped each time
+// (it is rarely seen twice, and it would push many short words out).
+const maxWordRunes = 32
+
+// appendShaped appends the glyphs of the input to dst, in logical pixels (the advances and
+// offsets multiplied by scale, the clusters made absolute). A run that words can be cut out of
+// (wordsApply) is shaped a piece at a time, each piece looked up in the cache on its own (SPEC
+// §10, "Shaped word cache"): a piece is a word with the spaces before it, shaped with the space
+// after it, if there is one, as context, whose glyph is not kept (spacerules.go says why the
+// glyphs are those of the whole run). Any other run is looked up whole.
+func (c *shapeCache) appendShaped(shaper *shaping.HarfbuzzShaper, in shaping.Input, dst []glyph, scale float64) []glyph {
+	if c.off || c.noWords || !c.wordsApply(&in) {
+		return appendGlyphs(dst, c.shape(shaper, in), in.RunStart, in.RunEnd, scale)
+	}
+	for start := in.RunStart; start < in.RunEnd; {
+		end := start
+		for end < in.RunEnd && in.Text[end] == ' ' {
+			end++
+		}
+		for end < in.RunEnd && in.Text[end] != ' ' {
+			end++
+		}
+		piece := in
+		piece.RunStart, piece.RunEnd = start, end
+		if end < in.RunEnd {
+			piece.RunEnd++ // the space after the word, as context
+		}
+		c.pieces++
+		var sr *shapedRun
+		if end-start > maxWordRunes {
+			c.shaped++
+			sr = shapeRaw(shaper, piece)
+		} else {
+			sr = c.shape(shaper, piece)
+		}
+		dst = appendGlyphs(dst, sr, start, end, scale)
+		start = end
+	}
+	return dst
+}
+
+// appendGlyphs appends the glyphs of a shaped run that starts at the rune start to dst, in
+// logical pixels, but those of the runes from end on (the context after a piece).
+func appendGlyphs(dst []glyph, sr *shapedRun, start, end int, scale float64) []glyph {
+	for _, g := range sr.glyphs {
+		if start+int(g.cluster) >= end {
+			continue
+		}
+		dst = append(dst, glyph{
+			id:      g.id,
+			cluster: start + int(g.cluster),
+			runes:   int(g.runes),
+			advance: float64(g.advance) * scale,
+			xOffset: float64(g.xOffset) * scale,
+			yOffset: float64(g.yOffset) * scale,
+		})
+	}
+	return dst
+}
+
+// wordsApply says whether the run may be shaped a word at a time with the same glyphs as whole:
+// its face has no rule that involves the space glyph, it runs left to right in Latin, Greek,
+// Cyrillic or the common script (digits, punctuation, spaces), every rune is one that HarfBuzz
+// shapes without looking at its neighbors across a space (wordSafe: no combining marks, no
+// format characters, no fraction slash), and it has a space to cut at.
+func (c *shapeCache) wordsApply(in *shaping.Input) bool {
+	if in.Direction != di.DirectionLTR {
+		return false
+	}
+	switch in.Script {
+	case language.Latin, language.Greek, language.Cyrillic, language.Common:
+	default:
+		return false
+	}
+	if c.info(in.Face).spaceRules {
+		return false
+	}
+	spaces := false
+	for _, r := range in.Text[in.RunStart:in.RunEnd] {
+		if r == ' ' {
+			spaces = true
+		} else if !wordSafe(r) {
+			return false
+		}
+	}
+	return spaces
+}
+
+// wordSafe says whether the rune may be in a run that is shaped a word at a time: the letters,
+// digits, punctuation and symbols of Basic Latin, Latin-1, Latin Extended, IPA, Greek, Cyrillic
+// and General Punctuation, without the combining marks (which attach across a space to the
+// space), the format characters (the soft hyphen, the zero width space that stands for a line
+// break, the joiners), the tab and the fraction slash (around which HarfBuzz makes fractions).
+func wordSafe(r rune) bool {
+	switch {
+	case r > 0x20 && r < 0x7F:
+		return true
+	case r >= 0xA0 && r < 0x300:
+		return r != 0xAD
+	case r >= 0x370 && r < 0x530:
+		return !unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc, unicode.Cf)
+	case r >= 0x1E00 && r < 0x2000:
+		return !unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc, unicode.Cf)
+	case r >= 0x2010 && r < 0x2028, r >= 0x2030 && r < 0x205F:
+		return r != 0x2044
+	case r >= 0x20A0 && r <= 0x20C0:
+		return true
+	}
+	return false
 }
 
 // shapeRaw shapes the input with the shaper.

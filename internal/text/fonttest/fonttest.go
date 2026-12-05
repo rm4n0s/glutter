@@ -8,6 +8,8 @@ package fonttest
 import (
 	"bytes"
 	"encoding/binary"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -40,7 +42,8 @@ func WithBrokenCmap(tb testing.TB, ttf []byte) []byte {
 	return Replace(tb, ttf, map[string][]byte{"cmap": {0, 0, 0}})
 }
 
-// Replace returns a copy of the TrueType font with the content of some tables replaced (by tag).
+// Replace returns a copy of the TrueType font with the content of some tables replaced (by tag);
+// a table the font does not have is added.
 //
 // Flutter: no counterpart
 func Replace(tb testing.TB, ttf []byte, tables map[string][]byte) []byte {
@@ -49,14 +52,14 @@ func Replace(tb testing.TB, ttf []byte, tables map[string][]byte) []byte {
 		tb.Fatal("fonttest: not a TrueType font")
 	}
 	n := int(binary.BigEndian.Uint16(ttf[4:]))
-	dir := 12 + 16*n
-	if len(ttf) < dir {
+	if len(ttf) < 12+16*n {
 		tb.Fatal("fonttest: the table directory is cut")
 	}
-	var out bytes.Buffer
-	out.Write(ttf[:12])
-	records := make([]byte, 16*n)
-	out.Write(records) // the directory, filled when the tables are placed
+	type table struct {
+		tag  string
+		data []byte
+	}
+	var all []table
 	for i := 0; i < n; i++ {
 		rec := ttf[12+16*i:]
 		tag := string(rec[:4])
@@ -68,14 +71,32 @@ func Replace(tb testing.TB, ttf []byte, tables map[string][]byte) []byte {
 		if repl, ok := tables[tag]; ok {
 			data = repl
 		}
+		all = append(all, table{tag, data})
+	}
+	for tag, data := range tables {
+		if !slices.ContainsFunc(all, func(t table) bool { return t.tag == tag }) {
+			all = append(all, table{tag, data})
+		}
+	}
+	// The directory is sorted by tag, as the format asks.
+	slices.SortFunc(all, func(a, b table) int { return strings.Compare(a.tag, b.tag) })
+	var out bytes.Buffer
+	out.Write(ttf[:4])
+	header := make([]byte, 8)
+	binary.BigEndian.PutUint16(header, uint16(len(all)))
+	copy(header[2:], ttf[6:12]) // the search fields, which readers do not need to be exact
+	out.Write(header)
+	records := make([]byte, 16*len(all))
+	out.Write(records) // the directory, filled when the tables are placed
+	for i, t := range all {
 		for out.Len()%4 != 0 {
 			out.WriteByte(0)
 		}
-		copy(records[16*i:], tag)
-		binary.BigEndian.PutUint32(records[16*i+4:], checksum(data))
+		copy(records[16*i:], t.tag)
+		binary.BigEndian.PutUint32(records[16*i+4:], checksum(t.data))
 		binary.BigEndian.PutUint32(records[16*i+8:], uint32(out.Len()))
-		binary.BigEndian.PutUint32(records[16*i+12:], uint32(len(data)))
-		out.Write(data)
+		binary.BigEndian.PutUint32(records[16*i+12:], uint32(len(t.data)))
+		out.Write(t.data)
 	}
 	b := out.Bytes()
 	copy(b[12:], records)

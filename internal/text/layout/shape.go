@@ -209,19 +209,7 @@ func (p *paragraph) shapeRun(in shaping.Input, si int, fm *styleFonts) *run {
 	for _, f := range st.FontFeatures {
 		in.FontFeatures = append(in.FontFeatures, shaping.FontFeature{Tag: tagOf(f.Feature), Value: uint32(f.Value)})
 	}
-	sr := p.eng.shapes.shape(&fm.shaper, in)
-	scale := r.size / shapeSize / 64
-	r.glyphs = make([]glyph, len(sr.glyphs))
-	for i, g := range sr.glyphs {
-		r.glyphs[i] = glyph{
-			id:      g.id,
-			cluster: in.RunStart + int(g.cluster),
-			runes:   int(g.runes),
-			advance: float64(g.advance) * scale,
-			xOffset: float64(g.xOffset) * scale,
-			yOffset: float64(g.yOffset) * scale,
-		}
-	}
+	r.glyphs = p.eng.shapes.appendShaped(&fm.shaper, in, make([]glyph, 0, in.RunEnd-in.RunStart), r.size/shapeSize/64)
 	applySpacing(r, in.Text, st.LetterSpacing, st.WordSpacing)
 	return r
 }

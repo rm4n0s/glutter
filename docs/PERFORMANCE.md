@@ -1017,3 +1017,24 @@ On the recording device (the CPU of the renderer and of package `gpu`, release b
 ## 2D frames (step 71.2)
 
 `docs/BENCHMARKS.md` has the comparison with other toolkits. On the Linux laptop of this file in its low-power mode, the CPU time of a frame that changes one bar among 2,000 texts went from 13.9 to 3.9 ms at 60 frames a second, a scrolling list of text rows from 3.7 to 2.4 ms, and 480 changing texts from 30.3 to 18.1 ms.
+
+## Shaped words (step 72.2)
+
+A text that changes is shaped only where its pieces (a word with the spaces before it) are new (SPEC §10, "Shaped word cache").
+Measured with `benchmarks/ui` on the laptop of this file in its low-power mode, the scene of 480 texts that all change at every frame
+(`cells`), at 60 frames a second, the median of three runs of 4 seconds, the build of `step-72.1` beside the step's:
+
+| | Before | After |
+|---|---|---|
+| CPU time of a frame | 17.6 ms | 14.2 ms |
+| The shaper (`HarfbuzzShaper.Shape`, from a CPU profile of 6 seconds) | 2.7 ms a frame (15.6% of the samples) | 0.08 ms a frame (0.6%) |
+| Frame times: median / 99th percentile / longest | 16.3 / 20.7 / 22.7 ms | 16.3 / 20.3 / 21.6 ms |
+| Pieces shaped after the first frame (`TestAChangingTableHitsTheWordCache`, 100 frames) | | 1,188 of 142,560 (0.8%) |
+
+`BenchmarkTextGrid` of `internal/gpu/explicit` (the same 480 texts on the fake device, six runs): 17.9 → 15.3 ms a frame, and
+51,500 → 36,200 allocations (4.30 → 3.64 MB), since a hit costs no glyphs of the shaper.
+
+Roboto kerns the space with about eighteen glyphs on each side (a space before T, V, W or Y, and the reverse), so Firefox's rule (shape
+a font whole if any of its rules involves the space) would have shaped every run of Roboto whole. The cut of a piece (a word with the
+spaces before it, shaped with the space after it as context) holds for pair kerning whose second value is empty, which is Roboto's.
+
