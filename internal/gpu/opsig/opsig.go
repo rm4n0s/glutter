@@ -559,6 +559,23 @@ func (d *Draws) Add(draw ui.ParagraphDraw) {
 	}
 }
 
+// AddInk adds the draw of a glyph that the text engine shares, whose ui.GlyphInk has the
+// signature ink, at the offset off: what Add does with ui.ParagraphDraw{Ink: ..., Offset: off,
+// Snap: true}, without the draw, so that a paragraph signs its glyphs from their inks and places
+// (step 72.4).
+//
+// Flutter: no counterpart
+func (d *Draws) AddInk(ink uint64, off ui.Offset) {
+	if d.n == 0 {
+		d.h = seed
+	}
+	d.n++
+	d.h.u(ink)
+	d.h.f(off.Dx, off.Dy)
+	d.h.u(1)
+	d.h.u(0)
+}
+
 // Sum returns the signature of the draws added so far, and false when one of them has
 // none.
 //

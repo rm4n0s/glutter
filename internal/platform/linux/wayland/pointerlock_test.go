@@ -144,6 +144,8 @@ func TestPointerLockEndedByTheCompositor(t *testing.T) {
 	if ends := e.h.pointerLockEnds(); ends[0] != 0 {
 		t.Fatalf("the handler was told %v, want the view 0 once", ends)
 	}
+	// The request may still be on its way to the compositor when the handler is told.
+	waitUntil(t, func() bool { return len(e.srv.RequestsWith("zwp_locked_pointer_v1.destroy")) >= 1 }, "the lock was not destroyed")
 	if n := len(e.srv.RequestsWith("zwp_locked_pointer_v1.destroy")); n != 1 {
 		t.Errorf("%d destroy requests", n)
 	}

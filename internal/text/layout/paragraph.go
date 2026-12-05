@@ -85,6 +85,10 @@ type paragraph struct {
 	paintSig     uint64
 	paintSigOK   bool
 	paintSigMade bool
+	// paintBounds is PaintBounds, kept until the next Layout when paintBoundsMade is set: a
+	// canvas asks for it each time the paragraph is recorded (step 72.4).
+	paintBounds     ui.Rect
+	paintBoundsMade bool
 }
 
 var _ ui.ParagraphLayout = (*paragraph)(nil)

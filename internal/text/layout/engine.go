@@ -64,8 +64,11 @@ type Engine struct {
 	// segmenter splits the levels of an analysis by script; it keeps its buffers.
 	segmenter shaping.Segmenter
 
-	// inks are the glyphs drawn with a color, for the paragraphs to share.
-	inks *lruCache[inkKey, *ui.GlyphInk]
+	// inks are the glyphs drawn with a color, for the paragraphs to share; inkFront is a cache of
+	// one entry for each slot in front of it (step 72.4), which a hit answers without the map and
+	// the list of the LRU: a text that changes asks for an ink for each of its glyphs.
+	inks     *lruCache[inkKey, *ui.GlyphInk]
+	inkFront [inkFrontSlots]inkSlot
 	// paths and pictures cache the outlines and the color glyphs that paragraphs draw.
 	paths    *lruCache[glyphKey, *ui.Path]
 	pictures *lruCache[colorKey, *ui.Picture]

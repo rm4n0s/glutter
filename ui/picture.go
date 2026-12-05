@@ -131,7 +131,8 @@ func (r *PictureRecorder) EndRecording() *Picture {
 	if c == nil {
 		panic(errors.New(tagPictureRecorderNotRecording, "PictureRecorder did not start recording."))
 	}
-	list := &DisplayList{ops: c.ops, cullRect: c.cullRect}
+	list := &DisplayList{ops: c.ops, cullRect: c.cullRect, groups: c.endGroups()}
+	list.reach, list.reachKnown = c.reach0, !c.reachUnbounded
 	c.ops, c.recorder = nil, nil
 	r.canvas = nil
 	return &Picture{list: list}

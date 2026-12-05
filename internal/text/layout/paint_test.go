@@ -1,6 +1,8 @@
 package layout
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/rm4n0s/glutter/internal/gpu/opsig"
@@ -483,6 +485,62 @@ func TestPaintSignatureIsOfWhatTheParagraphDraws(t *testing.T) {
 		}
 		if again := sig(p); again != sig(p) {
 			t.Errorf("laid out at %v: two signatures of one layout differ", step.width)
+		}
+	}
+}
+
+// TestTheKeptSignatureIsTheWalkedOne: the signature that a paragraph keeps, which signs its glyphs
+// from their shared inks and places (step 72.4), is the signature of the draws it emits, for text
+// of every kind of draw, whether the paragraph was painted before it was signed or after.
+func TestTheKeptSignatureIsTheWalkedOne(t *testing.T) {
+	e := bundledEngine(t)
+	fg := ui.NewPaint()
+	fg.SetColor(ui.NewColor(0xFF00AA00))
+	bg := ui.NewPaint()
+	bg.SetColor(ui.NewColor(0xFFFFEE00))
+	one := ui.NewParagraphStyle(ui.ParagraphStyleOpts{MaxLines: ui.Ptr(1), Ellipsis: "…"})
+	tests := []struct {
+		name string
+		text string
+		opts ui.TextStyleOpts
+		ps   *ui.ParagraphStyle
+	}{
+		{"plain text", "the quick brown fox", ui.TextStyleOpts{}, nil},
+		{"lines", manyLines(5), ui.TextStyleOpts{}, nil},
+		{"a foreground paint", "the quick brown fox", ui.TextStyleOpts{Foreground: fg}, nil},
+		{"a background", "the quick brown fox", ui.TextStyleOpts{Background: bg}, nil},
+		{"a shadow", "the quick brown fox", ui.TextStyleOpts{Shadows: []ui.Shadow{{Color: ui.NewColor(0x80000000), Offset: ui.Offset{Dx: 1, Dy: 2}, BlurRadius: 3}}}, nil},
+		{"decorations", "the quick brown fox", ui.TextStyleOpts{Decoration: ui.Ptr(ui.TextDecorationUnderline | ui.TextDecorationLineThrough)}, nil},
+		{"a wavy decoration", "the quick brown fox", ui.TextStyleOpts{Decoration: ui.Ptr(ui.TextDecorationUnderline), DecorationStyle: ui.TextDecorationStyleWavy}, nil},
+		{"an ellipsis", strings.Repeat("the quick brown fox ", 10), ui.TextStyleOpts{}, one},
+		{"right to left", "שלום עולם and more", ui.TextStyleOpts{}, nil},
+		{"no text", "", ui.TextStyleOpts{}, nil},
+	}
+	walked := func(p *paragraph) uint64 {
+		var d opsig.Draws
+		p.PaintParagraph(d.Add)
+		s, _ := d.Sum()
+		return s
+	}
+	for _, tt := range tests {
+		for _, paintedFirst := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, painted first %v", tt.name, paintedFirst), func(t *testing.T) {
+				p := styled(e, tt.text, 14, tt.opts, tt.ps)
+				var want uint64
+				if paintedFirst {
+					want = walked(p)
+				}
+				got, ok := p.PaintSignature()
+				if !ok {
+					t.Fatal("the paragraph has no signature")
+				}
+				if !paintedFirst {
+					want = walked(p)
+				}
+				if got != want {
+					t.Errorf("the kept signature is %x, the draws give %x", got, want)
+				}
+			})
 		}
 	}
 }

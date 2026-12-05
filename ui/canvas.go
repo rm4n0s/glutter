@@ -20,6 +20,15 @@ type Canvas struct {
 	cullRect Rect
 	state    canvasState
 	stack    []canvasState
+	// groups are the groups of operations closed so far, and groupNow the one being filled.
+	groups   []OpGroup
+	groupNow groupMaker
+	// layers is the number of SaveLayers not restored.
+	layers int
+	// reach0 holds what the operations recorded so far reach, when reachAny is set;
+	// reachUnbounded says that one reaches what cannot be bounded.
+	reach0                   Rect
+	reachAny, reachUnbounded bool
 }
 
 // canvasState is what Save pushes and Restore pops.
@@ -29,6 +38,8 @@ type canvasState struct {
 	// intersected with the bounds of every clip shape. A zero rectangle means
 	// everything is clipped away.
 	clip Rect
+	// layer marks a state that SaveLayer pushed: its Restore ends a layer.
+	layer bool
 }
 
 // CanvasOpts are the optional arguments of NewCanvas.
@@ -64,6 +75,7 @@ func NewCanvas(recorder *PictureRecorder, opts ...CanvasOpts) *Canvas {
 // record adds an operation, unless the recording has ended.
 func (c *Canvas) record(op DisplayOp) {
 	if c.recorder != nil {
+		c.group(op, false)
 		c.ops = append(c.ops, op)
 	}
 }
@@ -95,11 +107,15 @@ func (c *Canvas) Save() {
 func (c *Canvas) SaveLayer(bounds *Rect, paint *Paint) {
 	op := OpSaveLayer{Paint: paintOrDefault(paint)}
 	c.stack = append(c.stack, c.state)
+	c.stack[len(c.stack)-1].layer = true
 	if bounds != nil {
 		op.Bounds, op.HasBounds = *bounds, true
 		c.intersectClip(c.state.ctm.TransformRect(*bounds))
 	}
 	c.record(op)
+	if c.recorder != nil {
+		c.layers++
+	}
 }
 
 // Restore pops the transform and clip states stored by the last Save or
@@ -113,7 +129,16 @@ func (c *Canvas) Restore() {
 	}
 	c.state = c.stack[n-1]
 	c.stack = c.stack[:n-1]
-	c.record(OpRestore{})
+	layer := c.state.layer
+	c.state.layer = false
+	if c.recorder == nil {
+		return
+	}
+	c.group(OpRestore{}, layer)
+	c.ops = append(c.ops, OpRestore{})
+	if layer {
+		c.layers--
+	}
 }
 
 // RestoreToCount efficiently calls Restore until GetSaveCount returns count. A

@@ -18,6 +18,11 @@ type DisplayOp interface {
 type DisplayList struct {
 	ops      []DisplayOp
 	cullRect Rect
+	groups   []OpGroup
+	// reach holds every pixel the list can change, in the coordinates the canvas started with,
+	// when reachKnown is set: the list was recorded by a canvas and all of it can be bounded.
+	reach      Rect
+	reachKnown bool
 }
 
 // Ops returns the operations in the order they were recorded. The slice is the

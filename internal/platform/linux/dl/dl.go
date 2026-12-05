@@ -5,6 +5,7 @@ package dl
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/ebitengine/purego"
 	"github.com/rm4n0s/errors"
@@ -27,6 +28,10 @@ type Lib struct {
 // Flutter: no counterpart
 func Open(names ...string) (*Lib, error) {
 	var lastErr error
+	// dlerror is kept for each thread: the goroutine stays on its thread from dlopen to dlerror, or
+	// the message is another thread's (empty, most of the time).
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
 	for _, name := range names {
 		handle, err := purego.Dlopen(name, purego.RTLD_NOW|purego.RTLD_LOCAL)
 		if err == nil {

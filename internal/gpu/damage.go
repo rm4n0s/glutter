@@ -61,13 +61,16 @@ type DamageTracker struct {
 	// TextureVersion, when set, gives the version of a registered texture (0 for an id that is not registered):
 	// a texture layer is damaged when the version of its texture changes (SPEC §27.4).
 	TextureVersion func(id int64) uint64
+	// groupsOver is the number of operations over which a picture with groups is measured by
+	// them (maxPictureItems; the tests of the groups lower it).
+	groupsOver int
 }
 
 // NewDamageTracker returns a tracker that has seen no frame, so that the first Update
 // reports the whole surface.
 //
 // Flutter: no counterpart
-func NewDamageTracker() *DamageTracker { return &DamageTracker{} }
+func NewDamageTracker() *DamageTracker { return &DamageTracker{groupsOver: maxPictureItems} }
 
 // Invalidate forgets the last frame: the next Update reports the whole surface. Call
 // it when the pixels the compositor has are not the last frame's (the window lost its
@@ -181,7 +184,9 @@ const (
 )
 
 // measure returns what the picture draws, from the cache of the frames or by walking its
-// operations.
+// operations. A picture of many operations that its canvas divided into groups is measured by
+// its groups, whose bounds it was recorded with: an item for each group, so that the tracker
+// neither measures each operation nor folds them into a grid of its own.
 func (w *damageWalk) measure(p *ui.Picture) *pictureInfo {
 	if i, ok := w.cur[p]; ok {
 		return i
@@ -193,9 +198,17 @@ func (w *damageWalk) measure(p *ui.Picture) *pictureInfo {
 	i := &pictureInfo{}
 	w.cur[p] = i
 	if p != nil {
-		ms := measureState{m: *ui.NewMatrix4Identity()}
-		ms.msig = hashMatrix(0, &ms.m)
-		w.measureOps(i, p, p.DisplayList().Ops(), ms)
+		m := opMeasurer{w: w, i: i, p: p, ms: measureState{m: *ui.NewMatrix4Identity()}}
+		m.ms.msig = hashMatrix(0, &m.ms.m)
+		list := p.DisplayList()
+		ops := list.Ops()
+		if groups := list.Groups(); groups != nil && len(ops) > w.t.groupsOver {
+			m.groups(ops, groups)
+		} else {
+			for n, op := range ops {
+				m.op(n, op)
+			}
+		}
 		i.fold()
 	}
 	return i
@@ -252,91 +265,141 @@ func (i *pictureInfo) add(ms *measureState, local ui.Rect, unbounded bool, sig u
 	i.items = append(i.items, it)
 }
 
-// measureOps adds the items of the operations ops of the picture p, under the state ms.
-func (w *damageWalk) measureOps(i *pictureInfo, p *ui.Picture, ops []ui.DisplayOp, ms measureState) {
-	var stack []measureState
-	for n, op := range ops {
-		sig, known := opsig.Op(op)
-		if !known {
-			// An operation with no signature is taken by the identity of its picture: it
-			// is damaged whenever the picture is recorded again.
-			id, _ := w.identity(p)
-			sig = mix(mix(id, uint64(n)), sig)
+// opMeasurer walks the operations of a picture and adds their items to its info: an item for
+// each operation, or, in a group, one signature for the group's operations.
+type opMeasurer struct {
+	w     *damageWalk
+	i     *pictureInfo
+	p     *ui.Picture
+	ms    measureState
+	stack []measureState
+	// inGroup says that the operations are signed into sig, for the item of their group,
+	// instead of being given items of their own.
+	inGroup bool
+	sig     uint64
+}
+
+// groups adds an item for each group that draws, with the group's bounds and the signature of
+// its operations, in order, under the transforms, clips and layers around them.
+func (m *opMeasurer) groups(ops []ui.DisplayOp, groups []ui.OpGroup) {
+	m.inGroup = true
+	for _, g := range groups {
+		m.sig = uint64(g.End - g.Start)
+		for n := g.Start; n < g.End; n++ {
+			m.op(n, ops[n])
 		}
-		switch v := op.(type) {
-		case ui.OpSave:
-			stack = append(stack, ms)
-		case ui.OpSaveLayer:
-			stack = append(stack, ms)
-			paint := &v.Paint
-			if paint.ImageFilter() != nil {
-				i.full = true
-			}
-			if paint.BlendMode() != ui.BlendModeSrcOver || paint.ColorFilter() != nil {
-				// The layer's blend or filter can change the pixels of the whole layer.
-				i.add(&ms, v.Bounds, !v.HasBounds, sig)
-			}
-			ms.sig = mix(mix(ms.sig, ms.msig), sig)
-		case ui.OpRestore:
-			if len(stack) > 0 {
-				ms = stack[len(stack)-1]
-				stack = stack[:len(stack)-1]
-			}
-		case ui.OpTransform:
-			ms.m.MultiplyBy(&v.Matrix)
-			ms.msig = hashMatrix(0, &ms.m)
-		case ui.OpClipRect:
-			if v.Op != ui.ClipOpDifference {
-				ms.narrow(v.Rect)
-			}
-			ms.sig = mix(mix(ms.sig, ms.msig), sig)
-		case ui.OpClipRRect:
-			ms.narrow(v.RRect.OuterRect())
-			ms.sig = mix(mix(ms.sig, ms.msig), sig)
-		case ui.OpClipRSuperellipse:
-			ms.narrow(v.RSuperellipse.OuterRect())
-			ms.sig = mix(mix(ms.sig, ms.msig), sig)
-		case ui.OpClipPath:
-			if v.Path != nil {
-				if b := v.Path.GetBounds(); b != (ui.Rect{}) || v.Path.IsEmpty() {
-					ms.narrow(b)
-				}
-			}
-			ms.sig = mix(mix(ms.sig, ms.msig), sig)
-		case ui.OpDrawPicture:
-			child := w.measure(v.Picture)
-			i.full = i.full || child.full
-			for _, it := range child.items {
-				i.add(&ms, it.bounds, it.unbounded, it.sig)
-			}
-		case ui.OpDrawParagraph:
-			if b, ok := textdraw.Bounds(v); ok {
-				// The box of the paragraph holds what it draws; measuring the glyphs one by one
-				// would cost the length of the text each time the picture is recorded again.
-				i.add(&ms, b, false, sig)
-				break
-			}
-			var box boundsAcc
-			ok := textdraw.Expand(v, &ms.m, func(inner ui.DisplayOp, im *ui.Matrix4) {
-				b, unbounded := drawBounds(inner)
-				if !unbounded {
-					b = im.TransformRect(b)
-					unbounded = !b.IsFinite()
-				}
-				box.add(b, unbounded)
-			})
-			if !ok || box.unbounded {
-				i.add(&ms, ui.Rect{}, true, sig)
-			} else if box.any {
-				// The box is in the coordinates of the picture already.
-				inPicture := ms
-				inPicture.m = *ui.NewMatrix4Identity()
-				i.add(&inPicture, box.r, false, sig)
-			}
-		default:
-			b, unbounded := drawBounds(op)
-			i.add(&ms, b, unbounded, sig)
+		if g.Draws {
+			m.i.items = append(m.i.items, pictureItem{bounds: g.Bounds, unbounded: g.Unbounded, sig: m.sig})
 		}
+	}
+}
+
+// item adds what an operation with the signature sig draws: in the rectangle local, in the
+// coordinates of the operation, or everywhere when unbounded is set.
+func (m *opMeasurer) item(local ui.Rect, unbounded bool, sig uint64) {
+	if m.inGroup {
+		m.sig = mix(m.sig, mix(mix(m.ms.sig, m.ms.msig), sig))
+		return
+	}
+	m.i.add(&m.ms, local, unbounded, sig)
+}
+
+// op measures the n-th operation of the picture.
+func (m *opMeasurer) op(n int, op ui.DisplayOp) {
+	w, i := m.w, m.i
+	sig, known := opsig.Op(op)
+	if !known {
+		// An operation with no signature is taken by the identity of its picture: it
+		// is damaged whenever the picture is recorded again.
+		id, _ := w.identity(m.p)
+		sig = mix(mix(id, uint64(n)), sig)
+	}
+	switch v := op.(type) {
+	case ui.OpSave:
+		m.stack = append(m.stack, m.ms)
+	case ui.OpSaveLayer:
+		m.stack = append(m.stack, m.ms)
+		paint := &v.Paint
+		if paint.ImageFilter() != nil {
+			i.full = true
+		}
+		if paint.BlendMode() != ui.BlendModeSrcOver || paint.ColorFilter() != nil {
+			// The layer's blend or filter can change the pixels of the whole layer.
+			m.item(v.Bounds, !v.HasBounds, sig)
+		}
+		m.ms.sig = mix(mix(m.ms.sig, m.ms.msig), sig)
+	case ui.OpRestore:
+		if len(m.stack) > 0 {
+			m.ms = m.stack[len(m.stack)-1]
+			m.stack = m.stack[:len(m.stack)-1]
+		}
+	case ui.OpTransform:
+		m.ms.m.MultiplyBy(&v.Matrix)
+		m.ms.msig = hashMatrix(0, &m.ms.m)
+	case ui.OpClipRect:
+		if v.Op != ui.ClipOpDifference && !m.inGroup {
+			m.ms.narrow(v.Rect)
+		}
+		m.ms.sig = mix(mix(m.ms.sig, m.ms.msig), sig)
+	case ui.OpClipRRect:
+		if !m.inGroup {
+			m.ms.narrow(v.RRect.OuterRect())
+		}
+		m.ms.sig = mix(mix(m.ms.sig, m.ms.msig), sig)
+	case ui.OpClipRSuperellipse:
+		if !m.inGroup {
+			m.ms.narrow(v.RSuperellipse.OuterRect())
+		}
+		m.ms.sig = mix(mix(m.ms.sig, m.ms.msig), sig)
+	case ui.OpClipPath:
+		if v.Path != nil && !m.inGroup {
+			if b := v.Path.GetBounds(); b != (ui.Rect{}) || v.Path.IsEmpty() {
+				m.ms.narrow(b)
+			}
+		}
+		m.ms.sig = mix(mix(m.ms.sig, m.ms.msig), sig)
+	case ui.OpDrawPicture:
+		child := w.measure(v.Picture)
+		i.full = i.full || child.full
+		for _, it := range child.items {
+			m.item(it.bounds, it.unbounded, it.sig)
+		}
+	case ui.OpDrawParagraph:
+		if m.inGroup {
+			// The group's bounds hold the paragraph.
+			m.item(ui.Rect{}, false, sig)
+			break
+		}
+		if b, ok := textdraw.Bounds(v); ok {
+			// The box of the paragraph holds what it draws; measuring the glyphs one by one
+			// would cost the length of the text each time the picture is recorded again.
+			m.item(b, false, sig)
+			break
+		}
+		var box boundsAcc
+		ok := textdraw.Expand(v, &m.ms.m, func(inner ui.DisplayOp, im *ui.Matrix4) {
+			b, unbounded := drawBounds(inner)
+			if !unbounded {
+				b = im.TransformRect(b)
+				unbounded = !b.IsFinite()
+			}
+			box.add(b, unbounded)
+		})
+		if !ok || box.unbounded {
+			m.item(ui.Rect{}, true, sig)
+		} else if box.any {
+			// The box is in the coordinates of the picture already.
+			inPicture := m.ms
+			inPicture.m = *ui.NewMatrix4Identity()
+			i.add(&inPicture, box.r, false, sig)
+		}
+	default:
+		if m.inGroup {
+			m.item(ui.Rect{}, false, sig)
+			break
+		}
+		b, unbounded := drawBounds(op)
+		m.item(b, unbounded, sig)
 	}
 }
 
@@ -360,53 +423,11 @@ func (a *boundsAcc) add(r ui.Rect, unbounded bool) {
 }
 
 // drawBounds returns the rectangle, in its own coordinates, that a drawing operation can
-// change, or says that it fills its clip or that its reach is not known. It is for the
-// operations that draw (not a picture or a paragraph, which are measured by their parts).
+// change, or says that it fills its clip or that its reach is not known (ui.OpBounds).
 func drawBounds(op ui.DisplayOp) (r ui.Rect, unbounded bool) {
-	switch v := op.(type) {
-	case ui.OpDrawColor, ui.OpDrawPaint, ui.OpDrawAtlas:
-		return ui.Rect{}, true
-	case ui.OpDrawPicture:
-		if v.Picture == nil {
-			return ui.Rect{}, false
-		}
-		// A picture inside a paragraph (a color glyph) draws inside its cull rectangle.
-		return v.Picture.CullRect(), false
-	case ui.OpDrawImage:
-		if v.Image == nil {
-			return ui.Rect{}, false
-		}
-		return ui.NewRectFromLTWH(v.Offset.Dx, v.Offset.Dy, float64(v.Image.Width()), float64(v.Image.Height())), spreads(&v.Paint)
-	case ui.OpDrawImageRect:
-		return v.Dst, spreads(&v.Paint)
-	case ui.OpDrawImageNine:
-		return v.Dst, spreads(&v.Paint)
-	case ui.OpDrawVertices:
-		if v.Vertices == nil {
-			return ui.Rect{}, spreads(&v.Paint)
-		}
-		pos := v.Vertices.Positions()
-		if len(pos) == 0 {
-			return ui.Rect{}, spreads(&v.Paint)
-		}
-		return pointsBounds(pos), spreads(&v.Paint)
-	case ui.OpDrawShadow:
-		if b, ok := ShadowBounds(v); ok {
-			return b.Inflate(2), false
-		}
-		return ui.Rect{}, true
-	}
-	if img, mask := PaintFilters(op); img || mask {
-		return ui.Rect{}, true
-	}
-	if b, ok := ShapeBounds(op); ok {
-		return b, false
-	}
-	return ui.Rect{}, true
+	r, ok := ui.OpBounds(op)
+	return r, !ok
 }
-
-// spreads says that the filters of a paint spread what it draws past its geometry.
-func spreads(p *ui.Paint) bool { return p.MaskFilter() != nil || p.ImageFilter() != nil }
 
 // fold replaces the items of a picture of many operations by the cells of a grid over the
 // items that have bounds: a cell is an item whose signature is made of the signatures of

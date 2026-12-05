@@ -92,7 +92,12 @@ type inkKey struct {
 // inkOf returns the glyph as a paint of the color draws it, or nil for a glyph without an outline.
 func (e *Engine) inkOf(face *font.Face, gid font.GID, size float64, color ui.Color) *ui.GlyphInk {
 	key := inkKey{glyphKey{face, gid, size}, color}
+	slot := &e.inkFront[inkSlotOf(gid, size, color)]
+	if slot.full && slot.key == key {
+		return slot.ink
+	}
 	if ink, ok := e.inks.get(key); ok {
+		*slot = inkSlot{key: key, ink: ink, full: true}
 		return ink
 	}
 	var ink *ui.GlyphInk
@@ -103,7 +108,27 @@ func (e *Engine) inkOf(face *font.Face, gid font.GID, size float64, color ui.Col
 		ink.Signature, _ = opsig.Op(ink.Op)
 	}
 	e.inks.put(key, ink)
+	*slot = inkSlot{key: key, ink: ink, full: true}
 	return ink
+}
+
+// inkFrontSlots is the number of slots of Engine.inkFront.
+const inkFrontSlots = 1024
+
+// inkSlot is a slot of Engine.inkFront: an ink and its key, when full is set.
+type inkSlot struct {
+	key  inkKey
+	ink  *ui.GlyphInk
+	full bool
+}
+
+// inkSlotOf is the slot of Engine.inkFront for an ink: a hash of the glyph, the size and the color
+// (two faces may share a slot; the key tells them apart).
+func inkSlotOf(gid font.GID, size float64, c ui.Color) int {
+	h := uint64(gid)*0x9E3779B97F4A7C15 ^ math.Float64bits(size)
+	h ^= uint64(math.Float32bits(c.R))<<1 ^ uint64(math.Float32bits(c.G))<<17 ^ uint64(math.Float32bits(c.B))<<33 ^ uint64(math.Float32bits(c.A))
+	h *= 0xD6E8FEB86659FD93
+	return int(h>>32) & (inkFrontSlots - 1)
 }
 
 // foreground is the paint that draws the text of a style.
@@ -151,6 +176,14 @@ func (p *paragraph) PaintParagraphRows(top, bottom float64, emit func(ui.Paragra
 // the drawing of a line can reach past it.
 func (p *paragraph) PaintBounds() ui.Rect {
 	p.ensureLaidOut()
+	if p.paintBoundsMade {
+		return p.paintBounds
+	}
+	p.paintBounds, p.paintBoundsMade = p.measurePaintBounds(), true
+	return p.paintBounds
+}
+
+func (p *paragraph) measurePaintBounds() ui.Rect {
 	reach := p.paintReach()
 	right, bottom := max(p.Width(), p.LongestLine()), p.Height()
 	for _, l := range p.lines {
@@ -167,8 +200,11 @@ func (p *paragraph) PaintBounds() ui.Rect {
 func (p *paragraph) PaintSignature() (uint64, bool) {
 	p.ensureLaidOut()
 	if !p.paintSigMade {
+		// The glyphs, which are most of what a paragraph draws, are signed from their shared inks
+		// and places (Draws.AddInk), without making their draws; what the paragraph draws besides
+		// is signed from its draws.
 		var d opsig.Draws
-		p.paintLines(0, len(p.lines), d.Add)
+		p.paintLinesTo(0, len(p.lines), d.Add, &d)
 		p.paintSig, p.paintSigOK = d.Sum()
 		p.paintSigMade = true
 	}
@@ -190,12 +226,18 @@ func (p *paragraph) paintReach() float64 {
 
 // paintLines paints the lines from first up to last (not included).
 func (p *paragraph) paintLines(first, last int, emit func(ui.ParagraphDraw)) {
+	p.paintLinesTo(first, last, emit, nil)
+}
+
+// paintLinesTo is paintLines that, when sig is not nil, adds the draws of the glyphs that have a
+// shared ink to sig itself instead of emitting them.
+func (p *paragraph) paintLinesTo(first, last int, emit func(ui.ParagraphDraw), sig *opsig.Draws) {
 	var cache glyphOps
 	for li := first; li < last; li++ {
 		l := p.lines[li]
 		p.paintBackgrounds(l, emit)
 		p.paintShadows(l, emit)
-		p.paintGlyphs(l, &cache, emit)
+		p.paintGlyphs(l, &cache, emit, sig)
 		for _, d := range p.lineDecorations(li, l, nil) {
 			paintDecoration(d, emit)
 		}
@@ -276,7 +318,7 @@ type glyphOps map[glyphOpKey]ui.DisplayOp
 
 // paintGlyphs draws the glyphs of a line: outlines filled with the text paint, and color
 // glyphs as their own pictures. ops is the cache of the operations of the outlines.
-func (p *paragraph) paintGlyphs(l *line, ops *glyphOps, emit func(ui.ParagraphDraw)) {
+func (p *paragraph) paintGlyphs(l *line, ops *glyphOps, emit func(ui.ParagraphDraw), sig *opsig.Draws) {
 	for ri := range l.runs {
 		pr := &l.runs[ri]
 		st := p.styles[pr.run.style]
@@ -288,7 +330,12 @@ func (p *paragraph) paintGlyphs(l *line, ops *glyphOps, emit func(ui.ParagraphDr
 		for gi := range pr.glyphs {
 			g := &pr.glyphs[gi]
 			if g.ink != nil && g.ink != noInk {
-				emit(ui.ParagraphDraw{Ink: g.ink, Op: g.ink.Op, Offset: ui.Offset{Dx: l.left + pr.x + g.xPos(), Dy: l.baseline + g.y}, Snap: true})
+				off := ui.Offset{Dx: l.left + pr.x + g.xPos(), Dy: l.baseline + g.y}
+				if sig != nil {
+					sig.AddInk(g.ink.Signature, off)
+				} else {
+					emit(ui.ParagraphDraw{Ink: g.ink, Op: g.ink.Op, Offset: off, Snap: true})
+				}
 				continue
 			}
 			if g.ink == noInk || p.drawsNothing(pr, g) {
@@ -305,6 +352,10 @@ func (p *paragraph) paintGlyphs(l *line, ops *glyphOps, emit func(ui.ParagraphDr
 				// The next time the glyph is drawn, nothing is looked up.
 				if g.ink = p.eng.inkOf(face, g.id, pr.run.size, st.Color); g.ink == nil {
 					g.ink = noInk
+					continue
+				}
+				if sig != nil {
+					sig.AddInk(g.ink.Signature, origin)
 					continue
 				}
 				emit(ui.ParagraphDraw{Ink: g.ink, Op: g.ink.Op, Offset: origin, Snap: true})

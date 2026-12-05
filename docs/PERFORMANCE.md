@@ -1085,3 +1085,35 @@ styles of 312 bytes, a paragraph of 600 bytes with its runes, its run with its g
 in all, of which no part is more than an eighth. Halving the collector would take a different way of building a text: a paragraph that
 reuses the buffers of the one it replaces (which needs to know that no picture, `offscreen` scene or kept frame still holds it), or a
 `ui.TextStyle` and resolved styles kept with the `painting.TextStyle` that makes them.
+
+## A picture that was recorded again (step 72.4)
+
+The scene of one bar among 2,000 texts (`benchmarks/ui`, `static`), without a `RepaintBoundary`: every frame records the picture of the
+window again (2,002 operations), the damage tracker measures it, and the renderer draws the box of the bar. A CPU profile of 18 seconds
+of the build of `step-72.3` and of the step's, in ms of a frame:
+
+| | 72.3 | 72.4 |
+|---|---|---|
+| CPU time of a frame (`run.sh`, three runs of 4 seconds) | 3.37 | 2.76 |
+| paint (`PipelineOwner.FlushPaint`) | 0.75 | 1.26 |
+| of which the groups made while recording (`Canvas.group`) | | 0.25 |
+| the renderer (`explicit.Renderer.draw`) | 1.54 | 0.76 |
+| of which the damage tracker | 0.67 | 0.06 |
+| of which the flattener | 0.41 | 0.28 |
+| the collector's background marking | 0.56 | 0.28 |
+
+The damage tracker no longer bounds each operation, folds the picture into a grid or asks each paragraph for its box: it reads the
+groups, and signs the operations of each. The flattener skips the groups that do not reach the box of the bar. Paint grew by half a
+millisecond, of which a quarter is the groups and most of the rest the first touch of each paragraph in the frame (`PaintBounds`, a
+cache miss for each of 2,000 paragraphs), which the damage tracker took before. The goal was 1.5 ms: paint alone is 1.26 ms now, the
+largest part left. What is left of it: `RenderParagraph.Paint` lays its text out again to check it (0.15 ms, as Flutter does), the
+recording boxes each operation into an interface (0.19 ms) and makes the groups (0.25 ms), and the walk of 4,000 render objects takes
+the rest. A later step that kept the recording of a render object whose paint did not change (its operations and groups reused in the
+parent's picture, without a layer) would take most of it away; this step does not.
+
+The 480 changing texts: the renderer's share of a frame went from 3.74 to 3.36 ms (a tenth; the goal was a third). The damage tracker
+signs the glyphs of a changed paragraph from their shared inks (`opsig.Draws.AddInk`); most of that walk was the look-up of the inks,
+which a cache of one entry per slot in front of the text engine's LRU (`Engine.inkFront`) takes from 0.83 to 0.14 ms, and
+`MaskCache.Glyph` has the same kind of cache in front of its map (0.52 → 0.35 ms). What is left is drawing 5,760 glyphs that all changed:
+their expansion into commands (0.9 ms) and their instances (1.3 ms), which no group can skip.
+

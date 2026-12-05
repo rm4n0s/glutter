@@ -426,11 +426,23 @@ type stackEntry struct {
 	layer bool
 }
 
-// picture flattens the operations of a picture, starting in the state st.
+// picture flattens the operations of a picture, starting in the state st. When only a part of the
+// surface is drawn, the operations of a group of the picture (ui.OpGroup) that does not reach
+// that part are not visited, but for the saves, transforms and clips among them.
 func (f *flattener) picture(p *ui.Picture, st state) error {
 	if p == nil {
 		return nil
 	}
+	list := p.DisplayList()
+	groups := list.Groups()
+	var start ui.Matrix4
+	var visible ui.Rect
+	if groups != nil && f.depth == 0 && !f.part.IsEmpty() && !HasPerspective(&st.m) {
+		start, visible = st.m, st.clip.Bounds.Intersect(f.part)
+	} else {
+		groups = nil
+	}
+	drawing, next, gi := true, 0, 0
 	var stack []stackEntry
 	restore := func() {
 		e := stack[len(stack)-1]
@@ -440,9 +452,14 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 			f.end()
 		}
 	}
-	for _, op := range p.DisplayList().Ops() {
+	for n, op := range list.Ops() {
 		if f.err != nil {
 			return nil
+		}
+		if groups != nil && n == next {
+			g := &groups[gi]
+			gi++
+			next, drawing = g.End, reaches(g, &start, visible)
 		}
 		switch v := op.(type) {
 		case ui.OpSave:
@@ -465,10 +482,16 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 		case ui.OpClipPath:
 			st.clip = clipPath(st.clip, &st.m, v.Path, v.AntiAlias)
 		case ui.OpDrawPicture:
+			if !drawing {
+				break
+			}
 			if err := f.picture(v.Picture, st); err != nil {
 				return err
 			}
 		case ui.OpDrawParagraph:
+			if !drawing {
+				break
+			}
 			// A paragraph is drawn as the glyphs, shadows, backgrounds and decorations it
 			// is made of, each under its own transform.
 			visible := st.clip.Bounds
@@ -495,7 +518,9 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 				return err
 			}
 		default:
-			f.emit(Command{Kind: CommandDraw, Op: op, Transform: st.m, Clip: st.clip})
+			if drawing {
+				f.emit(Command{Kind: CommandDraw, Op: op, Transform: st.m, Clip: st.clip})
+			}
 		}
 	}
 	// A recording may end with layers still open; they are composited as if
@@ -504,6 +529,19 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 		restore()
 	}
 	return nil
+}
+
+// reaches says that a group of a picture drawn under the transform m may draw in the visible
+// rectangle, with the margin of outside. A group with a layer is always drawn.
+func reaches(g *ui.OpGroup, m *ui.Matrix4, visible ui.Rect) bool {
+	if g.Layer || g.Unbounded {
+		return true
+	}
+	if !g.Draws {
+		return false
+	}
+	b := m.TransformRect(g.Bounds)
+	return !b.IsFinite() || !(b.Right+2 < visible.Left || b.Left-2 > visible.Right || b.Bottom+2 < visible.Top || b.Top-2 > visible.Bottom)
 }
 
 // outside says that a paragraph draws nothing in the visible rectangle, with a margin for the glyphs that move to the pixel grid.

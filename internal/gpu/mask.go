@@ -218,6 +218,10 @@ type MaskCache struct {
 	// glyphs are the tiles of the glyphs that the text engine shares, and entries those of the last call of Tiles.
 	glyphs  map[inkKey]inkTiles
 	entries []*AtlasEntry[MaskKey]
+	// glyphFront is a cache of one entry for each slot in front of glyphs (step 72.4): a hit costs
+	// no hash of the key's floats. Its tiles are checked by the atlas when they are used, as those
+	// of glyphs are.
+	glyphFront *[glyphFrontSlots]glyphSlot
 }
 
 // inkKey identifies the coverage of a shared glyph: the glyph, the linear part of the transform and the part of a pixel that its origin
@@ -234,6 +238,24 @@ type inkTiles struct {
 	tiles [4]*AtlasEntry[MaskKey]
 }
 
+// glyphFrontSlots is the number of slots of MaskCache.glyphFront.
+const glyphFrontSlots = 2048
+
+// glyphSlot is a slot of MaskCache.glyphFront: the tiles of a glyph and its key, when full is set.
+type glyphSlot struct {
+	key  inkKey
+	it   inkTiles
+	full bool
+}
+
+// glyphSlotOf is the slot of MaskCache.glyphFront for a key: the signature of its ink, which is a
+// hash of the glyph's outline and color, mixed with where it falls between pixels.
+func glyphSlotOf(key *inkKey) int {
+	h := key.ink.Signature ^ uint64(math.Float32bits(key.fx))<<7 ^ uint64(math.Float32bits(key.fy))<<29
+	h *= 0x9E3779B97F4A7C15
+	return int(h>>40) & (glyphFrontSlots - 1)
+}
+
 // maxInkGlyphs is how many glyphs a MaskCache remembers the tiles of; it starts again when it is full.
 const maxInkGlyphs = 1 << 13
 
@@ -245,7 +267,17 @@ func (c *MaskCache) Glyph(ink *ui.GlyphInk, m *ui.Matrix4, visible image.Rectang
 	st := m.Storage()
 	ox, oy := math.Floor(float64(st[12])), math.Floor(float64(st[13]))
 	key := inkKey{ink: ink, lin: [4]float32{st[0], st[1], st[4], st[5]}, fx: float32(float64(st[12]) - ox), fy: float32(float64(st[13]) - oy)}
-	if it, ok := c.glyphs[key]; ok {
+	if c.glyphFront == nil {
+		c.glyphFront = new([glyphFrontSlots]glyphSlot)
+	}
+	slot := &c.glyphFront[glyphSlotOf(&key)]
+	it, ok := slot.it, slot.full && slot.key == key
+	if !ok {
+		if it, ok = c.glyphs[key]; ok {
+			*slot = glyphSlot{key: key, it: it, full: true}
+		}
+	}
+	if ok {
 		c.Requests++
 		c.tiles = c.tiles[:0]
 		kept := true
@@ -261,6 +293,7 @@ func (c *MaskCache) Glyph(ink *ui.GlyphInk, m *ui.Matrix4, visible image.Rectang
 			return c.tiles, nil
 		}
 		delete(c.glyphs, key)
+		slot.full = false
 	}
 	var paint ui.Paint
 	sh, ok := ShapeOfInto(ink.Op, &paint)
@@ -279,9 +312,10 @@ func (c *MaskCache) Glyph(ink *ui.GlyphInk, m *ui.Matrix4, visible image.Rectang
 	if c.glyphs == nil || len(c.glyphs) >= maxInkGlyphs {
 		c.glyphs = map[inkKey]inkTiles{}
 	}
-	it := inkTiles{n: len(c.entries)}
+	it = inkTiles{n: len(c.entries)}
 	copy(it.tiles[:], c.entries)
 	c.glyphs[key] = it
+	*slot = glyphSlot{key: key, it: it, full: true}
 	return tiles, nil
 }
 

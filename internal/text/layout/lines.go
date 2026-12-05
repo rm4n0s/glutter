@@ -129,7 +129,7 @@ func (p *paragraph) Layout(c ui.ParagraphConstraints) {
 	p.verticalMetrics()
 	p.align()
 	p.laidOut = true
-	p.paintSigMade = false
+	p.paintSigMade, p.paintBoundsMade = false, false
 }
 
 // keepsLines says whether a layout whose line breaks are ranges may keep the lines of the last

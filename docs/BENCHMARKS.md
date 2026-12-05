@@ -65,7 +65,9 @@ that changed (1.19).
 **Since 1.19** (steps of 1.20, measured with `benchmarks/ui` in the same power mode; the other toolkits were not run again). 480 texts
 that all change: 17.6 → 14.2 ms with the cache of shaped words (step 72.2), the build before the step against the step's, in one session;
 in another session 18.8 → 15.5 → 13.7 ms for 1.19, step 72.2 and step 72.3 (fewer allocations; the collector's mark CPU 4.6 → 4.0 → 3.4
-ms of a frame).
+ms of a frame). One bar among 2,000 texts: 3.37 → 2.76 ms with the groups of operations of step 72.4 (the build of `step-72.3` against
+the step's, one session; the renderer's share of a frame 1.54 → 0.76 ms, the damage tracker's 0.67 → 0.06 ms), and 13.6 → 13.0 ms for the
+480 changing texts; with the bar in a `RepaintBoundary`, 1.7 ms either way.
 
 **The slowest frames** (step 72.1). The averages above hide a frame that comes late now and then, such as one that waits for the
 garbage collector. Each app also measures the time between two frames: Glutter and Flutter from the times at which their frames were

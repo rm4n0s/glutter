@@ -301,12 +301,21 @@ type ParagraphLayout interface {
 // Flutter: ui/text.dart Paragraph
 type Paragraph struct {
 	layout ParagraphLayout
+	// bounds is the layout when it knows the box of what it draws (OpBounds), found once.
+	bounds paintBounder
 }
+
+// paintBounder is a layout that knows a rectangle that holds everything it draws, without
+// drawing it (textdraw.BoundsPainter).
+type paintBounder interface{ PaintBounds() Rect }
 
 // NewParagraph wraps the layout a text engine made.
 //
 // Flutter: no counterpart
-func NewParagraph(layout ParagraphLayout) *Paragraph { return &Paragraph{layout} }
+func NewParagraph(layout ParagraphLayout) *Paragraph {
+	b, _ := layout.(paintBounder)
+	return &Paragraph{layout: layout, bounds: b}
+}
 
 // Layout provides the size of the paragraph; the width is where lines wrap.
 //
