@@ -34,6 +34,8 @@ const (
 	mergeShared   = 8
 	mergeItems    = 16
 	mergeTotal    = 1 << 21
+	// edgeTotal is the most segments of the edges of the retained items.
+	edgeTotal = 1 << 20
 	// mergedStride is the size of the matrix of a merged item in its texture, and mergedRow the number of items in a row of it
 	// (1024 texels, as mesh.wgsl reads it).
 	mergedStride = 64
@@ -61,9 +63,11 @@ type retainedChunk struct {
 	first, end int32
 	// firstIndex and endIndex are the indices of a merged mesh.
 	firstIndex, endIndex int
-	box                  vecmath.Box3
-	live                 int
-	stale                bool
+	// firstSegment and endSegment are the edges of the items, when they are drawn.
+	firstSegment, endSegment int
+	box                      vecmath.Box3
+	live                     int
+	stale                    bool
 }
 
 // retainedGroup is what one pipeline, material and mesh draw.
@@ -120,6 +124,16 @@ type retained struct {
 	inst    *gpu.Buffer
 	tex     *gpu.Texture
 	group   *gpu.BindGroup
+	// texFirst is the first slot in the texture: the first merged one, or 0 when the items have edges, which read it too.
+	texFirst int
+
+	// edged says that the items are retained with their feature edges, angle the angle of those, and segments and edgeGroup what draws
+	// them. tooMany is the number of the list of the scene (Scene.list) whose edges were too many.
+	edged     bool
+	angle     float64
+	segments  *gpu.Buffer
+	edgeGroup *gpu.BindGroup
+	tooMany   uint64
 }
 
 // release frees the GPU resources and forgets the items.
@@ -132,8 +146,13 @@ func (t *retained) release() {
 			}
 		}
 	}
-	if t.group != nil {
-		t.group.Release()
+	for _, g := range []*gpu.BindGroup{t.group, t.edgeGroup} {
+		if g != nil {
+			g.Release()
+		}
+	}
+	if t.segments != nil {
+		t.segments.Release()
 	}
 	if t.tex != nil {
 		t.tex.Release()
@@ -141,7 +160,7 @@ func (t *retained) release() {
 	if t.inst != nil {
 		t.inst.Release()
 	}
-	*t = retained{loose: t.loose[:0], bytes: t.bytes, failed: t.failed, stale: true}
+	*t = retained{loose: t.loose[:0], bytes: t.bytes, failed: t.failed, stale: true, list: t.list, still: t.still, tooMany: t.tooMany}
 	clear(t.loose[:cap(t.loose)])
 }
 
@@ -155,16 +174,19 @@ func (r *Renderer) retainable(it *Item) bool {
 }
 
 // retain brings the retained items up to date with the scene, and returns the items that the frame draws one by one.
-func (r *Renderer) retain(cam *Camera, eye vecmath.Vec3, height float64) []*Item {
+func (r *Renderer) retain(cam *Camera, eye vecmath.Vec3, height float64, edged bool, angle float64) []*Item {
 	s, t := r.scene, &r.ret
 	t.on = false
-	if t.failed || len(t.slots) == 0 && len(s.items) < retainMin {
+	if t.failed || edged && t.tooMany == s.list || len(t.slots) == 0 && len(s.items) < retainMin {
 		return s.items
 	}
 	if t.list != s.list {
 		t.list, t.still, t.stale = s.list, 0, true
 	} else if t.still < retainStill {
 		t.still++
+	}
+	if len(t.slots) > 0 && (t.edged != edged || edged && t.angle != angle) {
+		t.release() // the display mode changed: they are made again below
 	}
 	for i := range t.groups {
 		g := &t.groups[i]
@@ -202,7 +224,7 @@ func (r *Renderer) retain(cam *Camera, eye vecmath.Vec3, height float64) []*Item
 		t.release()
 		r.findLoose()
 	case t.still >= retainStill && (t.fresh >= max(retainMin, t.live/4) || t.gone > max(retainMin, t.live)):
-		r.buildRetained(eye)
+		r.buildRetained(eye, edged, angle)
 		r.findLoose()
 	}
 	if t.live == 0 {
@@ -291,11 +313,17 @@ func (r *Renderer) findLoose() {
 
 // place writes the record of a slot: the item's matrix relative to the anchor.
 func (t *retained) place(i int) {
-	sl := &t.slots[i]
-	off := i * instanceStride
-	if i >= t.merged {
-		off = t.texBase + (i-t.merged)*mergedStride
+	if i < t.merged {
+		t.placeAt(i, i*instanceStride)
 	}
+	if i >= t.texFirst {
+		t.placeAt(i, t.texBase+(i-t.texFirst)*mergedStride)
+	}
+}
+
+// placeAt writes the matrix of a slot at an offset of the records.
+func (t *retained) placeAt(i, off int) {
+	sl := &t.slots[i]
 	if !sl.live {
 		m := [16]float32{15: 1} // every vertex at one point: nothing is drawn
 		putMat(t.bytes, off, &m)
@@ -365,7 +393,7 @@ func (t *retained) upload(r *Renderer) bool {
 	if lo, hi := t.lo, min(t.hi, t.merged); lo < hi {
 		q.WriteBuffer(t.inst, lo*instanceStride, t.bytes[lo*instanceStride:hi*instanceStride])
 	}
-	if lo, hi := max(t.lo, t.merged)-t.merged, t.hi-t.merged; lo < hi {
+	if lo, hi := max(t.lo, t.texFirst)-t.texFirst, t.hi-t.texFirst; lo < hi {
 		first, end := lo/mergedRow, (hi+mergedRow-1)/mergedRow
 		const row = mergedRow * mergedStride
 		q.WriteTexture(gpu.TextureCopy{Texture: t.tex, Origin: gpu.Origin3D{Y: first}}, t.bytes[t.texBase+first*row:t.texBase+end*row],
@@ -392,9 +420,10 @@ func mortonOf(p vecmath.Vec3, b vecmath.Box3) uint64 {
 }
 
 // buildRetained makes the retained items of the scene as it is.
-func (r *Renderer) buildRetained(eye vecmath.Vec3) {
+func (r *Renderer) buildRetained(eye vecmath.Vec3, edged bool, angle float64) {
 	s, t := r.scene, &r.ret
 	t.release()
+	t.edged, t.angle = edged, angle
 	t.anchor, t.seq, t.list, t.still = eye, s.seq, s.list, retainStill
 	type shared struct {
 		material Material
@@ -499,7 +528,10 @@ func (r *Renderer) buildRetained(eye vecmath.Vec3) {
 	}
 	t.live = len(t.slots)
 	t.texBase = t.merged * instanceStride
-	rows := (len(t.slots) - t.merged + mergedRow - 1) / mergedRow
+	if t.texFirst = t.merged; edged {
+		t.texFirst = 0
+	}
+	rows := (len(t.slots) - t.texFirst + mergedRow - 1) / mergedRow
 	t.bytes = make([]byte, t.texBase+rows*mergedRow*mergedStride)
 	for i := range t.slots {
 		t.place(i)
@@ -508,6 +540,9 @@ func (r *Renderer) buildRetained(eye vecmath.Vec3) {
 	if err := r.makeRetained(firstMerged, rows); err != nil {
 		slog.Error("viewport3d: the items could not be kept on the GPU", "err", err)
 		t.failed = true
+		t.release()
+	}
+	if edged && t.tooMany == s.list {
 		t.release()
 	}
 }
@@ -532,6 +567,9 @@ func (r *Renderer) makeRetained(firstMerged, rows int) error {
 		if err := r.mergeMeshes(&t.groups[i]); err != nil {
 			return err
 		}
+	}
+	if t.edged {
+		return r.mergeEdges()
 	}
 	return nil
 }
@@ -558,7 +596,7 @@ func (r *Renderer) mergeMeshes(g *retainedGroup) error {
 			normals = append(normals, m.data.Normals...)
 			n := m.VertexCount()
 			for v := 0; v < n; v++ {
-				ids = binary.LittleEndian.AppendUint32(ids, uint32(int(i)-t.merged))
+				ids = binary.LittleEndian.AppendUint32(ids, uint32(int(i)-t.texFirst))
 			}
 			for k := 0; k < m.IndexCount(); k++ {
 				index = binary.LittleEndian.AppendUint32(index, uint32(base+m.index(k)))
@@ -581,6 +619,80 @@ func (r *Renderer) mergeMeshes(g *retainedGroup) error {
 	}
 	g.index, err = r.newBuffer("viewport3d merged indices", index, gpu.BufferUsageIndex)
 	return err
+}
+
+// mergeEdges makes the buffer of the feature edges of the items, in the order of their slots.
+func (r *Renderer) mergeEdges() error {
+	t := &r.ret
+	var all []float32
+	for c := range t.chunks {
+		ch := &t.chunks[c]
+		ch.firstSegment = len(all) / segmentFloats
+		for i := ch.first; i < ch.end; i++ {
+			em, err := FeatureEdges(t.slots[i].mesh, t.angle)
+			if err != nil {
+				return err
+			}
+			r.segs = em.segments(r.segs)
+			n := len(all)
+			all = append(all, r.segs...)
+			for k := n + segmentFloats - 1; k < len(all); k += segmentFloats {
+				all[k] = math.Float32frombits(uint32(i)) // the number of the item, in place of that of the segment
+			}
+		}
+		ch.endSegment = len(all) / segmentFloats
+		if ch.endSegment > edgeTotal {
+			t.tooMany = r.scene.list
+			return nil
+		}
+	}
+	var err error
+	t.segments, err = r.newBuffer("viewport3d retained edges", floatBytes(nil, all), gpu.BufferUsageVertex)
+	return err
+}
+
+// drawRetainedEdges draws the edges of the retained items that are in view.
+func (r *Renderer) drawRetainedEdges(pass *gpu.RenderPass, base pipeKey, linePipe *gpu.RenderPipeline, frustum *vecmath.Frustum) {
+	t := &r.ret
+	pk := base
+	pk.kind = pipeMergedEdges
+	pipe := r.pipeline(pk)
+	if pipe == nil || linePipe == nil {
+		return
+	}
+	mat := r.materialState(r.edges, linePipe)
+	if mat.group == nil {
+		return
+	}
+	if t.edgeGroup == nil {
+		var err error
+		if t.edgeGroup, err = r.dev.NewBindGroup(gpu.BindGroupDesc{Label: "viewport3d retained edges", Layout: pipe.BindGroupLayout(2),
+			Entries: []gpu.BindGroupEntry{{Binding: 0, TextureView: t.tex.View()}}}); err != nil {
+			slog.Error("viewport3d: the edges could not be drawn", "err", err)
+			t.failed = true
+			return
+		}
+	}
+	pass.SetPipeline(pipe)
+	pass.SetBindGroup(1, mat.group, 0)
+	pass.SetBindGroup(2, t.edgeGroup)
+	pass.SetVertexBuffer(1, r.corners, 0)
+	for c := 0; c < len(t.chunks); {
+		first := c
+		for c < len(t.chunks) && t.chunks[c].live > 0 && frustum.IntersectsBox(t.chunks[c].box) {
+			c++
+		}
+		if c == first {
+			c++
+			continue
+		}
+		if a, b := t.chunks[first].firstSegment, t.chunks[c-1].endSegment; a < b {
+			pass.SetVertexBuffer(0, t.segments, a*segmentFloats*4)
+			pass.Draw(6, b-a, 0, 0)
+			r.stats.Draws++
+			r.stats.EdgeDraws++
+		}
+	}
 }
 
 // drawRetained draws the retained items that are in view.

@@ -46,10 +46,11 @@ func topDown(h int, pixelsPerUnit float64) *viewport3d.Camera {
 // retainedCase is a scene of many items after some frames, when the renderer keeps them on the GPU (viewport3d's retained items):
 // boxes that share a mesh, and shapes that each have their own, in two materials. Then the camera turns, some items move, one is
 // selected, one is hidden, one turns transparent and one goes.
-func retainedCase() Case {
+func retainedCase(name string, mode viewport3d.DisplayMode) Case {
 	still := func(*viewport3d.Scene, *viewport3d.Camera) {}
-	return Case{Name: "retained", Width: 480, Height: 360, Build: func(*gpu.Device) (*viewport3d.Scene, *viewport3d.Camera, func()) {
+	return Case{Name: name, Width: 480, Height: 360, Build: func(*gpu.Device) (*viewport3d.Scene, *viewport3d.Camera, func()) {
 		s := viewport3d.NewScene()
+		s.SetStyle(viewport3d.SceneStyle{DisplayMode: mode})
 		blue, red := viewport3d.NewPhongMaterial(viewport3d.PhongOpts{Color: color32(0xFF6FA8DC)}), viewport3d.NewPhongMaterial(viewport3d.PhongOpts{Color: color32(0xFFD8673A)})
 		box := Box(0.5, 0.5, 0.5)
 		for i := 0; i < 900; i++ {
@@ -75,6 +76,36 @@ func retainedCase() Case {
 		items[452].SetVisible(false)
 		items[453].SetMaterial(viewport3d.NewPhongMaterial(viewport3d.PhongOpts{Color: color32(0x8040C060)}))
 		s.Remove(items[454])
+	}}}
+}
+
+// instancesCase has two Instances beside an item: opaque copies with turns, scales and some colors of their own, and transparent ones.
+// Some copies move after the first frame, and the last ones are left out.
+func instancesCase() Case {
+	return Case{Name: "instances-api", Width: 480, Height: 360, Build: func(*gpu.Device) (*viewport3d.Scene, *viewport3d.Camera, func()) {
+		s := viewport3d.NewScene()
+		solid := viewport3d.NewInstances(Box(0.5, 0.5, 0.5), viewport3d.NewPhongMaterial(viewport3d.PhongOpts{Color: color32(0xFF6FA8DC)}), 200)
+		for i := 0; i < 200; i++ {
+			turn := vecmath.NewQuatAxisAngle(vecmath.Vec3{X: 1, Z: 2}.Normalize(), float64(i)*0.3)
+			solid.SetTransform(i, vecmath.NewMat4TRS(vecmath.Vec3{X: float64(i%20) * 0.8, Z: float64(i/20) * 0.8}, turn, vecmath.Vec3{X: 1, Y: 1 + float64(i%3)*0.5, Z: 1}))
+			if i%7 == 0 {
+				solid.SetColor(i, color32(0xFFE0A030))
+			}
+		}
+		glass := viewport3d.NewInstances(Sphere(0.4, 16, 10), viewport3d.NewPhongMaterial(viewport3d.PhongOpts{Color: color32(0x8040C060)}), 10)
+		for i := 0; i < 10; i++ {
+			glass.SetPosition(i, vecmath.Vec3{X: float64(i) * 1.5, Y: 1.5, Z: 4})
+		}
+		s.AddInstances(solid, glass)
+		s.Add(viewport3d.NewItem(Box(16, 0.1, 8), viewport3d.NewPhongMaterial(), viewport3d.ItemOpts{Transform: translate(7.6, -1, 3.6)}))
+		return s, Isometric(s, 480, 360), nil
+	}, Steps: []func(*viewport3d.Scene, *viewport3d.Camera){func(s *viewport3d.Scene, cam *viewport3d.Camera) {
+		solid := s.Instances()[0]
+		for i := 0; i < 20; i++ {
+			solid.SetPosition(i, vecmath.Vec3{X: float64(i) * 0.8, Y: 1})
+		}
+		solid.SetCount(180)
+		cam.Orbit(0.2, 0)
 	}}}
 }
 
@@ -271,7 +302,9 @@ func Cases() []Case {
 			s.Add(items...)
 			return s, Isometric(s, 640, 480), nil
 		}},
-		retainedCase(),
+		retainedCase("retained", viewport3d.DisplayModeShaded),
+		retainedCase("retained-edges", viewport3d.DisplayModeShadedWithEdges),
+		instancesCase(),
 		sectionCase("section", viewport3d.DisplayModeShaded, vecmath.Plane{Normal: vecmath.Vec3X, D: -0.3}),
 		sectionCase("section-two", viewport3d.DisplayModeShadedWithEdges, vecmath.Plane{Normal: vecmath.Vec3X, D: -0.3}, vecmath.Plane{Normal: vecmath.Vec3Y, D: -0.6}),
 		{Name: "section-torus", Width: W, Height: H, Depth: gpu.TextureFormatDepth24PlusStencil8, Build: func(d *gpu.Device) (*viewport3d.Scene, *viewport3d.Camera, func()) {

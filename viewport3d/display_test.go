@@ -105,7 +105,7 @@ func TestTheRetainedItemsAreTheItemsDrawnOneByOne(t *testing.T) {
 	app, d := deviceApp(t)
 	n := 0
 	for _, c := range scenetest.Cases() {
-		if c.Name != "retained" && c.Name != "instances" {
+		if c.Name != "retained" && c.Name != "retained-edges" && c.Name != "instances" {
 			continue
 		}
 		n++
@@ -137,8 +137,8 @@ func TestTheRetainedItemsAreTheItemsDrawnOneByOne(t *testing.T) {
 		t.Logf("%s: %+v", c.Name, diff)
 		retainedTolerance.Check(t, c.Name, diff)
 	}
-	if n != 2 {
-		t.Errorf("%d of the 2 scenes were found", n)
+	if n != 3 {
+		t.Errorf("%d of the 3 scenes were found", n)
 	}
 }
 

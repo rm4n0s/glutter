@@ -66,6 +66,10 @@ const (
 	pipeTonemap
 	// pipeMerged draws the merged meshes of the retained items (retained.go).
 	pipeMerged
+	// pipeInstances draws the copies of an Instances (instances.go).
+	pipeInstances
+	// pipeMergedEdges draws the edges of the retained items.
+	pipeMergedEdges
 )
 
 // pipeKey is what tells the pipelines of a renderer apart.
@@ -120,6 +124,12 @@ func (r *Renderer) makePipeline(k pipeKey) (*gpu.RenderPipeline, error) {
 			return nil, err
 		}
 	}
+	if k.kind == pipeMergedEdges && r.mods.edges == nil {
+		var err error
+		if r.mods.edges, err = r.dev.NewShaderModule(shaders.Edges); err != nil {
+			return nil, err
+		}
+	}
 	if k.kind == pipeGrid {
 		if err := r.ensureGridModule(); err != nil {
 			return nil, err
@@ -149,6 +159,35 @@ func (r *Renderer) makePipeline(k pipeKey) (*gpu.RenderPipeline, error) {
 		desc.Vertex = gpu.VertexState{Module: r.mods.mesh, EntryPoint: variantEntries[k.variant], Buffers: triangleLayouts(k.variant)}
 		desc.Fragment = gpu.FragmentState{Module: r.mods.mesh, EntryPoint: "fs_main", Targets: []gpu.ColorTargetState{target}}
 		desc.Primitive = gpu.PrimitiveState{CullMode: cull}
+	case pipeMergedEdges:
+		target.Blend = premult
+		desc.Label = "viewport3d retained edges"
+		desc.Vertex = gpu.VertexState{Module: r.mods.edges, EntryPoint: "vs_main", Buffers: []gpu.VertexBufferLayout{
+			{ArrayStride: segmentFloats * 4, PerInstance: true, Attributes: []gpu.VertexAttribute{
+				{ShaderLocation: 0, Format: gpu.VertexFormatFloat32x3, Offset: 0},
+				{ShaderLocation: 1, Format: gpu.VertexFormatFloat32x3, Offset: 12},
+				{ShaderLocation: 2, Format: gpu.VertexFormatUint32, Offset: 28},
+			}},
+			{ArrayStride: 8, Attributes: []gpu.VertexAttribute{{ShaderLocation: 3, Format: gpu.VertexFormatFloat32x2, Offset: 0}}},
+		}}
+		desc.Fragment = gpu.FragmentState{Module: r.mods.edges, EntryPoint: "fs_main", Targets: []gpu.ColorTargetState{target}}
+	case pipeInstances:
+		if k.blend {
+			target.Blend = premult
+		}
+		depth.DepthWriteEnabled = !k.blend
+		desc.Primitive = gpu.PrimitiveState{CullMode: gpu.CullModeBack}
+		if k.noCull {
+			desc.Primitive.CullMode = gpu.CullModeNone
+		}
+		// The matrix and the color of a copy are buffers of their own, so that a move writes the matrix only.
+		layouts := triangleLayouts(k.variant)
+		matrix := &layouts[len(layouts)-1]
+		matrix.ArrayStride, matrix.Attributes = matrixStride, matrix.Attributes[:4]
+		layouts = append(layouts, gpu.VertexBufferLayout{ArrayStride: 4, PerInstance: true, Attributes: []gpu.VertexAttribute{{ShaderLocation: 8, Format: gpu.VertexFormatUnorm8x4}}})
+		desc.Label = "viewport3d instances"
+		desc.Vertex = gpu.VertexState{Module: r.mods.mesh, EntryPoint: variantEntries[k.variant], Buffers: layouts}
+		desc.Fragment = gpu.FragmentState{Module: r.mods.mesh, EntryPoint: "fs_main", Targets: []gpu.ColorTargetState{target}}
 	case pipeMerged:
 		depth.DepthWriteEnabled = true
 		if !k.noCull {

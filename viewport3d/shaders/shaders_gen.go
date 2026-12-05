@@ -9,6 +9,1021 @@ import (
 	"github.com/rm4n0s/glutter/gpu"
 )
 
+//go:embed edges.spv
+var spirvEdges []byte
+
+// Edges is edges.wgsl.
+var Edges = &gpu.Shader{
+	Name: "edges",
+	WGSL: `// The feature edges of the retained items (viewport3d/retained.go): the segments of many items in one buffer, each with the number of
+// its item, whose matrix is four texels (its columns) of a texture of 1024 texels a row. They look as the edges of line.wgsl do, in
+// one color and without dashes.
+
+// What the shaders of viewport3d share (SPEC §27.8): the frame's uniform data, the record of an item, and the section planes.
+
+struct Light {
+	// dir points to the light, in view space.
+	dir: vec4<f32>,
+	// color is the light's color times its intensity.
+	color: vec4<f32>,
+}
+
+struct Frame {
+	proj: mat4x4<f32>,
+	// lights are the light at the camera, then up to four directional ones; an unused one has a black color.
+	lights: array<Light, 5>,
+	ambient: vec4<f32>,
+	// viewport is the width and the height of the target in pixels, and their inverses.
+	viewport: vec4<f32>,
+	// params are the near plane's distance, the device pixel ratio and two unused numbers.
+	params: vec4<f32>,
+	// planes are the section planes in view space, relative to the eye (D30): a point p with dot(plane.xyz, p) + plane.w > 0 is
+	// cut away.
+	planes: array<vec4<f32>, 6>,
+	// section is the number of planes in x.
+	section: vec4<f32>,
+	// view takes what the matrices of the instances give to the view: the identity for the matrices that are made for the frame,
+	// which give it already, and the camera for the retained ones (retained.go), which are relative to an anchor near the eye.
+	view: mat4x4<f32>,
+}
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+
+// Item is the record of a line, a point or a picked item: the matrix that takes the mesh's positions to the view, relative to
+// the eye, a tint (the highlight of a selected item: its color, and the part of it that replaces the material's in a), and
+// numbers for the shader that reads it.
+struct Item {
+	mv: mat4x4<f32>,
+	tint: vec4<f32>,
+	params: vec4<f32>,
+	extra: vec4<f32>,
+}
+
+// section_clipped says whether a point of the view space is cut away by a section plane. skip is the plane to leave out (the
+// plane that a cap lies on), or -1.
+fn section_clipped(p: vec3<f32>, skip: i32) -> bool {
+	let count = i32(frame.section.x);
+	for (var i = 0; i < 6; i = i + 1) {
+		if (i >= count) {
+			break;
+		}
+		if (i == skip) {
+			continue;
+		}
+		let plane = frame.planes[i];
+		if (dot(plane.xyz, p) + plane.w > 0.0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// PickOut is what a pick pass writes for a pixel: the number of the item (from 1, 0 for nothing) and of the primitive in it, and
+// the depth.
+struct PickOut {
+	@location(0) ids: vec2<u32>,
+	@location(1) depth: f32,
+}
+// The quad of a line segment (SPEC §27.8): the vertex shaders of the lines, of the picking of lines and of the outline of a
+// section expand a segment into a quad in the screen with it, so that the width is in logical pixels whatever the distance.
+// It needs common.wgsl.inc.
+
+struct SegmentQuad {
+	clip: vec4<f32>,
+	// view_pos is the point of the segment that the corner is at, in view space.
+	view_pos: vec3<f32>,
+	// across is the distance in pixels from the center of the line, along: the distance from its first end, along it.
+	across: f32,
+	along: f32,
+	length_px: f32,
+	// ta and tb are the part of the segment in front of the near plane, from 0 to 1.
+	ta: f32,
+	tb: f32,
+	visible: bool,
+}
+
+// segment_quad expands the segment from a to b (view space) at a corner of the quad: corner.x is 0 at the first end and 1 at the
+// second, corner.y is -1 and 1 for the two sides. width is in logical pixels; pull moves the depth towards the camera by a
+// part of itself (so that an edge is not hidden by the face it lies on).
+fn segment_quad(a: vec3<f32>, b: vec3<f32>, corner: vec2<f32>, width: f32, pull: f32) -> SegmentQuad {
+	var o: SegmentQuad;
+	// A segment that is wholly behind the near plane is put outside the clip volume.
+	o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+	o.visible = false;
+	let near = frame.params.x;
+	let za = -a.z;
+	let zb = -b.z;
+	if (za < near && zb < near) {
+		return o;
+	}
+	// The part of the segment in front of the near plane.
+	var ta = 0.0;
+	var tb = 1.0;
+	let cut = (near - za) / (zb - za);
+	if (za < near) {
+		ta = cut;
+	}
+	if (zb < near) {
+		tb = cut;
+	}
+	let ca = mix(a, b, ta);
+	let cb = mix(a, b, tb);
+	let ka = frame.proj * vec4<f32>(ca, 1.0);
+	let kb = frame.proj * vec4<f32>(cb, 1.0);
+	let half_vp = 0.5 * frame.viewport.xy;
+	let sa = ka.xy / ka.w * half_vp;
+	let sb = kb.xy / kb.w * half_vp;
+	var dir = sb - sa;
+	let span = length(dir);
+	if (span > 0.0001) {
+		dir = dir / span;
+	} else {
+		dir = vec2<f32>(1.0, 0.0);
+	}
+	let nrm = vec2<f32>(-dir.y, dir.x);
+	let half_w = 0.5 * width * frame.params.y;
+	let pad = half_w + 1.0;
+	let at_end = corner.x;
+	let sgn = at_end * 2.0 - 1.0;
+	let offset = dir * (sgn * pad) + nrm * (corner.y * pad);
+	let k = mix(ka, kb, at_end);
+	o.clip = vec4<f32>(k.xy + offset / half_vp * k.w, k.z * (1.0 + pull), k.w);
+	o.view_pos = mix(ca, cb, at_end);
+	o.across = corner.y * pad;
+	o.along = at_end * span + sgn * pad;
+	o.length_px = span;
+	o.ta = ta;
+	o.tb = tb;
+	o.visible = true;
+	return o;
+}
+
+// segment_cover is how much of a pixel of a quad of a segment the line covers, from 0 to 1, with anti-aliased sides and ends.
+fn segment_cover(width: f32, across: f32, along: f32, length_px: f32) -> f32 {
+	let half_w = 0.5 * width * frame.params.y;
+	var cover = clamp(half_w + 0.5 - abs(across), 0.0, 1.0);
+	cover = cover * clamp(along + half_w + 0.5, 0.0, 1.0) * clamp(length_px + half_w + 0.5 - along, 0.0, 1.0);
+	return cover;
+}
+
+struct LineMaterial {
+	color: vec4<f32>,
+	// params are: x the width in logical pixels, z the relative pull of the line towards the camera (line.wgsl).
+	params: vec4<f32>,
+	pattern: array<vec4<f32>, 2>,
+}
+
+@group(1) @binding(0) var<uniform> line: LineMaterial;
+@group(2) @binding(0) var item_matrices: texture_2d<f32>;
+
+struct VOut {
+	@builtin(position) clip: vec4<f32>,
+	@location(0) across: f32,
+	@location(1) along: f32,
+	@location(2) length_px: f32,
+}
+
+fn item_column(i: u32) -> vec4<f32> {
+	return textureLoad(item_matrices, vec2<i32>(i32(i % 1024u), i32(i / 1024u)), 0);
+}
+
+@vertex
+fn vs_main(@location(0) p0: vec3<f32>, @location(1) p1: vec3<f32>, @location(2) number: u32, @location(3) corner: vec2<f32>) -> VOut {
+	let i = 4u * number;
+	let m = mat4x4<f32>(item_column(i), item_column(i + 1u), item_column(i + 2u), item_column(i + 3u));
+	let a = (frame.view * (m * vec4<f32>(p0, 1.0))).xyz;
+	let b = (frame.view * (m * vec4<f32>(p1, 1.0))).xyz;
+	let q = segment_quad(a, b, corner, line.params.x, line.params.z);
+	var o: VOut;
+	o.clip = q.clip;
+	if (dot(m[0], m[0]) == 0.0) {
+		// An item that is not drawn from here: a line of no length would be a dot.
+		o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
+	}
+	o.across = q.across;
+	o.along = q.along;
+	o.length_px = q.length_px;
+	return o;
+}
+
+@fragment
+fn fs_main(in: VOut) -> @location(0) vec4<f32> {
+	let a = line.color.a * segment_cover(line.params.x, in.across, in.along, in.length_px);
+	return vec4<f32>(line.color.rgb * a, a);
+}
+`,
+	SPIRV: spirvEdges,
+	HLSL: `struct Light {
+    float4 dir;
+    float4 color;
+};
+
+struct Frame {
+    row_major float4x4 proj;
+    Light lights[5];
+    float4 ambient;
+    float4 viewport;
+    float4 params;
+    float4 planes[6];
+    float4 section;
+    row_major float4x4 view;
+};
+
+struct Item {
+    row_major float4x4 mv;
+    float4 tint;
+    float4 params;
+    float4 extra;
+};
+
+struct PickOut {
+    uint2 ids : LOC0;
+    float depth : LOC1;
+};
+
+struct SegmentQuad {
+    float4 clip_;
+    float3 view_pos;
+    float across;
+    float along;
+    float length_px;
+    float ta;
+    float tb;
+    bool visible;
+    int _end_pad_0;
+    int _end_pad_1;
+    int _end_pad_2;
+};
+
+struct LineMaterial {
+    float4 color;
+    float4 params;
+    float4 pattern[2];
+};
+
+struct VOut {
+    float4 clip_ : SV_Position;
+    float across : LOC0;
+    float along : LOC1;
+    float length_px : LOC2;
+};
+
+cbuffer frame : register(b0, space0) { Frame frame; }
+cbuffer line_ : register(b0, space1) { LineMaterial line_; }
+Texture2D<float4> item_matrices : register(t0, space2);
+
+struct VertexOutput_vs_main {
+    float across_1 : LOC0;
+    float along_1 : LOC1;
+    float length_px_1 : LOC2;
+    float4 clip_ : SV_Position;
+};
+
+struct FragmentInput_fs_main {
+    float across_2 : LOC0;
+    float along_2 : LOC1;
+    float length_px_2 : LOC2;
+    float4 clip_1 : SV_Position;
+};
+
+int naga_f2i32(float value) {
+    return int(clamp(value, -2147483600.0, 2147483500.0));
+}
+
+bool section_clipped(float3 p, int skip)
+{
+    int i = int(0);
+
+    float _e5 = frame.section.x;
+    int count = naga_f2i32(_e5);
+    uint2 loop_bound = uint2(4294967295u, 4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (all(loop_bound == uint2(0u, 0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            int _e28 = i;
+            i = asint(asuint(_e28) + asuint(int(1)));
+        }
+        loop_init = false;
+        int _e9 = i;
+        if ((_e9 < int(6))) {
+        } else {
+            break;
+        }
+        {
+            int _e12 = i;
+            if ((_e12 >= count)) {
+                break;
+            }
+            int _e14 = i;
+            if ((_e14 == skip)) {
+                continue;
+            }
+            int _e18 = i;
+            float4 plane = frame.planes[_e18];
+            if (((dot(plane.xyz, p) + plane.w) > 0.0)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+SegmentQuad segment_quad(float3 a, float3 b, float2 corner_1, float width, float pull)
+{
+    SegmentQuad o_1 = (SegmentQuad)0;
+    bool local = (bool)0;
+    float ta = 0.0;
+    float tb = 1.0;
+    float2 dir = (float2)0;
+
+    o_1.clip_ = float4(2.0, 2.0, 2.0, 1.0);
+    o_1.visible = false;
+    float near = frame.params.x;
+    float za = -(a.z);
+    float zb = -(b.z);
+    if ((za < near)) {
+        local = (zb < near);
+    } else {
+        local = false;
+    }
+    bool _e27 = local;
+    if (_e27) {
+        SegmentQuad _e28 = o_1;
+        SegmentQuad segmentquad = _e28;
+        return segmentquad;
+    }
+    float cut = ((near - za) / (zb - za));
+    if ((za < near)) {
+        ta = cut;
+    }
+    if ((zb < near)) {
+        tb = cut;
+    }
+    float _e38 = ta;
+    float3 ca = lerp(a, b, _e38);
+    float _e40 = tb;
+    float3 cb = lerp(a, b, _e40);
+    float4x4 _e44 = frame.proj;
+    float4 ka = mul(float4(ca, 1.0), _e44);
+    float4x4 _e50 = frame.proj;
+    float4 kb = mul(float4(cb, 1.0), _e50);
+    float4 _e56 = frame.viewport;
+    float2 half_vp = (0.5 * _e56.xy);
+    float2 sa = ((ka.xy / (ka.w).xx) * half_vp);
+    float2 sb = ((kb.xy / (kb.w).xx) * half_vp);
+    dir = (sb - sa);
+    float2 _e72 = dir;
+    float span = length(_e72);
+    if ((span > 0.0001)) {
+        float2 _e76 = dir;
+        dir = (_e76 / (span).xx);
+    } else {
+        dir = float2(1.0, 0.0);
+    }
+    float _e83 = dir.y;
+    float _e86 = dir.x;
+    float2 nrm = float2(-(_e83), _e86);
+    float _e93 = frame.params.y;
+    float half_w = ((0.5 * width) * _e93);
+    float pad = (half_w + 1.0);
+    float at_end = corner_1.x;
+    float sgn = ((at_end * 2.0) - 1.0);
+    float2 _e102 = dir;
+    float2 offset = ((_e102 * (sgn * pad)) + (nrm * (corner_1.y * pad)));
+    float4 k = lerp(ka, kb, at_end);
+    o_1.clip_ = float4((k.xy + ((offset / half_vp) * k.w)), (k.z * (1.0 + pull)), k.w);
+    o_1.view_pos = lerp(ca, cb, at_end);
+    o_1.across = (corner_1.y * pad);
+    o_1.along = ((at_end * span) + (sgn * pad));
+    o_1.length_px = span;
+    float _e133 = ta;
+    o_1.ta = _e133;
+    float _e135 = tb;
+    o_1.tb = _e135;
+    o_1.visible = true;
+    SegmentQuad _e138 = o_1;
+    SegmentQuad segmentquad_1 = _e138;
+    return segmentquad_1;
+}
+
+float segment_cover(float width_1, float across, float along, float length_px)
+{
+    float cover = (float)0;
+
+    float _e9 = frame.params.y;
+    float half_w_1 = ((0.5 * width_1) * _e9);
+    cover = clamp(((half_w_1 + 0.5) - abs(across)), 0.0, 1.0);
+    float _e19 = cover;
+    cover = ((_e19 * clamp(((along + half_w_1) + 0.5), 0.0, 1.0)) * clamp((((length_px + half_w_1) + 0.5) - along), 0.0, 1.0));
+    float _e35 = cover;
+    return _e35;
+}
+
+uint naga_mod(uint lhs, uint rhs) {
+    return lhs % (rhs == 0u ? 1u : rhs);
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / (rhs == 0u ? 1u : rhs);
+}
+
+float4 item_column(uint i_1)
+{
+    float4 _e10 = item_matrices.Load(int3(int2(int(naga_mod(i_1, 1024u)), int(naga_div(i_1, 1024u))), int(0)));
+    return _e10;
+}
+
+VertexOutput_vs_main vs_main(float3 p0_ : LOC0, float3 p1_ : LOC1, uint number : LOC2, float2 corner : LOC3)
+{
+    VOut o = (VOut)0;
+
+    uint i_2 = (4u * number);
+    const float4 _e6 = item_column(i_2);
+    const float4 _e9 = item_column((i_2 + 1u));
+    const float4 _e12 = item_column((i_2 + 2u));
+    const float4 _e15 = item_column((i_2 + 3u));
+    float4x4 m = float4x4(_e6, _e9, _e12, _e15);
+    float4x4 _e19 = frame.view;
+    float3 a_1 = mul(mul(float4(p0_, 1.0), m), _e19).xyz;
+    float4x4 _e27 = frame.view;
+    float3 b_1 = mul(mul(float4(p1_, 1.0), m), _e27).xyz;
+    float _e36 = line_.params.x;
+    float _e40 = line_.params.z;
+    SegmentQuad _e41 = segment_quad(a_1, b_1, corner, _e36, _e40);
+    o.clip_ = _e41.clip_;
+    if ((dot(m[0], m[0]) == 0.0)) {
+        o.clip_ = float4(2.0, 2.0, 2.0, 1.0);
+    }
+    o.across = _e41.across;
+    o.along = _e41.along;
+    o.length_px = _e41.length_px;
+    VOut _e62 = o;
+    VOut vout = _e62;
+    VertexOutput_vs_main vout_1 = { vout.across, vout.along, vout.length_px, vout.clip_ };
+    return vout_1;
+}
+
+float4 fs_main(FragmentInput_fs_main fragmentinput_fs_main) : SV_Target0
+{
+    VOut in_ = { fragmentinput_fs_main.clip_1, fragmentinput_fs_main.across_2, fragmentinput_fs_main.along_2, fragmentinput_fs_main.length_px_2 };
+    float _e4 = line_.color.w;
+    float _e8 = line_.params.x;
+    const float _e12 = segment_cover(_e8, in_.across, in_.along, in_.length_px);
+    float a_2 = (_e4 * _e12);
+    float4 _e16 = line_.color;
+    return float4((_e16.xyz * a_2), a_2);
+}
+`,
+	MSL: `// language: metal2.4
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using metal::uint;
+
+struct Light {
+    metal::float4 dir;
+    metal::float4 color;
+};
+struct type_3 {
+    Light inner[5];
+};
+struct type_4 {
+    metal::float4 inner[6];
+};
+struct Frame {
+    metal::float4x4 proj;
+    type_3 lights;
+    metal::float4 ambient;
+    metal::float4 viewport;
+    metal::float4 params;
+    type_4 planes;
+    metal::float4 section;
+    metal::float4x4 view;
+};
+struct Item {
+    metal::float4x4 mv;
+    metal::float4 tint;
+    metal::float4 params;
+    metal::float4 extra;
+};
+struct PickOut {
+    metal::uint2 ids;
+    float depth;
+    char _pad2[4];
+};
+struct SegmentQuad {
+    metal::float4 clip;
+    metal::packed_float3 view_pos;
+    float across;
+    float along;
+    float length_px;
+    float ta;
+    float tb;
+    bool visible;
+    char _pad8[15];
+};
+struct type_11 {
+    metal::float4 inner[2];
+};
+struct LineMaterial {
+    metal::float4 color;
+    metal::float4 params;
+    type_11 pattern;
+};
+struct VOut {
+    metal::float4 clip;
+    float across;
+    float along;
+    float length_px;
+    char _pad4[4];
+};
+
+int naga_f2i32(float value) {
+    return static_cast<int>(metal::clamp(value, -2147483600.0, 2147483500.0));
+}
+
+bool section_clipped(
+    metal::float3 p,
+    int skip,
+    constant Frame& frame
+) {
+    int i = 0;
+    float _e5 = frame.section.x;
+    int count = naga_f2i32(_e5);
+    uint2 loop_bound = uint2(4294967295u);
+    bool loop_init = true;
+    while(true) {
+        if (metal::all(loop_bound == uint2(0u))) { break; }
+        loop_bound -= uint2(loop_bound.y == 0u, 1u);
+        if (!loop_init) {
+            int _e28 = i;
+            i = as_type<int>(as_type<uint>(_e28) + as_type<uint>(1));
+        }
+        loop_init = false;
+        int _e9 = i;
+        if (_e9 < 6) {
+        } else {
+            break;
+        }
+        {
+            int _e12 = i;
+            if (_e12 >= count) {
+                break;
+            }
+            int _e14 = i;
+            if (_e14 == skip) {
+                continue;
+            }
+            int _e18 = i;
+            metal::float4 plane = frame.planes.inner[_e18];
+            if ((metal::dot(plane.xyz, p) + plane.w) > 0.0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+SegmentQuad segment_quad(
+    metal::float3 a,
+    metal::float3 b,
+    metal::float2 corner_1,
+    float width,
+    float pull,
+    constant Frame& frame
+) {
+    SegmentQuad o_1 = {};
+    bool local = {};
+    float ta = 0.0;
+    float tb = 1.0;
+    metal::float2 dir = {};
+    o_1.clip = metal::float4(2.0, 2.0, 2.0, 1.0);
+    o_1.visible = false;
+    float near = frame.params.x;
+    float za = -(a.z);
+    float zb = -(b.z);
+    if (za < near) {
+        local = zb < near;
+    } else {
+        local = false;
+    }
+    bool _e27 = local;
+    if (_e27) {
+        SegmentQuad _e28 = o_1;
+        return _e28;
+    }
+    float cut = (near - za) / (zb - za);
+    if (za < near) {
+        ta = cut;
+    }
+    if (zb < near) {
+        tb = cut;
+    }
+    float _e38 = ta;
+    metal::float3 ca = metal::mix(a, b, _e38);
+    float _e40 = tb;
+    metal::float3 cb = metal::mix(a, b, _e40);
+    metal::float4x4 _e44 = frame.proj;
+    metal::float4 ka = _e44 * metal::float4(ca, 1.0);
+    metal::float4x4 _e50 = frame.proj;
+    metal::float4 kb = _e50 * metal::float4(cb, 1.0);
+    metal::float4 _e56 = frame.viewport;
+    metal::float2 half_vp = 0.5 * _e56.xy;
+    metal::float2 sa = (ka.xy / metal::float2(ka.w)) * half_vp;
+    metal::float2 sb = (kb.xy / metal::float2(kb.w)) * half_vp;
+    dir = sb - sa;
+    metal::float2 _e72 = dir;
+    float span = metal::length(_e72);
+    if (span > 0.0001) {
+        metal::float2 _e76 = dir;
+        dir = _e76 / metal::float2(span);
+    } else {
+        dir = metal::float2(1.0, 0.0);
+    }
+    float _e83 = dir.y;
+    float _e86 = dir.x;
+    metal::float2 nrm = metal::float2(-(_e83), _e86);
+    float _e93 = frame.params.y;
+    float half_w = (0.5 * width) * _e93;
+    float pad = half_w + 1.0;
+    float at_end = corner_1.x;
+    float sgn = (at_end * 2.0) - 1.0;
+    metal::float2 _e102 = dir;
+    metal::float2 offset = (_e102 * (sgn * pad)) + (nrm * (corner_1.y * pad));
+    metal::float4 k = metal::mix(ka, kb, at_end);
+    o_1.clip = metal::float4(k.xy + ((offset / half_vp) * k.w), k.z * (1.0 + pull), k.w);
+    o_1.view_pos = metal::mix(ca, cb, at_end);
+    o_1.across = corner_1.y * pad;
+    o_1.along = (at_end * span) + (sgn * pad);
+    o_1.length_px = span;
+    float _e133 = ta;
+    o_1.ta = _e133;
+    float _e135 = tb;
+    o_1.tb = _e135;
+    o_1.visible = true;
+    SegmentQuad _e138 = o_1;
+    return _e138;
+}
+
+float segment_cover(
+    float width_1,
+    float across,
+    float along,
+    float length_px,
+    constant Frame& frame
+) {
+    float cover = {};
+    float _e9 = frame.params.y;
+    float half_w_1 = (0.5 * width_1) * _e9;
+    cover = metal::clamp((half_w_1 + 0.5) - metal::abs(across), 0.0, 1.0);
+    float _e19 = cover;
+    cover = (_e19 * metal::clamp((along + half_w_1) + 0.5, 0.0, 1.0)) * metal::clamp(((length_px + half_w_1) + 0.5) - along, 0.0, 1.0);
+    float _e35 = cover;
+    return _e35;
+}
+
+uint naga_mod(uint lhs, uint rhs) {
+    return lhs % metal::select(rhs, 1u, rhs == 0u);
+}
+
+uint naga_div(uint lhs, uint rhs) {
+    return lhs / metal::select(rhs, 1u, rhs == 0u);
+}
+
+metal::float4 item_column(
+    uint i_1,
+    metal::texture2d<float, metal::access::sample> item_matrices
+) {
+    metal::float4 _e10 = item_matrices.read(metal::uint2(metal::int2(static_cast<int>(naga_mod(i_1, 1024u)), static_cast<int>(naga_div(i_1, 1024u)))), 0);
+    return _e10;
+}
+
+struct vs_mainInput {
+    metal::float3 p0_ [[attribute(0)]];
+    metal::float3 p1_ [[attribute(1)]];
+    uint number [[attribute(2)]];
+    metal::float2 corner [[attribute(3)]];
+};
+struct vs_mainOutput {
+    metal::float4 clip [[position]];
+    float across [[user(loc0), center_perspective]];
+    float along [[user(loc1), center_perspective]];
+    float length_px [[user(loc2), center_perspective]];
+};
+vertex vs_mainOutput vs_main(
+  vs_mainInput varyings [[stage_in]]
+, constant Frame& frame [[buffer(0)]]
+, constant LineMaterial& line [[buffer(1)]]
+, metal::texture2d<float, metal::access::sample> item_matrices [[texture(0)]]
+) {
+    const auto p0_ = varyings.p0_;
+    const auto p1_ = varyings.p1_;
+    const auto number = varyings.number;
+    const auto corner = varyings.corner;
+    VOut o = {};
+    uint i_2 = 4u * number;
+    metal::float4 _e6 = item_column(i_2, item_matrices);
+    metal::float4 _e9 = item_column(i_2 + 1u, item_matrices);
+    metal::float4 _e12 = item_column(i_2 + 2u, item_matrices);
+    metal::float4 _e15 = item_column(i_2 + 3u, item_matrices);
+    metal::float4x4 m = metal::float4x4(_e6, _e9, _e12, _e15);
+    metal::float4x4 _e19 = frame.view;
+    metal::float3 a_1 = (_e19 * (m * metal::float4(p0_, 1.0))).xyz;
+    metal::float4x4 _e27 = frame.view;
+    metal::float3 b_1 = (_e27 * (m * metal::float4(p1_, 1.0))).xyz;
+    float _e36 = line.params.x;
+    float _e40 = line.params.z;
+    SegmentQuad _e41 = segment_quad(a_1, b_1, corner, _e36, _e40, frame);
+    o.clip = _e41.clip;
+    if (metal::dot(m[0], m[0]) == 0.0) {
+        o.clip = metal::float4(2.0, 2.0, 2.0, 1.0);
+    }
+    o.across = _e41.across;
+    o.along = _e41.along;
+    o.length_px = _e41.length_px;
+    VOut _e62 = o;
+    const auto _tmp = _e62;
+    return vs_mainOutput { _tmp.clip, _tmp.across, _tmp.along, _tmp.length_px };
+}
+
+
+struct fs_mainInput {
+    float across_1 [[user(loc0), center_perspective]];
+    float along_1 [[user(loc1), center_perspective]];
+    float length_px_1 [[user(loc2), center_perspective]];
+};
+struct fs_mainOutput {
+    metal::float4 member_1 [[color(0)]];
+};
+fragment fs_mainOutput fs_main(
+  fs_mainInput varyings_1 [[stage_in]]
+, metal::float4 clip [[position]]
+, constant Frame& frame [[buffer(0)]]
+, constant LineMaterial& line [[buffer(1)]]
+) {
+    const VOut in = { clip, varyings_1.across_1, varyings_1.along_1, varyings_1.length_px_1 };
+    float _e4 = line.color.w;
+    float _e8 = line.params.x;
+    float _e12 = segment_cover(_e8, in.across, in.along, in.length_px, frame);
+    float a_2 = _e4 * _e12;
+    metal::float4 _e16 = line.color;
+    return fs_mainOutput { metal::float4(_e16.xyz * a_2, a_2) };
+}
+`,
+	Entries: []gpu.EntryPoint{
+		{Name: "vs_main", Stage: gpu.ShaderStageVertex, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Light {
+    vec4 dir;
+    vec4 color;
+};
+struct Frame {
+    mat4x4 proj;
+    Light lights[5];
+    vec4 ambient;
+    vec4 viewport;
+    vec4 params;
+    vec4 planes[6];
+    vec4 section;
+    mat4x4 view;
+};
+struct SegmentQuad {
+    vec4 clip;
+    vec3 view_pos;
+    float across;
+    float along;
+    float length_px;
+    float ta;
+    float tb;
+    bool visible;
+};
+struct LineMaterial {
+    vec4 color;
+    vec4 params;
+    vec4 pattern[2];
+};
+struct VOut {
+    vec4 clip;
+    float across;
+    float along;
+    float length_px;
+};
+layout(std140) uniform Frame_block_0Vertex { Frame _group_0_binding_0_vs; };
+
+layout(std140) uniform LineMaterial_block_1Vertex { LineMaterial _group_1_binding_0_vs; };
+
+uniform highp sampler2D _group_2_binding_0_vs;
+
+layout(location = 0) in vec3 _p2vs_location0;
+layout(location = 1) in vec3 _p2vs_location1;
+layout(location = 2) in uint _p2vs_location2;
+layout(location = 3) in vec2 _p2vs_location3;
+smooth out float _vs2fs_location0;
+smooth out float _vs2fs_location1;
+smooth out float _vs2fs_location2;
+
+SegmentQuad segment_quad(vec3 a, vec3 b, vec2 corner_1, float width, float pull) {
+    SegmentQuad o_1 = SegmentQuad(vec4(0.0), vec3(0.0), 0.0, 0.0, 0.0, 0.0, 0.0, false);
+    bool local = false;
+    float ta = 0.0;
+    float tb = 1.0;
+    vec2 dir = vec2(0.0);
+    o_1.clip = vec4(2.0, 2.0, 2.0, 1.0);
+    o_1.visible = false;
+    float near = _group_0_binding_0_vs.params.x;
+    float za = -(a.z);
+    float zb = -(b.z);
+    if ((za < near)) {
+        local = (zb < near);
+    } else {
+        local = false;
+    }
+    bool _e27 = local;
+    if (_e27) {
+        SegmentQuad _e28 = o_1;
+        return _e28;
+    }
+    float cut = ((near - za) / (zb - za));
+    if ((za < near)) {
+        ta = cut;
+    }
+    if ((zb < near)) {
+        tb = cut;
+    }
+    float _e38 = ta;
+    vec3 ca = mix(a, b, _e38);
+    float _e40 = tb;
+    vec3 cb = mix(a, b, _e40);
+    mat4x4 _e44 = _group_0_binding_0_vs.proj;
+    vec4 ka = (_e44 * vec4(ca, 1.0));
+    mat4x4 _e50 = _group_0_binding_0_vs.proj;
+    vec4 kb = (_e50 * vec4(cb, 1.0));
+    vec4 _e56 = _group_0_binding_0_vs.viewport;
+    vec2 half_vp = (0.5 * _e56.xy);
+    vec2 sa = ((ka.xy / vec2(ka.w)) * half_vp);
+    vec2 sb = ((kb.xy / vec2(kb.w)) * half_vp);
+    dir = (sb - sa);
+    vec2 _e72 = dir;
+    float span = length(_e72);
+    if ((span > 0.0001)) {
+        vec2 _e76 = dir;
+        dir = (_e76 / vec2(span));
+    } else {
+        dir = vec2(1.0, 0.0);
+    }
+    float _e83 = dir.y;
+    float _e86 = dir.x;
+    vec2 nrm = vec2(-(_e83), _e86);
+    float _e93 = _group_0_binding_0_vs.params.y;
+    float half_w = ((0.5 * width) * _e93);
+    float pad = (half_w + 1.0);
+    float at_end = corner_1.x;
+    float sgn = ((at_end * 2.0) - 1.0);
+    vec2 _e102 = dir;
+    vec2 offset = ((_e102 * (sgn * pad)) + (nrm * (corner_1.y * pad)));
+    vec4 k = mix(ka, kb, at_end);
+    o_1.clip = vec4((k.xy + ((offset / half_vp) * k.w)), (k.z * (1.0 + pull)), k.w);
+    o_1.view_pos = mix(ca, cb, at_end);
+    o_1.across = (corner_1.y * pad);
+    o_1.along = ((at_end * span) + (sgn * pad));
+    o_1.length_px = span;
+    float _e133 = ta;
+    o_1.ta = _e133;
+    float _e135 = tb;
+    o_1.tb = _e135;
+    o_1.visible = true;
+    SegmentQuad _e138 = o_1;
+    return _e138;
+}
+
+vec4 item_column(uint i) {
+    vec4 _e10 = texelFetch(_group_2_binding_0_vs, ivec2(int((i % 1024u)), int((i / 1024u))), 0);
+    return _e10;
+}
+
+void main() {
+    vec3 p0_ = _p2vs_location0;
+    vec3 p1_ = _p2vs_location1;
+    uint number = _p2vs_location2;
+    vec2 corner = _p2vs_location3;
+    VOut o = VOut(vec4(0.0), 0.0, 0.0, 0.0);
+    uint i_1 = (4u * number);
+    vec4 _e6 = item_column(i_1);
+    vec4 _e9 = item_column((i_1 + 1u));
+    vec4 _e12 = item_column((i_1 + 2u));
+    vec4 _e15 = item_column((i_1 + 3u));
+    mat4x4 m = mat4x4(_e6, _e9, _e12, _e15);
+    mat4x4 _e19 = _group_0_binding_0_vs.view;
+    vec3 a_1 = (_e19 * (m * vec4(p0_, 1.0))).xyz;
+    mat4x4 _e27 = _group_0_binding_0_vs.view;
+    vec3 b_1 = (_e27 * (m * vec4(p1_, 1.0))).xyz;
+    float _e36 = _group_1_binding_0_vs.params.x;
+    float _e40 = _group_1_binding_0_vs.params.z;
+    SegmentQuad _e41 = segment_quad(a_1, b_1, corner, _e36, _e40);
+    o.clip = _e41.clip;
+    if ((dot(m[0], m[0]) == 0.0)) {
+        o.clip = vec4(2.0, 2.0, 2.0, 1.0);
+    }
+    o.across = _e41.across;
+    o.along = _e41.along;
+    o.length_px = _e41.length_px;
+    VOut _e62 = o;
+    gl_Position = _e62.clip;
+    _vs2fs_location0 = _e62.across;
+    _vs2fs_location1 = _e62.along;
+    _vs2fs_location2 = _e62.length_px;
+    gl_Position.yz = vec2(-gl_Position.y, gl_Position.z * 2.0 - gl_Position.w);
+    return;
+}
+
+`,
+			Inputs: []gpu.VertexInput{
+				{Name: "p0", Location: 0, Type: gpu.ShaderTypeFloat32x3},
+				{Name: "p1", Location: 1, Type: gpu.ShaderTypeFloat32x3},
+				{Name: "number", Location: 2, Type: gpu.ShaderTypeUint32},
+				{Name: "corner", Location: 3, Type: gpu.ShaderTypeFloat32x2},
+			},
+			Bindings: []gpu.ShaderBinding{
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "line", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 64, GLName: "LineMaterial_block_1Vertex", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
+				{Name: "item_matrices", Group: 2, Binding: 0, Kind: gpu.BindingSampledTexture, Sample: gpu.SampleTypeUnfilterableFloat, GLName: "_group_2_binding_0_vs", Register: gpu.ShaderRegister{Class: "t", Space: 2, Index: 0}, MetalIndex: 0},
+			},
+		},
+		{Name: "fs_main", Stage: gpu.ShaderStageFragment, GLSL: `#version 300 es
+
+precision highp float;
+precision highp int;
+
+struct Light {
+    vec4 dir;
+    vec4 color;
+};
+struct Frame {
+    mat4x4 proj;
+    Light lights[5];
+    vec4 ambient;
+    vec4 viewport;
+    vec4 params;
+    vec4 planes[6];
+    vec4 section;
+    mat4x4 view;
+};
+struct LineMaterial {
+    vec4 color;
+    vec4 params;
+    vec4 pattern[2];
+};
+struct VOut {
+    vec4 clip;
+    float across;
+    float along;
+    float length_px;
+};
+layout(std140) uniform Frame_block_0Fragment { Frame _group_0_binding_0_fs; };
+
+layout(std140) uniform LineMaterial_block_1Fragment { LineMaterial _group_1_binding_0_fs; };
+
+smooth in float _vs2fs_location0;
+smooth in float _vs2fs_location1;
+smooth in float _vs2fs_location2;
+layout(location = 0) out vec4 _fs2p_location0;
+
+float segment_cover(float width, float across, float along, float length_px) {
+    float cover = 0.0;
+    float _e9 = _group_0_binding_0_fs.params.y;
+    float half_w = ((0.5 * width) * _e9);
+    cover = clamp(((half_w + 0.5) - abs(across)), 0.0, 1.0);
+    float _e19 = cover;
+    cover = ((_e19 * clamp(((along + half_w) + 0.5), 0.0, 1.0)) * clamp((((length_px + half_w) + 0.5) - along), 0.0, 1.0));
+    float _e35 = cover;
+    return _e35;
+}
+
+void main() {
+    VOut in_ = VOut(gl_FragCoord, _vs2fs_location0, _vs2fs_location1, _vs2fs_location2);
+    float _e4 = _group_1_binding_0_fs.color.w;
+    float _e8 = _group_1_binding_0_fs.params.x;
+    float _e12 = segment_cover(_e8, in_.across, in_.along, in_.length_px);
+    float a = (_e4 * _e12);
+    vec4 _e16 = _group_1_binding_0_fs.color;
+    _fs2p_location0 = vec4((_e16.xyz * a), a);
+    return;
+}
+
+`,
+			Bindings: []gpu.ShaderBinding{
+				{Name: "frame", Group: 0, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 448, GLName: "Frame_block_0Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 0, Index: 0}, MetalIndex: 0},
+				{Name: "line", Group: 1, Binding: 0, Kind: gpu.BindingUniformBuffer, Size: 64, GLName: "LineMaterial_block_1Fragment", Register: gpu.ShaderRegister{Class: "b", Space: 1, Index: 0}, MetalIndex: 1},
+			},
+		},
+	},
+}
+
 //go:embed env.spv
 var spirvEnv []byte
 

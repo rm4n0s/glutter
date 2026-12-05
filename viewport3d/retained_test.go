@@ -199,3 +199,29 @@ func TestMovingManyItemsTellsTheCameraTheBoundsOnce(t *testing.T) {
 		t.Errorf("the camera told its listeners %d times, want once (%v)", told, b)
 	}
 }
+
+// TestTheRetainedItemsFollowTheDisplayMode: the edges of all the items are a draw or two, and come and go with the mode.
+func TestTheRetainedItemsFollowTheDisplayMode(t *testing.T) {
+	for _, separate := range []bool{false, true} {
+		rig, items := retainedRig(t, false, separate)
+		for i, mode := range []viewport3d.DisplayMode{viewport3d.DisplayModeShadedWithEdges, viewport3d.DisplayModeShaded, viewport3d.DisplayModeShadedWithEdges} {
+			rig.scene.SetStyle(viewport3d.SceneStyle{DisplayMode: mode})
+			rig.redraw()
+			st := rig.r.Stats()
+			if edges := mode == viewport3d.DisplayModeShadedWithEdges; st.Items != 400 || st.Draws > 5 || edges != (st.EdgeDraws > 0) {
+				t.Errorf("mode %d: %+v, want 400 items in a few draws", i, st)
+			}
+		}
+		// A selected item has its edges by itself.
+		rig.scene.Select(items[9])
+		rig.redraw()
+		if st := rig.r.Stats(); st.Items != 400 || st.EdgeDraws != 2 {
+			t.Errorf("selected: %+v", st)
+		}
+		rig.scene.SetStyle(viewport3d.SceneStyle{DisplayMode: viewport3d.DisplayModeWireframe})
+		rig.redraw()
+		if st := rig.r.Stats(); st.EdgeDraws != 400 {
+			t.Errorf("wireframe: %+v, want the edges of each item", st)
+		}
+	}
+}

@@ -516,8 +516,10 @@ func (it *Item) Bounds() vecmath.Box3 {
 type Scene struct {
 	foundation.ChangeNotifier
 	items []*Item
-	style SceneStyle
-	rs    resolvedStyle
+	// instances are the copies of meshes of the scene (instances.go).
+	instances []*Instances
+	style     SceneStyle
+	rs        resolvedStyle
 
 	bounds      vecmath.Box3
 	boundsValid bool
@@ -647,7 +649,7 @@ func (s *Scene) SetStyle(st SceneStyle) {
 	s.NotifyListeners()
 }
 
-// Bounds is the box of the visible items in the world, in float64; empty without items.
+// Bounds is the box of the visible items and instances in the world, in float64; empty without them.
 //
 // Flutter: no counterpart
 func (s *Scene) Bounds() vecmath.Box3 {
@@ -661,7 +663,16 @@ func (s *Scene) Bounds() vecmath.Box3 {
 		}
 		s.bounds, s.boundsValid = b, true
 	}
-	return s.bounds
+	if len(s.instances) == 0 {
+		return s.bounds
+	}
+	b := s.bounds
+	for _, in := range s.instances {
+		if in.visible {
+			b = b.Union(in.Bounds())
+		}
+	}
+	return b
 }
 
 // touch numbers a change of an item.

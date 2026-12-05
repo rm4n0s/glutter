@@ -71,7 +71,7 @@ type Renderer struct {
 	// warnedHDR says that the float target of one sample was logged (ensureHDR).
 	warnedHDR bool
 	mods      struct {
-		mesh, line, point, section, pick, sel, grid, pbr, shadow, tone, env, envRender *gpu.ShaderModule
+		mesh, line, point, section, pick, sel, grid, pbr, shadow, tone, env, envRender, edges *gpu.ShaderModule
 	}
 	// pipes are the pipelines by key; a key whose pipeline failed has nil.
 	pipes        map[pipeKey]*gpu.RenderPipeline
@@ -130,6 +130,8 @@ type Renderer struct {
 
 	// ret are the items that stay on the GPU between the frames.
 	ret retained
+	// insts are the instances of the scene.
+	insts []*instancesGPU
 }
 
 // drawItem is an item of triangles in the frame's draw list.
@@ -205,6 +207,10 @@ func (r *Renderer) Dispose() {
 	r.failPicks()
 	r.releaseMask()
 	r.ret.release()
+	for _, g := range r.insts {
+		g.release()
+	}
+	r.insts = nil
 	r.pbr.release(r)
 	r.releasePending()
 	for len(r.meshes) > 0 {
@@ -235,7 +241,7 @@ func (r *Renderer) Dispose() {
 	if r.white != nil {
 		r.white.Release()
 	}
-	for _, m := range []*gpu.ShaderModule{r.mods.mesh, r.mods.line, r.mods.point, r.mods.section, r.mods.pick, r.mods.sel, r.mods.grid, r.mods.pbr, r.mods.shadow, r.mods.tone, r.mods.env, r.mods.envRender} {
+	for _, m := range []*gpu.ShaderModule{r.mods.mesh, r.mods.line, r.mods.point, r.mods.section, r.mods.pick, r.mods.sel, r.mods.grid, r.mods.pbr, r.mods.shadow, r.mods.tone, r.mods.env, r.mods.envRender, r.mods.edges} {
 		if m != nil {
 			m.Release()
 		}
@@ -243,7 +249,7 @@ func (r *Renderer) Dispose() {
 	r.frameGroup, r.itemGroup, r.sectionGroup, r.uniforms, r.instances, r.corners, r.pointCorners, r.sampler, r.white = nil, nil, nil, nil, nil, nil, nil, nil, nil
 	r.uniformCap, r.instanceCap = 0, 0
 	r.mods.mesh, r.mods.line, r.mods.point, r.mods.section, r.mods.pick, r.mods.sel, r.mods.grid = nil, nil, nil, nil, nil, nil, nil
-	r.mods.pbr, r.mods.shadow, r.mods.tone, r.mods.env, r.mods.envRender = nil, nil, nil, nil, nil
+	r.mods.pbr, r.mods.shadow, r.mods.tone, r.mods.env, r.mods.envRender, r.mods.edges = nil, nil, nil, nil, nil, nil
 	r.dev = nil
 }
 
@@ -451,8 +457,8 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 	// A scene that is wholly in view needs no test of its items. The last mesh and material are kept: a batch is many items that
 	// share them.
 	loose := r.scene.items
-	if r.ret.on = false; mode == DisplayModeShaded && planes == 0 && !dc.shadowOn {
-		loose = r.retain(cam, eye, float64(f.Height))
+	if r.ret.on = false; (mode == DisplayModeShaded || mode == DisplayModeShadedWithEdges) && planes == 0 && !dc.shadowOn {
+		loose = r.retain(cam, eye, float64(f.Height), edges, style.edgeAngle)
 	}
 	inView := len(loose) >= 32 && frustumHoldsBox(&frustum, r.scene.Bounds())
 	var lastMesh *Mesh
@@ -708,6 +714,7 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 			}
 		}
 	}
+	r.planInstances(&frustum, faces, &records)
 	// The picks that wait for this frame: a pass for each, after the frame's own.
 	var picks *pickPlan
 	pickEnd := 0
@@ -751,6 +758,7 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 		modelView(&rot, eye, &anchor, &mv)
 		putMat(r.ubytes, retainedFrame+frameViewOffset, &mv)
 	}
+	r.writeInstances(&rot, eye)
 	q := r.dev.Queue()
 	q.WriteBuffer(r.uniforms, 0, r.ubytes[:uniformBytes])
 	if n > 0 {
@@ -793,6 +801,7 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 		pass.SetBindGroup(0, r.frameGroup, retainedFrame)
 		r.drawRetained(pass, base, basePipe, &frustum)
 	}
+	r.drawInstances(pass, base, basePipe, mode == DisplayModeHiddenLine, false)
 	pass.SetBindGroup(0, r.frameGroup, 0)
 	var curMat *matGPU
 	var curMesh *meshGPU
@@ -849,6 +858,13 @@ func (r *Renderer) Draw(f *gpu.ViewFrame) {
 			r.stats.Instances += count
 			i += count
 		}
+	}
+	r.drawInstances(pass, base, basePipe, mode == DisplayModeHiddenLine, true)
+	pass.SetBindGroup(0, r.frameGroup, 0)
+	if r.ret.on && edges {
+		pass.SetBindGroup(0, r.frameGroup, retainedFrame)
+		r.drawRetainedEdges(pass, base, needLine(), &frustum)
+		pass.SetBindGroup(0, r.frameGroup, 0)
 	}
 	// The edges, the lines and the points, over the faces.
 	var lastPipe *gpu.RenderPipeline

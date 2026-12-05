@@ -100,3 +100,26 @@ func BenchmarkFrame10000MovingItems(b *testing.B) {
 	})
 	b.Run("the frame", func(b *testing.B) { timedFrames(b, newDrawRig(b, false, scene, cam), move) })
 }
+
+// BenchmarkFrame10000MovingInstances is a frame of 10,000 copies of a box that all moved.
+func BenchmarkFrame10000MovingInstances(b *testing.B) {
+	scene := viewport3d.NewScene()
+	in := viewport3d.NewInstances(scenetest.Box(0.8, 0.8, 0.8), viewport3d.NewPhongMaterial(), 10000)
+	scene.AddInstances(in)
+	n := 0
+	move := func() {
+		n++
+		for i := 0; i < 10000; i++ {
+			in.SetPosition(i, vecmath.Vec3{X: float64(i % 100), Y: float64(i / 100), Z: float64(n % 2)})
+		}
+	}
+	move()
+	b.Run("the moves", func(b *testing.B) {
+		for b.Loop() {
+			move()
+		}
+	})
+	b.Run("the frame", func(b *testing.B) {
+		timedFrames(b, newDrawRig(b, false, scene, scenetest.Isometric(scene, 1920, 1080)), move)
+	})
+}
