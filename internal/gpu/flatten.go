@@ -214,6 +214,9 @@ type FlattenOpts struct {
 	// Bounds is the surface in pixels; the clip starts as this rectangle. The zero
 	// value starts with an unbounded clip.
 	Bounds ui.Rect
+	// Part, when it is not empty, is the part of the surface that will be drawn: a paragraph that does not reach it, and is in no
+	// group, is left out.
+	Part ui.Rect
 	// Boundary, when it is not nil, is asked about every ui.TransformLayer and
 	// ui.ContainerLayer (the layers Flatten folds into the commands under them),
 	// and a layer it answers true for becomes a group, so that a renderer can keep
@@ -277,7 +280,7 @@ func FlattenFunc(scene *ui.Scene, emit func(Command) error, opts ...FlattenOpts)
 		const huge = 1 << 30
 		bounds = ui.Rect{Left: -huge, Top: -huge, Right: huge, Bottom: huge}
 	}
-	f := &flattener{sink: emit, boundary: o.Boundary, retained: o.Retained}
+	f := &flattener{sink: emit, part: o.Part, boundary: o.Boundary, retained: o.Retained}
 	st := state{m: *ui.NewMatrix4Identity(), clip: Clip{Bounds: bounds}}
 	if err := f.layer(scene.Root(), st); err != nil {
 		return err
@@ -293,6 +296,7 @@ type state struct {
 
 type flattener struct {
 	sink     func(Command) error
+	part     ui.Rect
 	boundary func(ui.Layer) bool
 	retained func(l ui.Layer, m *ui.Matrix4, clip Clip) bool
 	// err is the first error of the sink; after it nothing more is emitted.
@@ -465,8 +469,15 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 		case ui.OpDrawParagraph:
 			// A paragraph is drawn as the glyphs, shadows, backgrounds and decorations it
 			// is made of, each under its own transform.
+			visible := st.clip.Bounds
+			if f.depth == 0 && !f.part.IsEmpty() {
+				visible = visible.Intersect(f.part)
+			}
+			if outside(v, &st.m, visible) {
+				break
+			}
 			var err error
-			textdraw.ExpandVisible(v, &st.m, st.clip.Bounds, func(op ui.DisplayOp, m *ui.Matrix4) {
+			textdraw.ExpandVisible(v, &st.m, visible, func(op ui.DisplayOp, m *ui.Matrix4) {
 				if err != nil {
 					return
 				}
@@ -491,6 +502,16 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 		restore()
 	}
 	return nil
+}
+
+// outside says that a paragraph draws nothing in the visible rectangle, with a margin for the glyphs that move to the pixel grid.
+func outside(v ui.OpDrawParagraph, m *ui.Matrix4, visible ui.Rect) bool {
+	b, ok := textdraw.Bounds(v)
+	if !ok || HasPerspective(m) {
+		return false
+	}
+	b = m.TransformRect(b)
+	return b.IsFinite() && (b.Right+2 < visible.Left || b.Left-2 > visible.Right || b.Bottom+2 < visible.Top || b.Top-2 > visible.Bottom)
 }
 
 // snap rounds an edge to the nearest pixel boundary: a clip without

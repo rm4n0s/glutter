@@ -45,7 +45,7 @@ type effect struct {
 // and the blend mode, which is then filtered and composited with the blend mode where it has
 // drawn something, as Skia does.
 func (b *frameBuilder) filteredDraw(c gpu.Command, p *ui.Paint, with func(*ui.Paint) ui.DisplayOp) (bool, error) {
-	rect := gpu.PixelRect(c.Clip.Bounds).Intersect(image.Rect(0, 0, b.w, b.h)).Intersect(b.target())
+	rect := gpu.PixelRect(c.Clip.Bounds).Intersect(b.room())
 	if rect.Empty() {
 		return true, nil
 	}

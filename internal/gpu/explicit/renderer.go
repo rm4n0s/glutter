@@ -296,12 +296,17 @@ func (r *Renderer) draw(h gpu.SurfaceHandle, width, height int, scene *ui.Scene,
 			r.sweepLayers()
 		}
 	}()
-	fb, err := r.build(scene, width, height, true)
+	damage := r.damage(w, scene, width, height)
+	fb, err := r.build(scene, width, height, true, r.part(damage, width, height))
 	if err != nil {
 		w.tracker.Invalidate()
 		return nil, err
 	}
-	img, err := r.frame(w, fb, width, height, scene, capture)
+	if r.last.AtlasFull > 0 {
+		// What was left out is drawn in the next frame, whatever changes in it.
+		w.tracker.Invalidate()
+	}
+	img, err := r.frame(w, fb, width, height, damage, capture)
 	if err != nil {
 		w.tracker.Invalidate()
 		return nil, err
@@ -328,7 +333,7 @@ func (r *Renderer) window(h gpu.SurfaceHandle) (*window, error) {
 }
 
 // frame records, submits and presents one frame.
-func (r *Renderer) frame(w *window, fb *frameBuilder, width, height int, scene *ui.Scene, capture bool) (*image.RGBA, error) {
+func (r *Renderer) frame(w *window, fb *frameBuilder, width, height int, damage []image.Rectangle, capture bool) (*image.RGBA, error) {
 	enc, err := r.dev.Begin()
 	if err != nil {
 		return nil, err
@@ -387,7 +392,6 @@ func (r *Renderer) frame(w *window, fb *frameBuilder, width, height int, scene *
 			}
 		})
 	}
-	damage := r.damage(w, scene, width, height)
 	r.last.DamagedPixels, r.last.DamageRects = width*height, 0
 	if r.opts.Damage && damage != nil {
 		r.last.DamagedPixels, r.last.DamageRects = 0, len(damage)
@@ -469,10 +473,27 @@ func (r *Renderer) damage(w *window, scene *ui.Scene, width, height int) []image
 	return d.Rects
 }
 
+// part is the part of the surface to draw again for the damage: the box of what changed, or the whole surface when that is most of
+// it, or when the background is neither opaque nor fully transparent (a fill could then differ from a clear by a level).
+func (r *Renderer) part(damage []image.Rectangle, width, height int) image.Rectangle {
+	whole := image.Rect(0, 0, width, height)
+	if bg := r.background(); damage == nil || (bg.A != 0 && bg.A != 1) {
+		return whole
+	}
+	part := damage[0]
+	for _, rc := range damage[1:] {
+		part = part.Union(rc)
+	}
+	if 4*part.Dx()*part.Dy() > 3*width*height {
+		return whole
+	}
+	return part.Intersect(whole)
+}
+
 // build flattens the scene and makes its instances, and the textures they need. It fails with
 // GPUNotImplemented for a feature the renderer cannot draw, unless SkipUnsupported is set, and
-// records what the frame is in LastFrame.
-func (r *Renderer) build(scene *ui.Scene, width, height int, useCache bool) (*frameBuilder, error) {
+// records what the frame is in LastFrame. Only the part of the surface is drawn.
+func (r *Renderer) build(scene *ui.Scene, width, height int, useCache bool, part image.Rectangle) (*frameBuilder, error) {
 	r.last = FrameStats{}
 	if r.res == nil {
 		res, err := newResources(r.dev)
@@ -486,8 +507,13 @@ func (r *Renderer) build(scene *ui.Scene, width, height int, useCache bool) (*fr
 	fb := &r.builder
 	fb.reset(width, height, r.opts.SkipUnsupported, r.res)
 	fb.textures, fb.dev, fb.log = r.opts.Textures, r.dev, r.opts.Log
+	if part != fb.part {
+		if err := fb.startPart(part, r.background()); err != nil {
+			return nil, err
+		}
+	}
 	if scene != nil {
-		fo := gpu.FlattenOpts{Bounds: ui.NewRectFromLTWH(0, 0, float64(width), float64(height))}
+		fo := gpu.FlattenOpts{Bounds: ui.NewRectFromLTWH(0, 0, float64(width), float64(height)), Part: rectOf(part)}
 		if useCache && r.cache != nil {
 			fb.cache = r.cache
 			r.cache.BeginFrame(scene.Root())

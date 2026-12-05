@@ -40,7 +40,7 @@ func (r *Renderer) Snapshot(scene *ui.Scene, size ui.Size) (*image.RGBA, error) 
 	// The last frame's numbers stay the window's: a snapshot is not a frame.
 	last := r.last
 	defer func() { r.last = last }()
-	fb, err := r.build(scene, w, h, false)
+	fb, err := r.build(scene, w, h, false, image.Rect(0, 0, w, h))
 	if err != nil {
 		return nil, err
 	}

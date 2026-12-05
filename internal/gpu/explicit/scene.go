@@ -391,7 +391,7 @@ func (r *Renderer) drawScene(enc Encoder, slot *frameSlot, frameTex Texture, fb 
 	if err := r.generateMips(enc); err != nil {
 		return err
 	}
-	if len(fb.calls) == 0 {
+	if len(fb.calls) == 0 { // a whole frame: a part starts with its background
 		enc.BeginPass(frameTex, LoadClear, bg).End()
 		return nil
 	}
@@ -518,7 +518,11 @@ func (r *Renderer) drawScene(enc Encoder, slot *frameSlot, frameTex Texture, fb 
 		}
 		return err
 	}
-	begin(LoadClear, bg)
+	if fb.part == root.rect {
+		begin(LoadClear, bg)
+	} else {
+		begin(LoadLoad, ui.Color{})
+	}
 	for i := range fb.calls {
 		c := &fb.calls[i]
 		sp := &pipeSpecs[c.pipe]

@@ -164,6 +164,10 @@ type frameBuilder struct {
 	// that a command makes no allocation for its context. depth is the number in use.
 	contexts []*shapeContext
 	depth    int
+	// part is the part of the surface that the frame draws again: the whole of it, or the box of what changed (SPEC §9.1,
+	// "Damage"). The layers are drawn whole, because a filter reads the pixels around what it covers; what a layer puts on the
+	// surface is cut.
+	part image.Rectangle
 	// textures are the textures the scene's texture layers name, dev the device they belong to, and log
 	// the renderer's log; missing is the ids already logged, so that a texture that is not there is logged once.
 	textures *TextureRegistry
@@ -191,6 +195,7 @@ func (b *frameBuilder) reset(w, h int, skip bool, res *resources) {
 	}
 	clear(b.reasons)
 	b.w, b.h, b.skip, b.res = w, h, skip, res
+	b.part = image.Rect(0, 0, w, h)
 	b.cache = nil
 	b.stats = FrameStats{}
 	b.skipping, b.seq, b.culled, b.depth = 0, 0, 0, 0
@@ -237,13 +242,36 @@ func (b *frameBuilder) intern(sp *gpu.PaintSpec) *gpu.PaintSpec {
 	return p
 }
 
-// target is the rectangle of the surface that is being drawn into: the whole surface, or the
+// target is the rectangle of the surface that is being drawn into: the part that the frame draws again, or the
 // innermost layer.
 func (b *frameBuilder) target() image.Rectangle {
 	if n := len(b.layers); n > 0 {
 		return b.layers[n-1].rect
 	}
+	return b.part
+}
+
+// room is the rectangle that a layer may take: the whole surface, or the innermost layer.
+func (b *frameBuilder) room() image.Rectangle {
+	if len(b.layers) > 0 {
+		return b.target()
+	}
 	return image.Rect(0, 0, b.w, b.h)
+}
+
+// startPart makes the frame draw only a part of the surface, whose pixels are those of the frame before it: the part is filled
+// with the background first, as a clear does for a whole frame.
+func (b *frameBuilder) startPart(part image.Rectangle, bg ui.Color) error {
+	b.part = part
+	surface := gpu.Clip{Bounds: ui.NewRectFromLTWH(0, 0, float64(b.w), float64(b.h))}
+	fill := func(c ui.Color, mode ui.BlendMode) error {
+		_, err := b.draw(gpu.Command{Kind: gpu.CommandDraw, Op: ui.OpDrawColor{Color: c, BlendMode: mode}, Transform: *ui.NewMatrix4Identity(), Clip: surface})
+		return err
+	}
+	if bg.A < 1 {
+		return fill(ui.NewColor(0xFFFFFFFF), ui.BlendModeDstOut)
+	}
+	return fill(bg, ui.BlendModeSrcOver)
 }
 
 // items returns the number of items of the pipeline.

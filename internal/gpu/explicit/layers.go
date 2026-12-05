@@ -67,7 +67,7 @@ func (b *frameBuilder) pushLayer(rec *layerRec) {
 func (b *frameBuilder) beginLayer(c gpu.Command) error {
 	ctx := &shapeContext{b: b, c: c, t: gpu.AffineOf(&c.Transform)}
 	rec := &layerRec{cmd: c}
-	rect := gpu.PixelRect(c.Clip.Bounds).Intersect(image.Rect(0, 0, b.w, b.h)).Intersect(b.target())
+	rect := gpu.PixelRect(c.Clip.Bounds).Intersect(b.room())
 	var sp gpu.PaintSpec
 	switch v := c.Op.(type) {
 	case ui.OpSaveLayer:
@@ -135,7 +135,7 @@ func (b *frameBuilder) beginLayer(c gpu.Command) error {
 			return b.unsupported(fmt.Sprintf("image filter %T", rec.filter))
 		}
 	}
-	if rect.Empty() {
+	if rect.Empty() || (len(b.layers) == 0 && rec.boundary == nil && !rect.Overlaps(b.part)) {
 		b.culled = 1
 		return nil
 	}
@@ -152,7 +152,7 @@ func (b *frameBuilder) beginLayer(c gpu.Command) error {
 	}
 	if rec.isBackdrop {
 		// The backdrop is the copy of the pixels under the layer, filtered.
-		if src, pass, ok := gpu.BackdropMatrix(rec.filter, rec.ctm, rect, b.target()); ok {
+		if src, pass, ok := gpu.BackdropMatrix(rec.filter, rec.ctm, rect, b.room()); ok {
 			// A filter that moves pixels reads them from where it moves them from.
 			rec.backdrop, rec.backdropSrc = []gpu.FilterPass{pass}, src
 		} else {
