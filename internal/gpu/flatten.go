@@ -234,6 +234,14 @@ type FlattenOpts struct {
 	// CommandBeginLayer and the CommandEndLayer only, with nothing between. A layer that was
 	// not repainted then costs nothing in a frame, however much it draws.
 	Retained func(l ui.Layer, m *ui.Matrix4, clip Clip) bool
+	// Boxes, when there are some, are the rectangles of Part that will be drawn (a frame that scrolled draws a few boxes): what reaches
+	// none of them is left out, as what does not reach Part is.
+	Boxes []ui.Rect
+	// Kept, when it is not nil, keeps what the flatten makes of the pictures for the next flatten
+	// of the same surface, so that a picture drawn again under a translation by whole pixels has
+	// its commands moved instead of made again (KeptCommands). Its commands are all of the
+	// picture's, also those outside Part.
+	Kept *KeptCommands
 }
 
 // Flatten turns a scene into the list of commands that draws it. The layer tree
@@ -282,7 +290,11 @@ func FlattenFunc(scene *ui.Scene, emit func(Command) error, opts ...FlattenOpts)
 		const huge = 1 << 30
 		bounds = ui.Rect{Left: -huge, Top: -huge, Right: huge, Bottom: huge}
 	}
-	f := &flattener{sink: emit, part: o.Part, boundary: o.Boundary, retained: o.Retained}
+	f := &flattener{sink: emit, part: o.Part, boxes: o.Boxes, boundary: o.Boundary, retained: o.Retained, keep: o.Kept}
+	if f.keep != nil {
+		f.keep.beginFrame()
+		defer f.keep.endFrame()
+	}
 	st := state{m: *ui.NewMatrix4Identity(), clip: Clip{Bounds: bounds}}
 	if err := f.layer(scene.Root(), st); err != nil {
 		return err
@@ -301,6 +313,9 @@ type flattener struct {
 	part     ui.Rect
 	boundary func(ui.Layer) bool
 	retained func(l ui.Layer, m *ui.Matrix4, clip Clip) bool
+	// keep is FlattenOpts.Kept, and boxes FlattenOpts.Boxes.
+	keep  *KeptCommands
+	boxes []ui.Rect
 	// err is the first error of the sink; after it nothing more is emitted.
 	err error
 	// depth is the number of groups that are open.
@@ -433,6 +448,9 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 	if p == nil {
 		return nil
 	}
+	if f.keep != nil && f.kept(p, &st) {
+		return nil
+	}
 	list := p.DisplayList()
 	groups := list.Groups()
 	var start ui.Matrix4
@@ -459,7 +477,7 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 		if groups != nil && n == next {
 			g := &groups[gi]
 			gi++
-			next, drawing = g.End, reaches(g, &start, visible)
+			next, drawing = g.End, reaches(g, &start, visible) && f.reachesBoxes(g, &start)
 		}
 		switch v := op.(type) {
 		case ui.OpSave:
@@ -529,6 +547,31 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 		restore()
 	}
 	return nil
+}
+
+// inPart says that a rectangle of pixels reaches the part of the surface that is drawn: Part, and one of Boxes when there are some.
+func (f *flattener) inPart(r ui.Rect) bool {
+	if !r.Overlaps(f.part) {
+		return false
+	}
+	if len(f.boxes) == 0 {
+		return true
+	}
+	for _, b := range f.boxes {
+		if r.Overlaps(b) {
+			return true
+		}
+	}
+	return false
+}
+
+// reachesBoxes says that a group of a picture drawn under the transform m may draw in one of the boxes, when there are some.
+func (f *flattener) reachesBoxes(g *ui.OpGroup, m *ui.Matrix4) bool {
+	if len(f.boxes) == 0 || g.Layer || g.Unbounded || !g.Draws {
+		return true
+	}
+	b := m.TransformRect(g.Bounds)
+	return !b.IsFinite() || f.inPart(b.Inflate(2))
 }
 
 // reaches says that a group of a picture drawn under the transform m may draw in the visible

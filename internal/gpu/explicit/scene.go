@@ -518,7 +518,7 @@ func (r *Renderer) drawScene(enc Encoder, slot *frameSlot, frameTex Texture, fb 
 		}
 		return err
 	}
-	if fb.part == root.rect {
+	if fb.part == root.rect && len(fb.boxes) < 2 {
 		begin(LoadClear, bg)
 	} else {
 		begin(LoadLoad, ui.Color{})

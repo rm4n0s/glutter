@@ -174,3 +174,10 @@ func (c *Canvas) endGroups() []OpGroup {
 //
 // Flutter: no counterpart (SkBigPicture's bounding-box hierarchy)
 func (d *DisplayList) Groups() []OpGroup { return d.groups }
+
+// Reach returns a rectangle, in the coordinates the canvas started with, that holds every pixel
+// the list can change, and false when the list was not recorded by a canvas or reaches pixels that
+// cannot be bounded. A list that draws nothing has an empty rectangle.
+//
+// Flutter: no counterpart (SkPicture::approximateBounds, which is the cull rectangle)
+func (d *DisplayList) Reach() (Rect, bool) { return d.reach, d.reachKnown }

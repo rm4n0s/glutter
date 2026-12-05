@@ -26,6 +26,12 @@ type FrameStats struct {
 	Commands int
 	// Drawn is the number of commands drawn.
 	Drawn int
+	// PicturesMoved is the number of pictures whose kept commands were moved instead of made again
+	// (gpu.KeptCommands, step 72.5).
+	PicturesMoved int
+	// Scrolled says that the frame moved the pixels of the last one inside a clip and drew only what came into view and what lies
+	// over the clip (gpu.FindScroll, step 72.5).
+	Scrolled bool
 	// Culled is the number of commands that were left out, counted in Drawn, because they lie
 	// outside the part of the surface their clip reaches (SPEC §9.3, "Culling").
 	Culled int
@@ -169,6 +175,11 @@ type frameBuilder struct {
 	// "Damage"). The layers are drawn whole, because a filter reads the pixels around what it covers; what a layer puts on the
 	// surface is cut.
 	part image.Rectangle
+	// boxes, when there are more than one, are the rectangles of part that the frame draws (a frame that scrolled, step 72.5): each
+	// gets the background, and a draw is cut to each it reaches. A layer cannot be cut so: one at the top level sets boxesFailed,
+	// and the renderer builds the frame again whole.
+	boxes       []image.Rectangle
+	boxesFailed bool
 	// keepOrder is RendererOpts.KeepOrder.
 	keepOrder bool
 	// textures are the textures the scene's texture layers name, dev the device they belong to, and log
@@ -199,6 +210,7 @@ func (b *frameBuilder) reset(w, h int, skip bool, res *resources) {
 	clear(b.reasons)
 	b.w, b.h, b.skip, b.res = w, h, skip, res
 	b.part = image.Rect(0, 0, w, h)
+	b.boxes, b.boxesFailed = b.boxes[:0], false
 	b.cache = nil
 	b.stats = FrameStats{}
 	b.skipping, b.seq, b.culled, b.depth = 0, 0, 0, 0
@@ -277,6 +289,45 @@ func (b *frameBuilder) startPart(part image.Rectangle, bg ui.Color) error {
 	return fill(bg, ui.BlendModeSrcOver)
 }
 
+// startBoxes starts a frame that draws the boxes of part only: each is filled with the background as startPart fills a part.
+func (b *frameBuilder) startBoxes(boxes []image.Rectangle, bg ui.Color) error {
+	b.part = boxes[0]
+	for _, r := range boxes[1:] {
+		b.part = b.part.Union(r)
+	}
+	b.boxes = append(b.boxes[:0], boxes...)
+	for _, r := range boxes {
+		c := gpu.Clip{Bounds: rectOf(r)}
+		op := ui.OpDrawColor{Color: bg, BlendMode: ui.BlendModeSrcOver}
+		if bg.A < 1 {
+			op = ui.OpDrawColor{Color: ui.NewColor(0xFFFFFFFF), BlendMode: ui.BlendModeDstOut}
+		}
+		if _, err := b.draw(gpu.Command{Kind: gpu.CommandDraw, Op: op, Transform: *ui.NewMatrix4Identity(), Clip: c}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// drawInBoxes draws a command cut to each box it reaches, and says whether it drew in one.
+func (b *frameBuilder) drawInBoxes(c gpu.Command) (bool, error) {
+	any := false
+	for _, r := range b.boxes {
+		box := rectOf(r)
+		if !c.Clip.Bounds.Overlaps(box) {
+			continue
+		}
+		cut := c
+		cut.Clip = gpu.Clip{Bounds: c.Clip.Bounds.Intersect(box), Shapes: c.Clip.Shapes}
+		drawn, err := b.draw(cut)
+		if err != nil {
+			return any, err
+		}
+		any = any || drawn
+	}
+	return any, nil
+}
+
 // items returns the number of items of the pipeline.
 func (b *frameBuilder) items(p pipeKind) int { return len(b.data[p]) / itemFloats[p] }
 
@@ -322,6 +373,9 @@ func (b *frameBuilder) command(c gpu.Command) error {
 			b.culled++
 			return nil
 		}
+		if len(b.boxes) > 1 && len(b.layers) == 0 {
+			b.boxesFailed = true
+		}
 		return b.beginLayer(c)
 	case gpu.CommandEndLayer:
 		switch {
@@ -343,7 +397,13 @@ func (b *frameBuilder) command(c gpu.Command) error {
 		b.stats.Drawn++
 		return nil
 	}
-	drawn, err := b.draw(c)
+	var drawn bool
+	var err error
+	if len(b.boxes) > 1 && len(b.layers) == 0 {
+		drawn, err = b.drawInBoxes(c)
+	} else {
+		drawn, err = b.draw(c)
+	}
 	if err != nil {
 		return err
 	}

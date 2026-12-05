@@ -128,3 +128,85 @@ func partialPicture(items []partialItem, img *ui.Image, text func(string, uint32
 		}
 	})
 }
+
+// ScrollFrames are n frames of a list of rows in a clip that scrolls by a random amount at each
+// frame, most often by whole pixels and now and then by a fraction, under a header that does not
+// move: the rows are the same pictures from frame to frame, at other offsets, as the rows of a
+// ListView. A renderer that moves what it kept of a picture must give the pixels of one that draws
+// each frame whole. text makes a laid-out paragraph.
+//
+// Flutter: no counterpart
+func ScrollFrames(n int, text func(s string, argb uint32) *ui.Paragraph) []*ui.Scene {
+	next := NewScroller(text)
+	out := make([]*ui.Scene, n)
+	for i := range out {
+		out[i] = next()
+	}
+	return out
+}
+
+// NewScroller returns a function that makes the next frame of ScrollFrames each time it is called,
+// for ever: the list scrolls down on the whole, and the pictures of the rows that left the view are
+// dropped, as a ListView drops the rows it no longer shows.
+//
+// Flutter: no counterpart
+func NewScroller(text func(s string, argb uint32) *ui.Paragraph) func() *ui.Scene {
+	rng := rand.New(rand.NewSource(725))
+	const rowH = 40
+	rows := map[int]*ui.Picture{}
+	row := func(i int) *ui.Picture {
+		if p, ok := rows[i]; ok {
+			return p
+		}
+		color := 0xFF000000 | uint32(i)*2654435761>>8
+		p := PictureOf(func(c *ui.Canvas) {
+			c.DrawRect(ui.NewRectFromLTWH(8, 8, 24, 24), FillPaint(color))
+			c.DrawCircle(ui.Offset{Dx: 50, Dy: 20}, 7, StrokePaint(color^0xFFFFFF, 2, ui.StrokeCapRound, ui.StrokeJoinRound))
+			c.DrawParagraph(text([]string{"Item", "The second line of an item", "Glutter", "a row"}[i%4], 0xFF202020), ui.Offset{Dx: 64, Dy: 4})
+			c.DrawParagraph(text("row", 0xFF808080), ui.Offset{Dx: 64.25, Dy: 21})
+			c.DrawLine(ui.Offset{Dx: 0, Dy: rowH - 0.5}, ui.Offset{Dx: PartialWidth, Dy: rowH - 0.5}, StrokePaint(0xFFDDDDDD, 1, ui.StrokeCapButt, ui.StrokeJoinMiter))
+		})
+		rows[i] = p
+		return p
+	}
+	// The header is tall enough for its text, whose bounds reach twice its size past its lines, to
+	// stay out of the list; the badge is drawn over the list.
+	const top = 56
+	header := PictureOf(func(c *ui.Canvas) {
+		c.DrawRect(ui.NewRectFromLTWH(0, 0, PartialWidth, top), FillPaint(0xFF3060D0))
+		c.DrawParagraph(text("A list that scrolls", 0xFFFFFFFF), ui.Offset{Dx: 10, Dy: 2})
+	})
+	badge := PictureOf(func(c *ui.Canvas) {
+		c.DrawCircle(ui.Offset{Dx: 440, Dy: 320}, 18, FillPaint(0xE0D04020))
+	})
+	scroll, f := 0.0, 0
+	return func() *ui.Scene {
+		if f > 0 {
+			switch rng.Intn(10) {
+			case 0:
+				scroll += float64(rng.Intn(400)) / 4 // a fraction now and then
+			case 1:
+				// no move
+			default:
+				scroll += float64(rng.Intn(81) - 30)
+			}
+			scroll = max(scroll, 0)
+		}
+		f++
+		first := int(scroll) / rowH
+		for i := range rows {
+			if i < first-4 || i > first+40 {
+				delete(rows, i)
+			}
+		}
+		b := ui.NewSceneBuilder()
+		b.PushClipRect(ui.NewRectFromLTWH(0, top, PartialWidth, PartialHeight-top))
+		for i := first; float64(i*rowH)-scroll < PartialHeight; i++ {
+			b.AddPicture(ui.Offset{Dx: 0, Dy: top + float64(i*rowH) - scroll}, row(i))
+		}
+		b.Pop()
+		b.AddPicture(ui.Offset{}, header)
+		b.AddPicture(ui.Offset{}, badge)
+		return b.Build()
+	}
+}

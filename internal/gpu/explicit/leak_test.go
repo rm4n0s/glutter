@@ -10,6 +10,8 @@ import (
 	"github.com/rm4n0s/glutter/internal/gpu/gputest"
 	"github.com/rm4n0s/glutter/internal/gpu/gputest/editorscene"
 	"github.com/rm4n0s/glutter/internal/leaktest"
+	"github.com/rm4n0s/glutter/internal/proof"
+	"github.com/rm4n0s/glutter/material/fonts"
 	"github.com/rm4n0s/glutter/ui"
 )
 
@@ -52,6 +54,20 @@ func TestLeaksRenderer(t *testing.T) {
 		{"scrolled list", 20, func(testing.TB) func(int) *ui.Scene {
 			return func(i int) *ui.Scene { return gputest.ScrolledList(400, float64((i*37)%4000)) }
 		}, gputest.ScrolledWidth, gputest.ScrolledHeight, false},
+		{"rows that keep their pictures as they scroll", 20, func(testing.TB) func(int) *ui.Scene {
+			// The rows are kept and moved from frame to frame (step 72.5); new rows keep coming
+			// into view and old ones leave it, so commands kept of the rows that left would grow.
+			engine := proof.BundledTextEngine()
+			next := gputest.NewScroller(func(s string, argb uint32) *ui.Paragraph {
+				b := ui.NewParagraphBuilder(engine, ui.NewParagraphStyle(ui.ParagraphStyleOpts{}))
+				b.PushStyle(ui.NewTextStyle(ui.TextStyleOpts{FontFamily: fonts.RobotoFamily, FontSize: ui.Ptr(13.0), Color: ui.Ptr(ui.NewColor(argb))}))
+				b.AddText(s)
+				p := b.Build()
+				p.Layout(ui.NewParagraphConstraints(300))
+				return p
+			})
+			return func(int) *ui.Scene { return next() }
+		}, gputest.PartialWidth, gputest.PartialHeight, false},
 		{"new images", gpu.IdleFrames + 60, func(testing.TB) func(int) *ui.Scene {
 			return func(i int) *ui.Scene { return imageScene(i) }
 		}, 200, 200, false},

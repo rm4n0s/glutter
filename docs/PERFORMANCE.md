@@ -1117,3 +1117,36 @@ which a cache of one entry per slot in front of the text engine's LRU (`Engine.i
 `MaskCache.Glyph` has the same kind of cache in front of its map (0.52 → 0.35 ms). What is left is drawing 5,760 glyphs that all changed:
 their expansion into commands (0.9 ms) and their instances (1.3 ms), which no group can skip.
 
+## A list that scrolls (step 72.5)
+
+Measured first: the scene of the list (`benchmarks/ui`, `scroll`, 10,000 rows of 40 pixels, moved by 7 pixels a frame), CPU profiles
+of 18 seconds of the build of `step-72.4`, in ms of a frame, of the UI thread (the CPU time of the process, which `run.sh` reports,
+also has the threads of the driver):
+
+| | 60 frames a second | unthrottled (850 a second) |
+|---|---|---|
+| CPU time of a frame (`run.sh`) | 1.98 | 0.88 |
+| the renderer (`explicit.Renderer.draw`) | 1.08 | 0.61 |
+| of which the flatten of pictures that did not change (`gpu.FlattenFunc` less the commands) | 0.21 | 0.08 |
+| of which the placing of glyphs and the instances (`frameBuilder.command`) | 0.32 | 0.14 |
+| of which the drawing (`drawScene`: the instance data, the pass, the draws) | 0.20 | 0.11 |
+| of which the submit, the acquire and the present | 0.19 | 0.23 |
+| the layout and the paint of the rows that came into view | 0.09 | 0.04 |
+
+Drawing (the instances and the pass) is the larger part, so both tasks were done: the commands of a picture are kept and moved
+(`gpu.KeptCommands`), and a frame that only scrolled moves the pixels of the last one and draws what came into view (`gpu.FindScroll`;
+the strip, the scroll bar of the list, which moves too, and the rows that came). After the step:
+
+| | 72.4 | 72.5 |
+|---|---|---|
+| CPU time of a frame at 60 Hz | 1.98 | 1.78 |
+| CPU time of a frame, unthrottled | 0.88 | 0.70 |
+| the renderer at 60 Hz | 1.08 | 0.80 |
+| of which building the frame (flatten and commands) | 0.53 | 0.14 |
+
+The goal was 1.7 ms: 1.78 is left. Of the renderer's 0.80 ms, 0.54 is the frame on the device whatever it draws (the acquire, the
+submit and the present take 0.3 ms in the driver, and the blit of the frame texture into the swapchain image is a whole-window draw);
+the rest of the frame is the platform's: the Wayland events and the frame callback, the scheduler and the layout of the list. A frame
+of boxes leaves the raster cache out, and one in which the list scrolls by a fraction of a pixel (a fling that slows down, a trackpad)
+is drawn as before.
+

@@ -23,6 +23,12 @@ type RendererOpts struct {
 	// KeepOrder draws every item in its place in the order of the scene, where an item may otherwise join an earlier draw call that it
 	// passes no overlapping draw for. The tests compare the two.
 	KeepOrder bool
+	// NoKeptCommands flattens every picture of every frame, where a picture of the last frame drawn again under a translation by
+	// whole pixels may otherwise have its commands moved (gpu.KeptCommands). The tests compare the two.
+	NoKeptCommands bool
+	// NoScroll draws the part of a frame that changed, where a frame whose only change is that the pictures in one clip moved by whole
+	// pixels may otherwise move the pixels of the last frame and draw what came into view (gpu.FindScroll). The tests compare the two.
+	NoScroll bool
 	// Damage tells the compositor which part of a window changed in each frame, when
 	// the device can (SPEC §9.1 "Damage", §9.4).
 	Damage bool
@@ -115,6 +121,20 @@ type window struct {
 	frame   Texture
 	fw, fh  int
 	tracker *gpu.DamageTracker
+	// kept are the commands of the pictures of the last frame (step 72.5).
+	kept *gpu.KeptCommands
+	// scene is the scene of the last frame, and pixelsKept says that frame holds its pixels, so that
+	// a frame that only scrolled moves them (gpu.FindScroll); scratch is the texture they are moved
+	// through.
+	scene      *ui.Scene
+	pixelsKept bool
+	scratch    Texture
+}
+
+// invalidate forgets the last frame: the next one is drawn and presented whole.
+func (w *window) invalidate() {
+	w.tracker.Invalidate()
+	w.scene, w.pixelsKept = nil, false
 }
 
 // NewRenderer returns a renderer that has no device yet: open makes it at the first
@@ -277,7 +297,7 @@ func (r *Renderer) draw(h gpu.SurfaceHandle, width, height int, scene *ui.Scene,
 		return nil, err
 	}
 	if err := w.sc.Configure(width, height); err != nil {
-		w.tracker.Invalidate()
+		w.invalidate()
 		return nil, err
 	}
 	if w.frame == nil || w.fw != width || w.fh != height {
@@ -291,7 +311,7 @@ func (r *Renderer) draw(h gpu.SurfaceHandle, width, height int, scene *ui.Scene,
 			return nil, err
 		}
 		w.fw, w.fh = width, height
-		w.tracker.Invalidate()
+		w.invalidate()
 	}
 	defer func() {
 		if r.res != nil {
@@ -300,20 +320,55 @@ func (r *Renderer) draw(h gpu.SurfaceHandle, width, height int, scene *ui.Scene,
 		}
 	}()
 	damage := r.damage(w, scene, width, height)
-	fb, err := r.build(scene, width, height, true, r.part(damage, width, height))
+	part := r.part(damage, width, height)
+	var scroll *gpu.Scroll
+	var boxes []image.Rectangle
+	if r.opts.Damage && !r.opts.NoScroll && w.pixelsKept {
+		// A frame that scrolled damages all of what scrolled; moving the kept pixels leaves less to draw.
+		if s, ok := gpu.FindScroll(w.scene, scene, width, height); ok {
+			if b, area, ok := r.scrollBoxes(s, width, height); ok && area < part.Dx()*part.Dy() {
+				scroll, boxes = &s, b
+				part = boxes[0]
+				damage = []image.Rectangle{s.Clip}
+				for _, rc := range boxes {
+					part = part.Union(rc)
+					if !rc.In(s.Clip) {
+						damage = append(damage, rc)
+					}
+				}
+			}
+		}
+	}
+	w.scene, w.pixelsKept = scene, false
+	kept := w.kept
+	if r.opts.NoKeptCommands {
+		kept = nil
+	}
+	// A frame of boxes cuts each draw to the boxes, which a group of the raster cache cannot be: it draws the layers' contents.
+	fb, err := r.build(scene, width, height, len(boxes) < 2, part, boxes, kept)
+	if err == nil && fb.boxesFailed {
+		// A layer in a frame of boxes: the frame is drawn whole instead.
+		scroll, damage = nil, nil
+		fb, err = r.build(scene, width, height, true, image.Rect(0, 0, width, height), nil, kept)
+	}
 	if err != nil {
-		w.tracker.Invalidate()
+		w.invalidate()
 		return nil, err
 	}
 	if r.last.AtlasFull > 0 {
 		// What was left out is drawn in the next frame, whatever changes in it.
-		w.tracker.Invalidate()
+		w.invalidate()
 	}
-	img, err := r.frame(w, fb, width, height, damage, capture)
+	if scroll != nil {
+		fb.stats.Scrolled = true
+		r.last.Scrolled = true
+	}
+	img, err := r.frame(w, fb, width, height, damage, scroll, capture)
 	if err != nil {
-		w.tracker.Invalidate()
+		w.invalidate()
 		return nil, err
 	}
+	w.pixelsKept = r.last.AtlasFull == 0
 	if r.cache != nil {
 		r.cache.EndFrame(r.releaseLayer)
 	}
@@ -329,14 +384,14 @@ func (r *Renderer) window(h gpu.SurfaceHandle) (*window, error) {
 	if err != nil {
 		return nil, err
 	}
-	w := &window{sc: sc, tracker: gpu.NewDamageTracker()}
+	w := &window{sc: sc, tracker: gpu.NewDamageTracker(), kept: gpu.NewKeptCommands()}
 	w.tracker.TextureVersion = r.textureVersion
 	r.windows[h] = w
 	return w, nil
 }
 
 // frame records, submits and presents one frame.
-func (r *Renderer) frame(w *window, fb *frameBuilder, width, height int, damage []image.Rectangle, capture bool) (*image.RGBA, error) {
+func (r *Renderer) frame(w *window, fb *frameBuilder, width, height int, damage []image.Rectangle, scroll *gpu.Scroll, capture bool) (*image.RGBA, error) {
 	enc, err := r.dev.Begin()
 	if err != nil {
 		return nil, err
@@ -360,7 +415,13 @@ func (r *Renderer) frame(w *window, fb *frameBuilder, width, height int, damage 
 	}
 	bg := r.background()
 
-	// The frame texture: the background, then the scene.
+	// The pixels of the last frame that a scroll moved, then the background of the part, then the scene.
+	if scroll != nil {
+		if err := r.moveKept(enc, w, *scroll, width, height); err != nil {
+			_ = enc.Submit()
+			return nil, err
+		}
+	}
 	if err := r.drawScene(enc, slot, w.frame, fb, width, height, bg); err != nil {
 		_ = enc.Submit()
 		return nil, err
@@ -476,6 +537,110 @@ func (r *Renderer) damage(w *window, scene *ui.Scene, width, height int) []image
 	return d.Rects
 }
 
+// maxScrollBoxes is the most boxes a frame that scrolled draws; more are joined into one.
+const maxScrollBoxes = 8
+
+// scrollBoxes are the boxes of the surface to draw in a frame that scrolled, what the moved pixels do not give joined where they
+// overlap, and the pixels they cover; false when they are most of the surface or the background does not let the pixels be kept
+// (as part has it).
+func (r *Renderer) scrollBoxes(s gpu.Scroll, width, height int) ([]image.Rectangle, int, bool) {
+	if bg := r.background(); bg.A != 0 && bg.A != 1 {
+		return nil, 0, false
+	}
+	surface := image.Rect(0, 0, width, height)
+	var boxes []image.Rectangle
+	for _, rc := range s.Redraw {
+		if rc = rc.Intersect(surface); !rc.Empty() {
+			boxes = append(boxes, rc)
+		}
+	}
+	// Make the boxes disjoint (a draw is cut to each box it reaches, and two that overlap would draw it twice there): two that
+	// overlap are joined when their box is not much larger than they are, and otherwise the first is cut out of the second.
+	for changed := true; changed && len(boxes) <= 4*maxScrollBoxes; {
+		changed = false
+		for i := 0; i < len(boxes) && !changed; i++ {
+			for j := i + 1; j < len(boxes); j++ {
+				a, b := boxes[i], boxes[j]
+				if !a.Overlaps(b) {
+					continue
+				}
+				changed = true
+				if u := a.Union(b); 2*u.Dx()*u.Dy() <= 3*(a.Dx()*a.Dy()+b.Dx()*b.Dy()) {
+					boxes[i] = u
+					boxes = append(boxes[:j], boxes[j+1:]...)
+				} else {
+					boxes = append(append(boxes[:j:j], subtractRect(b, a)...), boxes[j+1:]...)
+				}
+				break
+			}
+		}
+	}
+	if len(boxes) == 0 {
+		return nil, 0, false
+	}
+	if len(boxes) > maxScrollBoxes {
+		all := boxes[0]
+		for _, rc := range boxes[1:] {
+			all = all.Union(rc)
+		}
+		boxes = []image.Rectangle{all}
+	}
+	area := 0
+	for _, rc := range boxes {
+		area += rc.Dx() * rc.Dy()
+	}
+	if 4*area > 3*width*height {
+		return nil, 0, false
+	}
+	return boxes, area, true
+}
+
+// subtractRect returns the parts of b outside a, as up to four rectangles: the bands above and below a, and those beside it.
+func subtractRect(b, a image.Rectangle) []image.Rectangle {
+	i := a.Intersect(b)
+	if i.Empty() {
+		return []image.Rectangle{b}
+	}
+	var out []image.Rectangle
+	if i.Min.Y > b.Min.Y {
+		out = append(out, image.Rect(b.Min.X, b.Min.Y, b.Max.X, i.Min.Y))
+	}
+	if i.Max.Y < b.Max.Y {
+		out = append(out, image.Rect(b.Min.X, i.Max.Y, b.Max.X, b.Max.Y))
+	}
+	if i.Min.X > b.Min.X {
+		out = append(out, image.Rect(b.Min.X, i.Min.Y, i.Min.X, i.Max.Y))
+	}
+	if i.Max.X < b.Max.X {
+		out = append(out, image.Rect(i.Max.X, i.Min.Y, b.Max.X, i.Max.Y))
+	}
+	return out
+}
+
+// moveKept moves the pixels of the last frame inside the clip of a scroll, through the scratch texture of the window (a copy cannot
+// read and write overlapping parts of one texture).
+func (r *Renderer) moveKept(enc Encoder, w *window, s gpu.Scroll, width, height int) error {
+	if w.scratch == nil || w.scratch.Desc().Width != width || w.scratch.Desc().Height != height {
+		if w.scratch != nil {
+			w.scratch.Destroy()
+		}
+		t, err := r.dev.NewTexture(TextureDesc{Width: width, Height: height, Format: TextureFormatRGBA8Unorm, MipLevels: 1, Usage: TextureCopySource})
+		if err != nil {
+			w.scratch = nil
+			return err
+		}
+		w.scratch = t
+	}
+	delta := image.Pt(s.DX, s.DY)
+	dst := s.Clip.Intersect(s.Clip.Add(delta)).Intersect(image.Rect(0, 0, width, height))
+	if dst.Empty() {
+		return nil
+	}
+	enc.CopyTexture(w.frame, dst.Sub(delta), w.scratch, image.Point{})
+	enc.CopyTexture(w.scratch, image.Rect(0, 0, dst.Dx(), dst.Dy()), w.frame, dst.Min)
+	return nil
+}
+
 // part is the part of the surface to draw again for the damage: the box of what changed, or the whole surface when that is most of
 // it, or when the background is neither opaque nor fully transparent (a fill could then differ from a clear by a level).
 func (r *Renderer) part(damage []image.Rectangle, width, height int) image.Rectangle {
@@ -495,8 +660,9 @@ func (r *Renderer) part(damage []image.Rectangle, width, height int) image.Recta
 
 // build flattens the scene and makes its instances, and the textures they need. It fails with
 // GPUNotImplemented for a feature the renderer cannot draw, unless SkipUnsupported is set, and
-// records what the frame is in LastFrame. Only the part of the surface is drawn.
-func (r *Renderer) build(scene *ui.Scene, width, height int, useCache bool, part image.Rectangle) (*frameBuilder, error) {
+// records what the frame is in LastFrame. Only the part of the surface is drawn. kept, when not nil, keeps the commands of the
+// pictures between the frames of a window (gpu.KeptCommands).
+func (r *Renderer) build(scene *ui.Scene, width, height int, useCache bool, part image.Rectangle, boxes []image.Rectangle, kept *gpu.KeptCommands) (*frameBuilder, error) {
 	r.last = FrameStats{}
 	if r.res == nil {
 		res, err := newResources(r.dev)
@@ -511,13 +677,23 @@ func (r *Renderer) build(scene *ui.Scene, width, height int, useCache bool, part
 	fb.reset(width, height, r.opts.SkipUnsupported, r.res)
 	fb.keepOrder = r.opts.KeepOrder
 	fb.textures, fb.dev, fb.log = r.opts.Textures, r.dev, r.opts.Log
-	if part != fb.part {
+	if len(boxes) > 1 {
+		if err := fb.startBoxes(boxes, r.background()); err != nil {
+			return nil, err
+		}
+	} else if part != fb.part {
 		if err := fb.startPart(part, r.background()); err != nil {
 			return nil, err
 		}
 	}
 	if scene != nil {
-		fo := gpu.FlattenOpts{Bounds: ui.NewRectFromLTWH(0, 0, float64(width), float64(height)), Part: rectOf(part)}
+		fo := gpu.FlattenOpts{Bounds: ui.NewRectFromLTWH(0, 0, float64(width), float64(height)), Part: rectOf(part), Kept: kept}
+		if len(boxes) > 1 {
+			fo.Boxes = make([]ui.Rect, len(boxes))
+			for i, b := range boxes {
+				fo.Boxes[i] = rectOf(b)
+			}
+		}
 		if useCache && r.cache != nil {
 			fb.cache = r.cache
 			r.cache.BeginFrame(scene.Root())
@@ -527,6 +703,9 @@ func (r *Renderer) build(scene *ui.Scene, width, height int, useCache bool, part
 		}
 		if err := gpu.FlattenFunc(scene, fb.command, fo); err != nil {
 			return nil, err
+		}
+		if kept != nil {
+			fb.stats.PicturesMoved = kept.Reused
 		}
 	}
 	fb.stats.Instances = fb.items(pipeShape) + fb.items(pipeMask) + fb.items(pipeImage)
@@ -615,6 +794,9 @@ func (r *Renderer) Release(h gpu.SurfaceHandle) {
 	if w.frame != nil {
 		w.frame.Destroy()
 	}
+	if w.scratch != nil {
+		w.scratch.Destroy()
+	}
 	w.sc.Destroy()
 }
 
@@ -624,7 +806,7 @@ func (r *Renderer) Release(h gpu.SurfaceHandle) {
 // Flutter: no counterpart
 func (r *Renderer) Invalidate(h gpu.SurfaceHandle) {
 	if w, ok := r.windows[h]; ok {
-		w.tracker.Invalidate()
+		w.invalidate()
 	}
 }
 
