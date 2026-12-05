@@ -20,6 +20,9 @@ type RendererOpts struct {
 	Background ui.Color
 	// HasBackground says that Background is set.
 	HasBackground bool
+	// KeepOrder draws every item in its place in the order of the scene, where an item may otherwise join an earlier draw call that it
+	// passes no overlapping draw for. The tests compare the two.
+	KeepOrder bool
 	// Damage tells the compositor which part of a window changed in each frame, when
 	// the device can (SPEC §9.1 "Damage", §9.4).
 	Damage bool
@@ -506,6 +509,7 @@ func (r *Renderer) build(scene *ui.Scene, width, height int, useCache bool, part
 	tiles0, clips0, images0, asks0 := r.res.masks.Rasterized, r.res.clipMasksBuilt, r.res.imagesUploaded, r.res.masks.Requests
 	fb := &r.builder
 	fb.reset(width, height, r.opts.SkipUnsupported, r.res)
+	fb.keepOrder = r.opts.KeepOrder
 	fb.textures, fb.dev, fb.log = r.opts.Textures, r.dev, r.opts.Log
 	if part != fb.part {
 		if err := fb.startPart(part, r.background()); err != nil {

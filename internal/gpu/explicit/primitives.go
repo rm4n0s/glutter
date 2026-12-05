@@ -45,7 +45,7 @@ func (s *shapeContext) pathMask(op ui.DisplayOp, p *ui.Paint) (bool, error) {
 			continue
 		}
 		key.page = t.Page
-		s.b.add(key, in[:])
+		s.b.add(key, in[:], image.Rect(t.X0, t.Y0, t.X1, t.Y1))
 	}
 	return true, nil
 }
@@ -69,7 +69,7 @@ func (s *shapeContext) imageEncoder(info paintInfo, entry *imageEntry, p *ui.Pai
 		Emit: func(in *gpu.ImageInstance, covers image.Rectangle) {
 			if key, ok := s.key(pipeImage, info, covers); ok {
 				key.img = entry
-				s.b.add(key, in[:])
+				s.b.add(key, in[:], covers)
 			}
 		},
 	}
@@ -169,6 +169,6 @@ func (s *shapeContext) vertices(op ui.OpDrawVertices) (bool, error) {
 		return true, nil
 	}
 	key.vert = vertexParams{paint: info.color, clip: s.clip, mode: int32(mode), colors: len(colors) > 0, atTexture: atTexture}
-	s.b.addItems(key, floats, len(floats)/gpu.VertexFloats)
+	s.b.addItems(key, floats, len(floats)/gpu.VertexFloats, bounds)
 	return true, nil
 }

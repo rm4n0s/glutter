@@ -174,7 +174,7 @@ func (s *shapeContext) blurredRRect(r ui.Rect, radii [4]ui.Radius, p *ui.Paint, 
 	}
 	enc.Emit = func(in *gpu.ShapeInstance, covers image.Rectangle) {
 		if key, ok := s.key(pipeShape, info, covers); ok {
-			s.b.add(key, in[:])
+			s.b.add(key, in[:], covers)
 		}
 	}
 	enc.PlacePadded(&in, parts.Rect(), gpu.ShapeKindShadow, 0, 1, math.Ceil(3*sigma)+1)

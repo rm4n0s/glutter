@@ -125,7 +125,8 @@ type callKey struct {
 type drawCall struct {
 	callKey
 	first, count int // the items, in the pipeline's data
-	// rect is the pixels of the surface that a layer covers, for opBeginLayer and opComposite.
+	// rect is the pixels of the surface that a layer covers, for opBeginLayer and opComposite. For opDraw it holds the pixels that the
+	// items cover.
 	rect image.Rectangle
 }
 
@@ -168,6 +169,8 @@ type frameBuilder struct {
 	// "Damage"). The layers are drawn whole, because a filter reads the pixels around what it covers; what a layer puts on the
 	// surface is cut.
 	part image.Rectangle
+	// keepOrder is RendererOpts.KeepOrder.
+	keepOrder bool
 	// textures are the textures the scene's texture layers name, dev the device they belong to, and log
 	// the renderer's log; missing is the ids already logged, so that a texture that is not there is logged once.
 	textures *TextureRegistry
@@ -501,7 +504,7 @@ func (b *frameBuilder) glyph(c *gpu.Command, outer image.Rectangle) (bool, error
 			float32(cb.Left), float32(cb.Top), float32(cb.Right), float32(cb.Bottom),
 		}
 		key.page = t.Page
-		b.add(key, in[:])
+		b.add(key, in[:], image.Rect(t.X0, t.Y0, t.X1, t.Y1))
 	}
 	return true, nil
 }
@@ -666,7 +669,7 @@ func (s *shapeContext) shape(p *ui.Paint, draw func(e *gpu.ShapeEncoder) (needsM
 	}
 	enc.Emit = func(in *gpu.ShapeInstance, covers image.Rectangle) {
 		if key, ok := s.key(pipeShape, info, covers); ok {
-			s.b.add(key, in[:])
+			s.b.add(key, in[:], covers)
 		}
 	}
 	if what := draw(enc); what != "" {
@@ -681,19 +684,43 @@ func (s *shapeContext) shape(p *ui.Paint, draw func(e *gpu.ShapeEncoder) (needsM
 	return true, nil
 }
 
-// add appends an item as part of the last draw call when it has the same state, else as a
-// new one.
-func (b *frameBuilder) add(key callKey, floats []float32) { b.addItems(key, floats, 1) }
+// add appends an item that covers the pixels covers.
+func (b *frameBuilder) add(key callKey, floats []float32, covers image.Rectangle) {
+	b.addItems(key, floats, 1, covers)
+}
 
-// addItems appends count items, whose floats are given.
-func (b *frameBuilder) addItems(key callKey, floats []float32, count int) {
+// maxLookBack is how many draw calls an item may pass to join one of the same state.
+const maxLookBack = 6
+
+// addItems appends count items, whose floats are given, which cover the pixels covers. They join the last draw call of the same state
+// that they can: an item may be drawn before the calls after it, as long as it overlaps none of them. A list whose rows have a picture
+// and a text is then two draw calls, not two for each row.
+func (b *frameBuilder) addItems(key callKey, floats []float32, count int, covers image.Rectangle) {
 	first := b.items(key.pipe)
-	if n := len(b.calls); n > 0 && key.seq == 0 && key.op == opDraw && b.calls[n-1].callKey == key {
-		b.calls[n-1].count += count
-	} else {
-		b.calls = append(b.calls, drawCall{callKey: key, first: first, count: count})
-	}
 	b.data[key.pipe] = append(b.data[key.pipe], floats...)
+	covers = covers.Inset(-1).Intersect(key.scissor)
+	if key.seq == 0 && key.op == opDraw {
+		far := maxLookBack
+		if b.keepOrder {
+			far = 1
+		}
+		for i := len(b.calls) - 1; i >= 0 && i >= len(b.calls)-far; i-- {
+			c := &b.calls[i]
+			if c.op != opDraw || c.seq != 0 {
+				break
+			}
+			// The items of a call are side by side in the data of its pipeline.
+			if c.pipe == key.pipe && c.first+c.count == first && c.callKey == key {
+				c.count += count
+				c.rect = c.rect.Union(covers)
+				return
+			}
+			if c.rect.Overlaps(covers) {
+				break
+			}
+		}
+	}
+	b.calls = append(b.calls, drawCall{callKey: key, first: first, count: count, rect: covers})
 }
 
 // blendState is the blend equation of a fixed blend.

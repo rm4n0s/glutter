@@ -37,7 +37,8 @@ func TestVulkanPartialFramesAreWholeFrames(t *testing.T) {
 	}
 	for _, after := range []int{0, 3} {
 		cache := func(o *explicit.RendererOpts) { o.RasterCacheAfter = after }
-		with, without := frames(cache, func(o *explicit.RendererOpts) { o.Damage = true }), frames(cache)
+		// The whole frames are also drawn in the order of the scene.
+		with, without := frames(cache, func(o *explicit.RendererOpts) { o.Damage = true }), frames(cache, func(o *explicit.RendererOpts) { o.KeepOrder = true })
 		partial := 0
 		for i := range with {
 			if st := with[i].stats; st.DamagedPixels < gputest.PartialWidth*gputest.PartialHeight/2 {
