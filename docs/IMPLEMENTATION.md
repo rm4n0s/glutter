@@ -6119,3 +6119,17 @@ This milestone is for the Linux machine. On 2026-12-05 the owner asked for a ben
 **Tests:** `viewport3d`: `retained_test.go`, the scene `retained` of `internal/scenetest` with its golden (every platform draws it). `gpu`: the write on a device that orders its writes. `vecmath`: `TestABoxUnderATransformIsTheBoxOfItsCorners`. **Display tests:** `TestTheRetainedItemsAreTheItemsDrawnOneByOne`.
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when". Release **1.18.2** (`v1.18.2` on the commit of `step-70.1`), and M70 is published.
+
+## M71: Many moving objects, and retained edges, PBR items and shadows (1.19)
+
+This milestone is for the Linux machine. On 2026-12-05, after the numbers of M70, the owner asked: "Develop any new feature that will improve performance!!!"
+
+### 71.1 `viewport3d.Instances`, and the rest of a still scene on the GPU
+
+**Goal:** 10,000 objects that move at every frame draw as fast as with the `InstancedMesh` of three.js, and what M70 does for the faces of a still scene also holds for its edges, its PBR items and its shadows.
+**Why:** after M70 the one scene of the benchmark in which three.js was still ahead by much was the one whose objects move: an `Item` keeps a transform, a box and listeners for picking and selection, which particles do not need.
+**Read:** SPEC §27.8 ("Retained items", "Instances"); `viewport3d/retained.go`.
+**Tasks:** (done in the step) `viewport3d/instances.go`; `shaders/edges.wgsl` and the merged edges; the retained PBR items and shadow casters.
+**Tests:** `viewport3d`: `instances_test.go`, `retained_test.go`, the steady frames of `alloc_test.go`; the scenes `instances-api`, `retained-edges` and `retained-pbr` of `internal/scenetest` with their goldens (every platform draws them).
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when". Release **1.19** (`v1.19.0` on the commit of `step-71.1`), and M71 is published.

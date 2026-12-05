@@ -1395,6 +1395,12 @@ func main() {
   (round or square, a size in logical pixels). A color with alpha, or `Transparent`, makes an item transparent: such items
   are drawn after the opaque ones, back to front. A change of a material, of an item or of the scene's style reaches the
   views at once.
+- **Many copies that move.** `NewInstances(mesh, material, count)` draws many copies of one mesh in one call: particles, a
+  crowd, a forest. `SetPosition(i, p)` (or `SetTransform`, `SetColor`) changes one, `SetCount` says how many are drawn, and
+  `Scene.AddInstances` puts them in the scene. They are much faster than as many items when they change at every frame,
+  and they have less: no picking, selection, edges or shadows, and a Phong or an unlit material. Give
+  `InstancesOpts.Bounds` when you know where they stay: the view then culls them without a walk over them. Items that
+  stay where they are need none of this: the view keeps them on the GPU by itself.
 - **Display modes and edges.** `SceneStyle.DisplayMode` is shaded, shaded with edges, wireframe or hidden line. The edges
   are `FeatureEdges(mesh, angle)`: the boundary edges and those where two triangles meet at more than the angle (30° by
   default); vertices at the same place count as one, so a mesh whose faces do not share vertices has its edges where they
