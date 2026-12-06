@@ -5,20 +5,21 @@ measurements over time are in [PERFORMANCE.md](PERFORMANCE.md).
 
 ## 3D in the browser: Glutter and three.js
 
-Frames a second, more is better. Glutter 1.18.1, 1.18.2 and 1.19 beside three.js 0.187.0, in headless Chromium on a Radeon RX 6800M,
-2026-12-05. Both draw the same geometry along the same camera path, at 1920x1080 with 4x multisampling; the median of three runs
-of 3 seconds. "Mesh" is one object for each item, "fast path" is `InstancedMesh`, or `BatchedMesh` for items with meshes of their own.
+Frames a second, more is better. Glutter 1.18.1, 1.18.2, 1.19 and 1.20 beside three.js 0.187.0, in headless Chromium on a Radeon RX
+6800M, 2026-12-05 (the column of 1.20: 2026-12-06, see below). Both draw the same geometry along the same camera path, at 1920x1080
+with 4x multisampling; the median of three runs of 3 seconds. "Mesh" is one object for each item, "fast path" is `InstancedMesh`, or
+`BatchedMesh` for items with meshes of their own.
 
-| Scene | API | 1.18.1 | 1.18.2 | 1.19 | three.js, Mesh | three.js, fast path |
-|---|---|---|---|---|---|---|
-| A mesh of 1,002,528 triangles | WebGL 2 | 574 | 1,963 | 1,979 | 2,079 | |
-| | WebGPU | 1,977 | 1,918 | 1,939 | 2,237 | |
-| 10,000 items of one mesh | WebGL 2 | 277 | 4,946 | 4,983 | 77 | 4,228 |
-| | WebGPU | 354 | 3,944 | 3,847 | 36 | 7,302 |
-| 10,000 items of 10,000 meshes | WebGL 2 | 10 | 5,236 | 5,313 | 32 | 376 |
-| | WebGPU | 32 | 3,993 | 4,035 | 22 | 620 |
-| 10,000 objects of one mesh, all moving | WebGL 2 | 64 | 453 | 1,313 | 73 | 2,491 |
-| | WebGPU | 66 | 404 | 1,045 | 16 | 1,538 |
+| Scene | API | 1.18.1 | 1.18.2 | 1.19 | 1.20 | three.js, Mesh | three.js, fast path |
+|---|---|---|---|---|---|---|---|
+| A mesh of 1,002,528 triangles | WebGL 2 | 574 | 1,963 | 1,979 | 1,899 | 2,079 | |
+| | WebGPU | 1,977 | 1,918 | 1,939 | 1,848 | 2,237 | |
+| 10,000 items of one mesh | WebGL 2 | 277 | 4,946 | 4,983 | 4,844 | 77 | 4,228 |
+| | WebGPU | 354 | 3,944 | 3,847 | 3,864 | 36 | 7,302 |
+| 10,000 items of 10,000 meshes | WebGL 2 | 10 | 5,236 | 5,313 | 5,246 | 32 | 376 |
+| | WebGPU | 32 | 3,993 | 4,035 | 3,950 | 22 | 620 |
+| 10,000 objects of one mesh, all moving | WebGL 2 | 64 | 453 | 1,313 | 1,312 | 73 | 2,491 |
+| | WebGPU | 66 | 404 | 1,045 | 1,043 | 16 | 1,538 |
 
 The 1.19 number of the moving scene is with `viewport3d.Instances`; with 10,000 `Item`s it is that of 1.18.2. Glutter is ahead for many
 separate meshes and for 10,000 items of one mesh on WebGL 2. three.js is ahead by about 5 to 15% on the big mesh, by a factor of two for
@@ -27,6 +28,11 @@ separate meshes and for 10,000 items of one mesh on WebGL 2. three.js is ahead b
 The pages and the driver are in [benchmarks/threejs](../benchmarks/README.md) (step 72.1). Run from there later the same day, with five
 frames in flight as above, every number of 1.19 and of three.js came out 2 to 15% lower than in the table, the Glutter and three.js
 numbers of a scene by about the same share, so the ratios held.
+
+1.20 changed nothing of the 3D view. Its column is of a session of 2026-12-06 in which 1.19 and three.js ran again with it: 1.19 drew
+1,916 and 1,875 frames a second for the big mesh, 4,799 and 3,858 for the items of one mesh, 5,209 and 3,966 for the separate meshes
+and 1,320 and 1,041 for the moving objects (WebGL 2 and WebGPU), so 1.20 is within 1% of it in every scene, and that session's numbers
+of 1.19 and of three.js are within 4% of the table's.
 
 ## 2D interfaces: Glutter, Flutter, egui, iced, gpui and GTK
 
@@ -98,6 +104,21 @@ How to read it: the apps were written for this comparison and draw the same cont
 GTK well may write them faster, and gpui's numbers in particular look too high for what it is known for. The apps and the scripts are in
 [benchmarks/](../benchmarks/README.md), which says how to run them again; nothing of these toolkits is a dependency of Glutter.
 
+**Run again** (2026-12-06, later the same day, the released 1.20, the same power mode; the whole comparison twice). The changing texts:
+1.19 19.7 and 20.2 ms, 1.20 12.7 and 12.7 (the table's number), Flutter 45.7 and 45.8, egui 8.4 and 8.6, iced 7.2 and 7.3, gpui 79.7
+and 80.5, GTK 15.0 (egui and GTK about 10% above the table). The two light scenes came out 10 to 20% higher for nearly every app
+together (Flutter's and gpui's 2,000 texts stayed), so the ratios held: the list 2.2 to 2.3 ms for 1.19 and 1.9 to 2.0 for 1.20
+(Flutter 4.1 to 4.2, egui 1.4, iced 1.6, gpui 2.4 to 2.5, GTK 1.3), the 2,000 texts 3.9 to 4.0 for 1.19 and 3.2 to 3.3 for 1.20
+(Flutter 18.9 to 19.5, egui 4.2, iced 3.6 to 3.7, gpui 52, GTK 0.7), and with the `RepaintBoundary` 2.0 to 2.2 for 1.19, 1.8 for 1.20
+and 14.4 to 14.6 for Flutter. The first frame: 61 to 136 ms for 1.19 (to 218 in the pass that started right after the builds), 52 to 81
+for 1.20. One number moved: the memory of 1.19 was 82 to 126 MB (102 to 104 for the changing texts, 82 to 83 for the list, 124 to 126
+for the 2,000 texts) where the table has 89 to 133, while 1.20 was 87 to 109 as in the table. The 7 MB are pages of the program's own
+file, not memory that the app allocates: the report of `GLUTTER_BENCH_MEMREPORT=1` has 19.8 MB of the file of that build of 1.19
+resident, where the builds of the day before had 23 to 27 and that of 1.20 has 24.2 (how much of a mapped file the kernel counts as
+resident changes from one build of a binary to the next). So in that session the list reads 4 MB higher in 1.20 than in 1.19 and the
+2,000 texts 16 MB lower, where the table has 2 MB and 22 MB lower. The memory that is the app's own (the anonymous mappings of the same
+report) is lower in 1.20 in both: 15.6 → 14.1 MB for the list, 53.6 → 30.3 MB for the 2,000 texts.
+
 ## The 2D scenes on the other platforms (1.20)
 
 The Glutter app of the 2D comparison on the web, under Wine and on the Android emulator: 1.19 against 1.20, with the scripts of
@@ -145,3 +166,10 @@ a frame a second whatever the version. The one difference that comes back in eve
 frames: bisected to step 72.4, whose first frames after the start draw slower there (135 ms a frame for about 2 seconds, while the
 masks of the glyphs are made), which the warm-up of 2 seconds does not cover; once warm, 72.4 draws 38 to 42 frames a second against 44
 to 47 for 72.3, within the emulator's own spread. On Linux the same step made that scene 18% faster.
+
+**Run again** (2026-12-06, later the same day, the released 1.20): the three tables came out the same. The web: the changing texts 21
+→ 40 frames a second on WebGPU and 16 → 26 on WebGL 2 (Flutter 18), the list 557 → 619 and 251 → 250 (Flutter 957), the 2,000 texts
+88 → 91 and 40 → 41 (Flutter 185), their 99th percentile on WebGPU 13.8 → 15.4 ms. Wine: 56.5 → 57.1, 57.4 → 58.1 and 57.5 → 57.3
+frames a second, the 99th percentile of the changing texts 23.9 → 21.8 ms. The emulator with Vulkan: 1.5 → 1.4, 1.5 → 1.6 and 25.1 →
+23.1 frames a second (the same 8% of the 2,000 texts), the memory 215 to 223 → 206 to 207, 200 to 201 → 197 to 198 and 244 to 245 →
+219 MB; OpenGL ES 0.3 to 0.4 frames a second in both versions.
