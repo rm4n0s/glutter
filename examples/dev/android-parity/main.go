@@ -23,6 +23,9 @@
 // dispatch of step 52.1, draws nothing and runs with any renderer), with the same renderer, and
 // writes files/issues/<name>/<renderer>/report.txt (the lines of the issue's report), frame.png (the
 // first frame, for an issue that draws) and DONE.
+//
+// With GLUTTER_PARITY_PARTIAL=1 it compares the frames of the gles renderer that draws only what changed
+// with frames drawn whole, through the window (partial.go; step 73.1).
 package main
 
 import (
@@ -109,6 +112,9 @@ type sceneDrawer func(scene *ui.Scene, width, height int) (*image.RGBA, issues.A
 
 // drawAll attaches the renderer to the window and draws every scene.
 func (h *parity) drawAll() error {
+	if os.Getenv(partialEnv) == "1" {
+		return drawPartial(h.win.NativeSurface())
+	}
 	issue := os.Getenv(issues.Env)
 	dir := filepath.Join(os.Getenv("HOME"), "parity", h.renderer)
 	softDir := filepath.Join(os.Getenv("HOME"), "parity", "soft")

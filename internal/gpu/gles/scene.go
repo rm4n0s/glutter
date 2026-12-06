@@ -11,7 +11,10 @@ import (
 // pixels, over what is there. It flattens the scene, turns the commands into the
 // frame's instances and vertices (failing before anything is drawn if one is
 // unsupported, unless the renderer skips them), and draws the calls in order.
-func (r *Renderer) drawScene(scene *ui.Scene, w, h int, useCache bool) error {
+// Only part of the surface is drawn: when it is not the whole surface, the
+// framebuffer holds the frame before, and the part is filled with the background
+// first.
+func (r *Renderer) drawScene(scene *ui.Scene, w, h int, useCache bool, part image.Rectangle) error {
 	r.last = FrameStats{}
 	if scene == nil {
 		return nil
@@ -26,10 +29,15 @@ func (r *Renderer) drawScene(scene *ui.Scene, w, h int, useCache bool) error {
 	r.res.beginFrame()
 	defer r.res.endFrame()
 	tiles0, clips0, images0, asks0 := r.res.masks.Rasterized, r.res.clipMasksBuilt, r.res.imagesUploaded, r.res.masks.Requests
-	fo := gpu.FlattenOpts{Bounds: ui.NewRectFromLTWH(0, 0, float64(w), float64(h))}
+	fo := gpu.FlattenOpts{Bounds: ui.NewRectFromLTWH(0, 0, float64(w), float64(h)), Part: rectOf(part)}
 	b := &r.builder
 	b.reset(w, h, r.skip, r.res)
 	b.gpuDev, b.textures, b.log = r.gpuDev, r.textures, r.log
+	if part != image.Rect(0, 0, w, h) {
+		if err := b.startPart(part, r.bg); err != nil {
+			return err
+		}
+	}
 	var cache *layerCache
 	if useCache && r.cache != nil {
 		cache = r.cache

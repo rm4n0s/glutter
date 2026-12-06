@@ -1,6 +1,7 @@
 package gles
 
 import (
+	"image"
 	"testing"
 
 	"github.com/rm4n0s/errors"
@@ -41,7 +42,7 @@ func buildWith(t *testing.T, res *resources, skip bool, fn func(c *ui.Canvas)) (
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := &frameBuilder{w: 200, h: 100, skip: skip, res: res}
+	b := &frameBuilder{w: 200, h: 100, part: image.Rect(0, 0, 200, 100), skip: skip, res: res}
 	for _, c := range list.Commands {
 		if err := b.command(c); err != nil {
 			return b, err

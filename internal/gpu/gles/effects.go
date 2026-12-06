@@ -20,7 +20,7 @@ import (
 // without the filter and the blend mode, which is then filtered and composited with
 // the blend mode where it has drawn something, as Skia does.
 func (b *frameBuilder) filteredDraw(c gpu.Command, p *ui.Paint, with func(*ui.Paint) ui.DisplayOp) (bool, error) {
-	rect := outerPixels(c.Clip.Bounds, b.w, b.h).Intersect(b.target())
+	rect := outerPixels(c.Clip.Bounds, b.w, b.h).Intersect(b.room())
 	if rect.Empty() {
 		return true, nil
 	}
@@ -94,7 +94,7 @@ func (s *shapeContext) maskFiltered(p *ui.Paint, with func(*ui.Paint) ui.Display
 		}
 	}
 	margin := int(math.Ceil(3 * sigma))
-	vis := s.outer
+	vis := s.geom
 	rect := deviceBounds(&s.c.Transform, bounds).Inset(-margin).Intersect(vis.Inset(-margin))
 	if rect.Empty() {
 		return true, true, nil
@@ -165,7 +165,7 @@ func (s *shapeContext) shadow(v ui.OpDrawShadow) (bool, error) {
 	}
 	ambientSigma, spotSigma, spotM := plan.AmbientSigma, plan.SpotSigma, plan.Spot
 
-	vis := s.outer
+	vis := s.geom
 	group := &layerRec{cmd: s.c, rect: vis, info: paintInfo{color: [4]float32{1, 1, 1, 1}, blend: blendFuncs[ui.BlendModeSrcOver], aa: true, spec: s.b.intern(&paintSpec{})}}
 	s.b.pushLayer(group)
 	whole := gpu.Clip{Bounds: rectOf(vis)}

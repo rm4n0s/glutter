@@ -95,7 +95,7 @@ func checkImage(img *ui.Image) error {
 // entry, which adds each instance it makes to the frame under the key of info.
 func (s *shapeContext) imageEncoder(info paintInfo, entry *imageEntry, p *ui.Paint) *gpu.ImageEncoder {
 	return &gpu.ImageEncoder{
-		T: s.t, Outer: s.outer, Clip: s.clip,
+		T: s.t, Outer: s.geom, Clip: s.clip,
 		Paint:   gpu.ShapePaint{Color: info.color, Antialias: info.aa},
 		Quality: p.FilterQuality(), Levels: entry.levels,
 		Emit: func(in *gpu.ImageInstance, covers image.Rectangle) {

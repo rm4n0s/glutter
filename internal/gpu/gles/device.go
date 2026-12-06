@@ -441,6 +441,19 @@ func (d *Device) bindTextureID(unit int, id uint32) {
 	d.gl.bindTexture(glTexture2D, id)
 }
 
+// BlitToWindow copies the w x h pixels at the origin of the framebuffer f to the same pixels of the
+// window's framebuffer, which is bound afterwards (the scissor test is turned off: a blit obeys it).
+//
+// Flutter: no counterpart
+func (d *Device) BlitToWindow(f *Framebuffer, w, h int) {
+	d.SetScissor(false, 0, 0, 0, 0)
+	d.gl.bindFramebuffer(glReadFramebuffer, f.id)
+	d.gl.bindFramebuffer(glDrawFramebuffer, 0)
+	d.gl.blitFramebuffer(0, 0, int32(w), int32(h), 0, 0, int32(w), int32(h), glColorBufferBit, glNearest)
+	d.gl.bindFramebuffer(glFramebuffer, 0)
+	d.state.framebuffer = 0
+}
+
 // bindFramebufferID binds a framebuffer for drawing and reading; 0 is the window's.
 func (d *Device) bindFramebufferID(id uint32) {
 	if d.state.framebuffer == id {

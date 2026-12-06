@@ -28,6 +28,9 @@ type glesRenderer struct {
 	skip   bool
 	cache  bool // the raster cache is on
 	damage bool // frames tell the compositor what changed
+	// partial makes frames draw only what changed, on every platform (step 73.1); GLUTTER_DAMAGE=0 and
+	// Config.DisableDamage turn it off with damage.
+	partial bool
 	// rejectSoftware makes the first frame fail, with the context closed, when GL_RENDERER names a
 	// rasterizer on the CPU, so that auto goes on to the software renderer (SPEC §9.6).
 	rejectSoftware bool
@@ -103,6 +106,7 @@ func newGLRenderer(name string, newGL func(...gles.RendererOpts) *gles.Renderer,
 		log: log, skip: cfg.SkipUnsupported, surfaces: map[gpu.SurfaceHandle]gpu.Surface{},
 		cache:    !cfg.DisableRasterCache && getenv(RasterCacheEnv) != "0",
 		damage:   damage && !cfg.DisableDamage && getenv(DamageEnv) != "0",
+		partial:  !cfg.DisableDamage && getenv(DamageEnv) != "0",
 		gpuEvent: cfg.gpuEvent, gpuTextures: cfg.gpuTextures, post: cfg.post,
 	}
 }
@@ -111,7 +115,7 @@ func (r *glesRenderer) Draw(h gpu.SurfaceHandle, width, height int, scene *ui.Sc
 	if r.renderer == nil {
 		opts := gles.RendererOpts{
 			Background: ui.NewColor(developmentColor), HasBackground: true, SkipUnsupported: r.skip,
-			Damage: r.damage, RejectSoftware: r.rejectSoftware,
+			Damage: r.damage, Partial: r.partial, RejectSoftware: r.rejectSoftware,
 		}
 		if r.cache {
 			opts.RasterCacheAfter = rasterCacheAfter

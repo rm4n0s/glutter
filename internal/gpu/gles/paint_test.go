@@ -357,7 +357,7 @@ func TestUnsupportedGroupsAreSkippedWhole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	strict := &frameBuilder{w: 100, h: 100}
+	strict := &frameBuilder{w: 100, h: 100, part: image.Rect(0, 0, 100, 100)}
 	var got error
 	for _, c := range list.Commands {
 		if got = strict.command(c); got != nil {
@@ -367,7 +367,7 @@ func TestUnsupportedGroupsAreSkippedWhole(t *testing.T) {
 	if appErr, ok := errors.FromError(got); !ok || appErr.Tag != tagGLNotImplemented || appErr.Metadata["feature"] != feature {
 		t.Fatalf("error = %v, want GLNotImplemented for %q", got, feature)
 	}
-	skipping := &frameBuilder{w: 100, h: 100, skip: true}
+	skipping := &frameBuilder{w: 100, h: 100, part: image.Rect(0, 0, 100, 100), skip: true}
 	for _, c := range list.Commands {
 		if err := skipping.command(c); err != nil {
 			t.Fatal(err)
@@ -398,7 +398,7 @@ func TestSceneLayersOfOpacityFiltersAndClips(t *testing.T) {
 	}
 	res, _, _ := newTestResources(t)
 	res.beginFrame()
-	b := &frameBuilder{w: 100, h: 100, res: res}
+	b := &frameBuilder{w: 100, h: 100, part: image.Rect(0, 0, 100, 100), res: res}
 	for _, c := range list.Commands {
 		if err := b.command(c); err != nil {
 			t.Fatal(err)

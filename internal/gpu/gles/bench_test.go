@@ -2,6 +2,7 @@ package gles
 
 import (
 	"fmt"
+	"image"
 	"testing"
 
 	"github.com/rm4n0s/glutter/internal/gpu"
@@ -35,7 +36,7 @@ func BenchmarkScrolledList(b *testing.B) {
 			}
 			frame := func(list *gpu.DrawList) {
 				res.beginFrame()
-				fb := &frameBuilder{w: gputest.ScrolledWidth, h: gputest.ScrolledHeight, res: res}
+				fb := &frameBuilder{w: gputest.ScrolledWidth, h: gputest.ScrolledHeight, part: image.Rect(0, 0, gputest.ScrolledWidth, gputest.ScrolledHeight), res: res}
 				for _, c := range list.Commands {
 					if err := fb.command(c); err != nil {
 						b.Fatal(err)

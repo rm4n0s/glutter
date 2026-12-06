@@ -59,6 +59,12 @@ var OnDisplay = onDisplay
 // surface and the window's size in pixels.
 func onDisplay(t *testing.T, fn func(h gpu.SurfaceHandle, w, hgt int) error) {
 	t.Helper()
+	onDisplaySized(t, ui.Size{Width: 200, Height: 100}, 20*time.Second, fn)
+}
+
+// onDisplaySized is onDisplay with a window of the size, and fn given the time to finish.
+func onDisplaySized(t *testing.T, size ui.Size, limit time.Duration, fn func(h gpu.SurfaceHandle, w, hgt int) error) {
+	t.Helper()
 	p, err := wayland.New("")
 	if err != nil {
 		t.Fatalf("could not connect to the compositor: %v (run under scripts/headless-wayland.sh)", err)
@@ -70,13 +76,13 @@ func onDisplay(t *testing.T, fn func(h gpu.SurfaceHandle, w, hgt int) error) {
 	})
 	cfg := platform.DefaultWindowConfig()
 	cfg.Title = "gles device test"
-	cfg.Size = ui.Size{Width: 200, Height: 100}
+	cfg.Size = size
 	win, err := p.NewWindow(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	runErr := make(chan error, 1)
 	go func() {
@@ -88,7 +94,7 @@ func onDisplay(t *testing.T, fn func(h gpu.SurfaceHandle, w, hgt int) error) {
 	select {
 	case res = <-done:
 	case <-ctx.Done():
-		t.Fatal("no frame was drawn within 20 seconds")
+		t.Fatalf("no frame was drawn within %v", limit)
 	}
 	cancel()
 	if err := <-runErr; err != nil {
@@ -301,7 +307,7 @@ func renderGPU(r *Renderer, scene *ui.Scene, w, h int) (*image.RGBA, error) {
 	d.Viewport(0, 0, w, h)
 	r.ctx.gl.clearColor(0, 0, 0, 0)
 	r.ctx.gl.clear(glColorBufferBit)
-	if err := r.drawScene(scene, w, h, true); err != nil {
+	if err := r.drawScene(scene, w, h, true, image.Rect(0, 0, w, h)); err != nil {
 		return nil, err
 	}
 	raw, err := readFramebuffer(r.ctx, w, h)
@@ -761,5 +767,6 @@ const (
 	tagTestBrokenShader = "TestBrokenShader"
 	tagTestPixel        = "TestPixel"
 	tagTestPrograms     = "TestPrograms"
+	tagTestWindowSize   = "TestWindowSize"
 	tagTestSize         = "TestSize"
 )

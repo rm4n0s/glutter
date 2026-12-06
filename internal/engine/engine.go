@@ -84,9 +84,10 @@ type Config struct {
 	// that RepaintBoundary retains for three frames are drawn as textures). The
 	// GLUTTER_RASTER_CACHE environment variable set to "0" does the same.
 	DisableRasterCache bool
-	// DisableDamage stops the GPU renderer from telling the compositor which part of
-	// the window changed (eglSwapBuffersWithDamage). GLUTTER_DAMAGE set to "0" does
-	// the same.
+	// DisableDamage stops the GPU renderer from drawing only the part of the window
+	// that changed, and from telling the compositor which part that is
+	// (eglSwapBuffersWithDamage): every frame is drawn whole. GLUTTER_DAMAGE set to
+	// "0" does the same.
 	DisableDamage bool
 	// Gamepads is the gamepad mode: "auto" (the default, also when empty), "ondemand" or "off" (GamepadsAuto, GamepadsOnDemand and
 	// GamepadsOff). GLUTTER_GAMEPADS overrides it. A value that is no mode is GamepadsModeUnknown (SPEC §28.2).
@@ -194,8 +195,8 @@ const FrameStatsEnv = "GLUTTER_FRAME_STATS"
 // Flutter: no counterpart
 const RasterCacheEnv = "GLUTTER_RASTER_CACHE"
 
-// DamageEnv is the environment variable that, set to "0", stops the GPU renderer from telling the compositor what
-// changed in a frame, as Config.DisableDamage does.
+// DamageEnv is the environment variable that, set to "0", stops the GPU renderer from drawing only what changed in a
+// frame and from telling the compositor what that is, as Config.DisableDamage does.
 //
 // Flutter: no counterpart
 const DamageEnv = "GLUTTER_DAMAGE"

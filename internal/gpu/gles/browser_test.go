@@ -787,3 +787,55 @@ func TestBrowserAViewKeepsDrawingWhenItsOverlaysComeAndGo(t *testing.T) {
 		}
 	})
 }
+
+// TestBrowserPartialFramesAreWholeFrames: on WebGL 2 a renderer that draws only the part of the canvas that changed, into the texture
+// of the last frame, reads back the pixels of one that draws each frame whole into that texture, over the 120 frames of
+// gputest.PartialFrames, with and without the raster cache; the frame after a lost and restored context is drawn whole (step 73.1).
+// They are also the pixels of frames drawn whole straight into the canvas. A draw in a frame that draws a part has the quads of the
+// same draw in a whole frame (only the scissor is the part's): with quads cut to the part, the browsers' drivers interpolated a few
+// pixels a level away.
+func TestBrowserPartialFramesAreWholeFrames(t *testing.T) {
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Runs []struct {
+				CacheAfter int `json:"cacheAfter"`
+				Frames     int `json:"frames"`
+				Partial    int `json:"partial"`
+				Differ     []struct {
+					Frame  int       `json:"frame"`
+					Diff   diffStats `json:"diff"`
+					Sample [][10]int `json:"sample"`
+				} `json:"differ"`
+				Canvas       diffStats `json:"canvas"`
+				Restored     int       `json:"restored"`
+				AfterRestore int       `json:"afterRestore"`
+				Error        string    `json:"error"`
+			} `json:"runs"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"partial"}}, 8*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Runs) != 2 {
+			t.Fatalf("%d runs, want 2", len(res.Runs))
+		}
+		for _, run := range res.Runs {
+			if run.Error != "" {
+				t.Errorf("cache after %d: %s", run.CacheAfter, run.Error)
+				continue
+			}
+			t.Logf("cache after %d: %d of %d frames drew a part; against the frames drawn into the canvas %+v", run.CacheAfter, run.Partial, run.Frames, run.Canvas)
+			if run.Canvas.Max != 0 {
+				t.Errorf("cache after %d: the frames differ from those drawn whole into the canvas by up to %d levels", run.CacheAfter, run.Canvas.Max)
+			}
+			for _, d := range run.Differ {
+				t.Errorf("cache after %d, frame %d differs from the whole frame: %+v; x, y, by parts, whole: %v", run.CacheAfter, d.Frame, d.Diff, d.Sample)
+			}
+			if run.Partial < run.Frames/2 {
+				t.Errorf("cache after %d: only %d of %d frames drew a part", run.CacheAfter, run.Partial, run.Frames)
+			}
+			if run.Restored != 1 || run.AfterRestore != gputest.PartialWidth*gputest.PartialHeight {
+				t.Errorf("cache after %d: restored %d times, the frame after it drew %d pixels", run.CacheAfter, run.Restored, run.AfterRestore)
+			}
+		}
+	})
+}

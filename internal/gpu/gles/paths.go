@@ -34,7 +34,7 @@ func (s *shapeContext) pathMask(op ui.DisplayOp, p *ui.Paint) (bool, error) {
 		return true, nil
 	}
 	// The shape's bounds, widened by what its stroke and its edge can reach.
-	tiles, err := s.b.res.masks.Tiles(op, sh, &s.c.Transform, gpu.MaskMargin(sh, scale), s.outer)
+	tiles, err := s.b.res.masks.Tiles(op, sh, &s.c.Transform, gpu.MaskMargin(sh, scale), s.geom)
 	if err != nil {
 		return false, s.maskError(err)
 	}

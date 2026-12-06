@@ -29,6 +29,9 @@
 //   - viewport3d: draws the scenes of internal/scenetest through package gpu on the renderer's GPU
 //     device, posts each picture as a PNG for the test to compare with the goldens of viewport3d, and
 //     makes the pick checks (steps 67.7 to 67.9)
+//   - partial: draws the frames of gputest.PartialFrames with a renderer that draws only what changed (RendererOpts.Partial) and
+//     with one that draws each frame whole, on two canvases, with the context of the first lost and restored halfway, and reports
+//     the frames whose pixels differ (step 73.1)
 //   - choose: runs a small Material app through the engine and reports the kind of context its
 //     canvas ended up with, and what RunApp returned (the query parameter "poison" makes
 //     getContext("webgl2") answer null, as a browser without WebGL 2 does)

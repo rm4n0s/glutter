@@ -87,13 +87,37 @@ func rectOf(r image.Rectangle) ui.Rect {
 	return ui.Rect{Left: float64(r.Min.X), Top: float64(r.Min.Y), Right: float64(r.Max.X), Bottom: float64(r.Max.Y)}
 }
 
-// target is the rectangle of the surface that is being drawn into: the whole
-// surface, or the innermost layer.
+// target is the rectangle of the surface that is being drawn into: the part that the frame draws
+// again, or the innermost layer.
 func (b *frameBuilder) target() image.Rectangle {
 	if n := len(b.layers); n > 0 {
 		return b.layers[n-1].rect
 	}
+	return b.part
+}
+
+// room is the rectangle that a layer may take: the whole surface, or the innermost layer. A layer
+// is drawn whole in a frame that draws a part, because a filter reads the pixels around what it
+// covers; it is cut to the part when it is composited.
+func (b *frameBuilder) room() image.Rectangle {
+	if len(b.layers) > 0 {
+		return b.target()
+	}
 	return image.Rect(0, 0, b.w, b.h)
+}
+
+// startPart makes the frame draw only a part of the surface, whose pixels are those of the frame
+// before it: the part is filled with the background first, as a clear does for a whole frame (a
+// background with no alpha is cleared by a fill that takes the alpha away).
+func (b *frameBuilder) startPart(part image.Rectangle, bg ui.Color) error {
+	b.part = part
+	op := ui.OpDrawColor{Color: bg, BlendMode: ui.BlendModeSrcOver}
+	if bg.A < 1 {
+		op = ui.OpDrawColor{Color: ui.NewColor(0xFFFFFFFF), BlendMode: ui.BlendModeDstOut}
+	}
+	surface := gpu.Clip{Bounds: ui.NewRectFromLTWH(0, 0, float64(b.w), float64(b.h))}
+	_, err := b.draw(gpu.Command{Kind: gpu.CommandDraw, Op: op, Transform: *ui.NewMatrix4Identity(), Clip: surface})
+	return err
 }
 
 // retained says that the raster cache has the pixels of the group of the layer l, so that
@@ -122,7 +146,7 @@ func (b *frameBuilder) pushLayer(rec *layerRec) {
 func (b *frameBuilder) beginLayer(c gpu.Command) error {
 	ctx := &shapeContext{b: b, c: c, t: affineOf(&c.Transform)}
 	rec := &layerRec{cmd: c}
-	rect := outerPixels(c.Clip.Bounds, b.w, b.h).Intersect(b.target())
+	rect := outerPixels(c.Clip.Bounds, b.w, b.h).Intersect(b.room())
 	var sp paintSpec
 	switch v := c.Op.(type) {
 	case ui.OpSaveLayer:
@@ -207,7 +231,7 @@ func (b *frameBuilder) beginLayer(c gpu.Command) error {
 	}
 	if rec.isBackdrop {
 		// The backdrop is the copy of the pixels under the layer, filtered.
-		if src, pass, ok := gpu.BackdropMatrix(rec.filter, rec.ctm, rect, b.target()); ok {
+		if src, pass, ok := gpu.BackdropMatrix(rec.filter, rec.ctm, rect, b.room()); ok {
 			// A filter that moves pixels reads them from where it moves them from.
 			rec.backdrop, rec.backdropSrc = []filterPass{pass}, src
 		} else {

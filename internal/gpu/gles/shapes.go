@@ -78,7 +78,10 @@ func translation(x, y float64) affine2D { return gpu.Translation(x, y) }
 // frameBuilder turns the commands of a draw list into instances. It does not
 // call GL.
 type frameBuilder struct {
-	w, h  int
+	w, h int
+	// part is the part of the surface that the frame draws again: the whole of it, or the box of what changed
+	// (SPEC §9.1, "Damage"); what is drawn at the top level is cut to it.
+	part  image.Rectangle
 	skip  bool // unsupported commands are skipped and counted instead of failing
 	frame frame
 	// res holds the caches that paths, clip shapes and images need; without it
@@ -131,6 +134,7 @@ func (b *frameBuilder) reset(w, h int, skip bool, res *resources) {
 	}
 	clear(b.reasons)
 	b.w, b.h, b.skip, b.res = w, h, skip, res
+	b.part = image.Rect(0, 0, w, h)
 	b.cache = nil
 	b.stats = FrameStats{}
 	b.skipping, b.seq, b.culled, b.depth = 0, 0, 0, 0
@@ -426,9 +430,14 @@ type shapeContext struct {
 	t affine2D
 
 	// What the clip leaves, set by setupClip: the pixels it reaches (the scissor
-	// box), its rectangle with fractional edges, and the mask of its shapes.
+	// box), its rectangle with fractional edges, and the mask of its shapes. outer
+	// is cut to the part of the surface that the frame draws; geom is not, and is
+	// what the geometry of a draw is cut to, so that a draw in a frame that draws a
+	// part makes the quads of the same draw in a whole frame, and the pixels that
+	// the driver interpolates are the same (the part is the scissor's).
 	scissor [4]int
 	outer   image.Rectangle
+	geom    image.Rectangle
 	clip    [4]float32
 	mask    *clipMask
 }
@@ -443,6 +452,7 @@ func (s *shapeContext) setupClip() (done, ok bool, err error) {
 	if s.outer.Empty() {
 		return true, true, nil
 	}
+	s.geom = pixelRect(s.c.Clip.Bounds).Intersect(s.b.room())
 	s.scissor = [4]int{s.outer.Min.X, s.outer.Min.Y, s.outer.Dx(), s.outer.Dy()}
 	cb := s.c.Clip.Bounds
 	s.clip = [4]float32{float32(cb.Left), float32(cb.Top), float32(cb.Right), float32(cb.Bottom)}
@@ -548,7 +558,7 @@ type instance = gpu.ShapeInstance
 // the frame under the key of info.
 func (s *shapeContext) encoder(info paintInfo) *gpu.ShapeEncoder {
 	return &gpu.ShapeEncoder{
-		Transform: &s.c.Transform, T: s.t, Outer: s.outer, Clip: s.clip, ClipBounds: s.c.Clip.Bounds,
+		Transform: &s.c.Transform, T: s.t, Outer: s.geom, Clip: s.clip, ClipBounds: s.c.Clip.Bounds,
 		Paint: gpu.ShapePaint{Color: info.color, Antialias: info.aa},
 		Emit: func(in *instance, covers image.Rectangle) {
 			if key, ok := s.key(pipeShape, info, nil, covers); ok {

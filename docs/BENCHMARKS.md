@@ -173,3 +173,8 @@ to 47 for 72.3, within the emulator's own spread. On Linux the same step made th
 frames a second, the 99th percentile of the changing texts 23.9 → 21.8 ms. The emulator with Vulkan: 1.5 → 1.4, 1.5 → 1.6 and 25.1 →
 23.1 frames a second (the same 8% of the 2,000 texts), the memory 215 to 223 → 206 to 207, 200 to 201 → 197 to 198 and 244 to 245 →
 219 MB; OpenGL ES 0.3 to 0.4 frames a second in both versions.
+
+**OpenGL ES and WebGL 2 draw only what changed** (step 73.1, measured against 1.20 in one session). The scene of 2,000 texts with one
+bar that moves: on Linux with `GLUTTER_RENDERER=gles` 14.5 → 3.6 ms of CPU a frame (2.3 with the bar in a `RepaintBoundary`, 13.5 in
+1.20), on WebGL 2 in Chromium 41 → 201 frames a second (WebGPU 91, Flutter's web build 185), and on the emulator with OpenGL ES 0.4 → 4.0
+frames a second. The other scenes are unchanged (`docs/PERFORMANCE.md`, "`gles` and `webgl` draw only what changed").

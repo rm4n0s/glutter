@@ -32,6 +32,11 @@ type RendererOpts struct {
 	// the frame is still drawn whole. It costs a walk of the scene's layers for each
 	// frame.
 	Damage bool
+	// Partial makes Render draw only the part of a window that changed (SPEC §9.1, "Damage", step 73.1):
+	// each surface keeps its last frame in a texture of its own, a frame draws the box of what changed
+	// from the frame before it into that texture, and the texture is copied to the window. It costs a
+	// walk of the scene's layers for each frame, the copy, and a texture of the size of each window.
+	Partial bool
 	// SkipUnsupported makes Render leave out what the renderer cannot draw yet,
 	// and count it in LastFrame, instead of failing with GLNotImplemented. The
 	// development examples use it to show what works.
@@ -75,6 +80,7 @@ type Renderer struct {
 	ctx        *Context
 	surfaces   map[*glSurface]struct{}
 	background [4]float32 // premultiplied
+	bg         ui.Color   // the background as it was given
 	skip       bool
 	last       FrameStats
 	res        *resources // the caches of paths, clip masks and images; made at the first frame
@@ -85,6 +91,7 @@ type Renderer struct {
 	opened     time.Duration // how long opening the context took
 	cacheAfter int           // RendererOpts.RasterCacheAfter
 	damage     bool          // RendererOpts.Damage
+	partial    bool          // RendererOpts.Partial
 	reject     bool          // RendererOpts.RejectSoftware
 	closed     bool
 	// The GPUDevice of package gpu (RendererOpts.GPUDevice): wantDevice is the option, gpuDev the device
@@ -108,16 +115,30 @@ type glSurface struct {
 	r       *Renderer
 	surface *Surface
 	// tracker finds what a frame changes from the one before it, for
-	// RendererOpts.Damage.
+	// RendererOpts.Damage and RendererOpts.Partial.
 	tracker *gpu.DamageTracker
+	// frame keeps the last frame of the window, for RendererOpts.Partial: a framebuffer of the size
+	// of the surface, which a frame draws into and which is then copied to the window. Nil until the
+	// first frame, and after a lost context.
+	frame *Framebuffer
 }
 
-// Destroy releases the EGL surface; doing it twice is safe.
+// Destroy releases the EGL surface and the texture of its last frame; doing it twice is safe.
 //
 // Flutter: no counterpart
 func (s *glSurface) Destroy() {
 	delete(s.r.surfaces, s)
+	s.dropFrame()
 	s.surface.Destroy()
+}
+
+// dropFrame gives the texture of the last frame back to the device's pool, which deletes it when
+// it is not used again.
+func (s *glSurface) dropFrame() {
+	if s.frame != nil && s.r.ctx != nil && s.r.ctx.dev != nil {
+		s.r.ctx.dev.ReleaseFramebuffer(s.frame)
+	}
+	s.frame = nil
 }
 
 func newRenderer(open func(gpu.SurfaceHandle) (*Context, *Surface, error), opts ...RendererOpts) *Renderer {
@@ -148,6 +169,8 @@ func newRenderer(open func(gpu.SurfaceHandle) (*Context, *Surface, error), opts 
 		cache:      cache,
 		cacheAfter: after,
 		damage:     len(opts) == 1 && opts[0].Damage,
+		partial:    o.Partial,
+		bg:         bg,
 		reject:     len(opts) == 1 && opts[0].RejectSoftware,
 		open:       open,
 		surfaces:   map[*glSurface]struct{}{},
@@ -296,19 +319,57 @@ func (r *Renderer) render(s gpu.Surface, scene *ui.Scene, size ui.Size, capture 
 	}
 	r.ctx.ResizeSurface(gs.surface, w, h)
 	d := r.ctx.dev
-	d.BindFramebuffer(nil)
+	whole := image.Rect(0, 0, w, h)
+	useDamage := r.damage && r.ctx.CanSwapWithDamage()
+	if r.partial && (gs.frame == nil || gs.frame.Width() != w || gs.frame.Height() != h) {
+		gs.dropFrame()
+		fb, err := d.AcquireFramebuffer(w, h, false)
+		if err != nil {
+			gs.tracker.Invalidate()
+			return nil, err
+		}
+		gs.frame = fb
+		// What the new texture holds is nothing of the frame before.
+		gs.tracker.Invalidate()
+	}
+	var dmg gpu.Damage
+	if useDamage || r.partial {
+		dmg = gs.tracker.Update(scene, w, h)
+	}
+	part := whole
+	if r.partial && scene != nil {
+		part = r.part(dmg, w, h)
+		d.BindFramebuffer(gs.frame)
+	} else {
+		d.BindFramebuffer(nil)
+	}
 	d.SetScissor(false, 0, 0, 0, 0)
 	d.ColorMask(true, true, true, true)
 	d.Viewport(0, 0, w, h)
-	r.ctx.Clear(r.background[0], r.background[1], r.background[2], r.background[3])
-	if err := r.drawScene(scene, w, h, true); err != nil {
+	if part == whole {
+		r.ctx.Clear(r.background[0], r.background[1], r.background[2], r.background[3])
+	}
+	if err := r.drawScene(scene, w, h, true, part); err != nil {
 		gs.tracker.Invalidate()
 		return nil, err
 	}
-	useDamage := r.damage && r.ctx.CanSwapWithDamage()
-	var dmg gpu.Damage
-	if useDamage {
-		dmg = gs.tracker.Update(scene, w, h)
+	if r.partial {
+		if r.last.AtlasFull > 0 {
+			// What was left out is drawn in the next frame, whatever changes in it.
+			gs.tracker.Invalidate()
+		}
+		d.BlitToWindow(gs.frame, w, h)
+		r.last.DamagedPixels, r.last.DamageRects = w*h, 0
+		if part != whole {
+			rects := dmg.Rects
+			if len(rects) == 0 {
+				rects = []image.Rectangle{part} // nothing changed: a pixel was drawn
+			}
+			r.last.DamagedPixels, r.last.DamageRects = 0, len(rects)
+			for _, rc := range rects {
+				r.last.DamagedPixels += rc.Dx() * rc.Dy()
+			}
+		}
 	}
 	if r.beforePresent != nil {
 		if err := r.beforePresent(w, h); err != nil {
@@ -324,9 +385,9 @@ func (r *Renderer) render(s gpu.Surface, scene *ui.Scene, size ui.Size, capture 
 	}
 	d.EndFrame()
 	if !useDamage {
-		return img, r.ctx.SwapBuffers(gs.surface)
+		return img, r.swapOrForget(gs, r.ctx.SwapBuffers(gs.surface))
 	}
-	r.last.DamagedPixels = w * h
+	r.last.DamagedPixels, r.last.DamageRects = w*h, 0
 	if dmg.Full {
 		return img, r.swapOrForget(gs, r.ctx.SwapBuffers(gs.surface))
 	}
@@ -361,9 +422,33 @@ func (r *Renderer) recover() error {
 		r.cache = newLayerCache(r.cacheAfter)
 	}
 	for s := range r.surfaces {
+		// The texture of the last frame went with the context: it is forgotten, not released.
+		s.frame = nil
 		s.tracker.Invalidate()
 	}
 	return nil
+}
+
+// part is the part of the surface to draw again for the damage: the box of what changed, or the
+// whole surface when the damage is full, when the box is most of the surface, or when the
+// background is neither opaque nor fully transparent (a fill could then differ from a clear by a
+// level). A frame that changed nothing draws one pixel, as the explicit renderer does.
+func (r *Renderer) part(dmg gpu.Damage, w, h int) image.Rectangle {
+	whole := image.Rect(0, 0, w, h)
+	if dmg.Full || (r.bg.A != 0 && r.bg.A != 1) {
+		return whole
+	}
+	if len(dmg.Rects) == 0 {
+		return image.Rect(0, 0, 1, 1)
+	}
+	part := dmg.Rects[0]
+	for _, rc := range dmg.Rects[1:] {
+		part = part.Union(rc)
+	}
+	if 4*part.Dx()*part.Dy() > 3*w*h {
+		return whole
+	}
+	return part.Intersect(whole)
 }
 
 // swapOrForget returns the error of a swap, after forgetting the surface's last frame
@@ -442,7 +527,7 @@ func (r *Renderer) Snapshot(scene *ui.Scene, size ui.Size) (*image.RGBA, error) 
 	d.ColorMask(true, true, true, true)
 	d.Viewport(0, 0, w, h)
 	r.ctx.Clear(0, 0, 0, 0)
-	if err := r.drawScene(scene, w, h, false); err != nil {
+	if err := r.drawScene(scene, w, h, false, image.Rect(0, 0, w, h)); err != nil {
 		return nil, err
 	}
 	img, err := r.ctx.ReadPixels(w, h)

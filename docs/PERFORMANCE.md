@@ -1254,3 +1254,38 @@ stays:
 The memory row of `docs/BENCHMARKS.md` was measured again with `benchmarks/ui/run.sh` (three runs of each scene). For the changing
 texts, the list and the static texts: 1.19 (the build of `step-72.1`) took 109 to 110, 88 to 89 and 130 to 133 MB; the build of the
 step took 97, 87 and 108 to 109 MB.
+
+## `gles` and `webgl` draw only what changed (step 73.1)
+
+Until 1.20 the OpenGL ES renderer drew every frame whole, on Linux, on Android and on the web (WebGL 2), and used the damage tracker
+only to tell the compositor what changed. Where a frame of the 2D benchmark's scene of 2,000 texts with one bar that moves went, in
+1.20 with `GLUTTER_RENDERER=gles` on Linux (radeonsi on the Radeon 680M, `benchmarks/ui/profile.sh`, 360 frames, the laptop in its
+low-power mode), against the build of the step:
+
+| Part of a frame | 1.20 | Step 73.1 |
+|---|---|---|
+| CPU time of the process for a frame (`benchmarks/ui/run.sh`, median of three runs) | 14.5 ms | 3.6 ms |
+| The flattener and the frame builder | 10.2 ms, of which 7.3 asking the coverage atlas for the masks of the glyphs of the 2,000 texts | 0.5 ms |
+| Paint (the framework records the 2,000 texts again; step 73.3) | 1.1 ms | 1.4 ms |
+| The damage tracker | 0.06 ms (only for the compositor) | 0.14 ms |
+| The garbage collector's mark | 0.8 ms | 0.4 ms |
+| The copy of the kept frame to the window (`glBlitFramebuffer`) | none | no sample in 360 frames: under 0.03 ms |
+
+Now a frame draws the box of what changed into a framebuffer that keeps the last frame, and copies the whole framebuffer to the window
+(SPEC §9.1, "Decided in step 73.1"). The framebuffer is GPU memory of the size of the window (4 MB at 1280x800), which does not show in
+the resident memory of the process (157 → 153 MB for that scene). A draw in a frame that draws a part has the quads it has in a whole
+frame, cut by the scissor only: with quads cut to the part, Chromium (ANGLE on Vulkan) and Firefox (Mesa's software rasterizer) drew a
+few pixels a level away from the whole frame, which the desktop drivers did not.
+
+The same benchmark, 1.20 against the build of the step, one session:
+
+| Scene | Linux `gles`, CPU ms a frame | WebGL 2 in Chromium, frames a second | The Android emulator's OpenGL ES, frames a second |
+|---|---|---|---|
+| 480 texts that all change | 20.0 → 20.0 | 25.7 → 25.2 | |
+| A list that scrolls (step 73.2) | 4.3 → 4.3 | 250 → 241 | 0.3 → 0.3 |
+| One bar among 2,000 texts | 14.5 → 3.6 | 41 → 201 | 0.4 → 4.0 |
+| The same in a `RepaintBoundary` | 13.5 → 2.3 | | |
+
+The scenes in which everything changes or moves are drawn whole, as before. On WebGL 2 the scene of 2,000 texts now draws more frames a
+second than on WebGPU (91, unchanged) and than Flutter's web build (185 on 2026-12-06). Drawing into the window's own buffer by its age
+(`EGL_EXT_buffer_age`) instead was not built: it saves only the copy, and has to draw what changed in the last two or three frames.
