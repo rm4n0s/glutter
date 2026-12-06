@@ -6268,3 +6268,144 @@ The sources of the benchmark apps, the scripts, the results and these profiles a
 **Tests:** none new; every suite of rule 8 for the platforms touched in 72.2 to 72.6, once more on the final code: the display tests, the browser tests, the Wine tests of `d3d12`, the Android tests.
 **Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 72.7 (the power mode).
 **Done when:** the default "Done when". Release **1.20** (`v1.20.0` on the commit of `step-72.7`), and M72 is published.
+
+## M73: What the benchmarks of 1.20 left (1.21)
+
+This milestone is for the Linux machine. On 2026-12-06 every benchmark was run again on the released 1.20 (`docs/BENCHMARKS.md`, the paragraphs "Run again" and the column of 1.20 in the 3D table). The owner then asked "Any new improvements that you want to make?", and of the answer: "Yes put all in clear steps". The steps are the places where the numbers of that day leave Glutter behind:
+
+| Where | Glutter 1.20 | Beside it | Step |
+|---|---|---|---|
+| One bar among 2,000 texts, WebGL 2 in Chromium | 41 frames a second | WebGPU 91, Flutter's web build 185 | 73.1 |
+| The same scene on Linux with `GLUTTER_RENDERER=gles` | 10 to 12 ms of CPU a frame (step 72.6) | `vulkan` 3.2 | 73.1 |
+| The list that scrolls, WebGL 2 | 250 frames a second | WebGPU 619, Flutter's web build 957 | 73.2 |
+| One bar among 2,000 texts, Linux, Vulkan | 3.2 ms of CPU a frame | 1.8 with a `RepaintBoundary`, GTK 0.7 | 73.3 |
+| The same scene, WebGPU in Chromium | 91 frames a second | Flutter's web build 185 | 73.3 |
+| 480 texts that all change, Linux | 12.7 ms of CPU a frame | egui 8.5, iced 7.2 | 73.4 |
+| 10,000 moving objects of one mesh (WebGL 2, WebGPU) | 1,312 and 1,043 frames a second | three.js 2,486 and 1,555 | 73.5 |
+| 10,000 items of one mesh, WebGPU | 3,864 frames a second | three.js 7,428 | 73.5 |
+| The memory of the app with 2,000 texts | 108 to 109 MB | the goal of 72.6 was 100; egui 88, iced 81, GTK 93 | 73.6 |
+| One bar among 2,000 texts, the Android emulator, Vulkan | 23.1 frames a second | 1.19: 25.1 | 73.7 |
+
+What is not in it, because step 72.6 found that it is not Glutter's to change: the memory of the Vulkan driver (29 MB, of which 24 are the `libLLVM` that RADV itself links; leaving lavapipe out saves 2.5 MB) and the setting of the garbage collector, which is the app's choice (`GOGC`).
+
+Every step measures with `benchmarks/` before and after, in one session and in the same power mode, the build before the step against the step's (`benchmarks/ui/build.sh "glutter glutter@<ref>"`), and gives both numbers in its entry. A goal that is not met is not hidden: the entry says what was reached and where the rest goes.
+
+### 73.1 `gles` and `webgl` draw only what changed
+
+**Goal:** the OpenGL ES renderer and the web's WebGL 2 renderer draw the part of a window that changed, as the explicit renderer does since 1.19. One bar among 2,000 texts: 4 ms of CPU a frame or less on Linux with `GLUTTER_RENDERER=gles` where 1.20 takes 10 to 12, and 70 frames a second or more on WebGL 2 in Chromium where 1.20 draws 41 (WebGPU 91).
+**Why:** `gles` draws every frame whole. It uses the damage tracker only to tell the compositor what changed (`EGL_KHR_swap_buffers_with_damage`, `Renderer.Render` in `internal/gpu/gles/renderer.go`), and on the web not at all (`newGLRenderer` gets no damage there, and the canvas has `preserveDrawingBuffer: false`). It is the renderer of every browser without WebGPU, of a Linux machine without Vulkan and of an Android phone without it, and it is the one renderer left that pays for 2,000 texts when one bar moves.
+**Read:** SPEC §9.1, §9.3 (step 71.2, "Only the part that changed is drawn"), §23 (the WebGL 2 renderer: the context, its loss and restoration), §24 (Android's `gles`); `internal/gpu/explicit/renderer.go` (`Renderer.draw` and the texture that keeps the last frame), `internal/gpu/gles/{renderer,frame,layers,context,webgl}.go`, `internal/engine/gles_renderer.go`, `internal/gpu/{damage,flatten}.go`, `internal/gpu/gputest` (`PartialFrames`).
+**Tasks:**
+1. Measure first: a CPU profile of the scene with `gles` on Linux, and the frame times on WebGL 2. Write where a frame goes into `docs/PERFORMANCE.md` before changing anything.
+2. The renderer draws into a texture of its own that keeps the last frame (a framebuffer object of the size of the surface). A frame asks the damage tracker before it builds anything, flattens and draws only the box of the damaged rectangles under a scissor, and then copies the texture to the window. The rules are those of §9.3: the whole surface when the box is more than three quarters of it, when the background is translucent, at the first frame, after a resize and for a capture.
+3. On Linux and Android, compare the kept texture with drawing into the window's own back buffer by its age (`EGL_EXT_buffer_age`), and keep the cheaper one where the extension is there; say which in the entry. The web has no buffer age: the kept texture is the way there.
+4. The web: the damage tracker is on for `webgl` (the page has no call that tells the browser what changed; the tracker only says what to draw). A lost context loses the kept texture: the first frame after `webglcontextrestored` is drawn whole.
+5. `GLUTTER_DAMAGE=0` and `Config.DisableDamage` turn the partial redraw off, as for the explicit renderer. `FrameStats` (`DamagedPixels`, `DamageRects`) says what was drawn.
+6. SPEC §9.3 and §23, and `docs/PERFORMANCE.md`.
+**Tests:** Display: `TestGLESPartialFramesAreWholeFrames`, the random frames of `gputest.PartialFrames`, each compared with the whole frame drawn fresh (the test that Vulkan has). The same in the browser on WebGL 2 (`glwebtest`), and on the Android emulator with `gles`. A resize, a capture, a translucent background and a lost and restored WebGL context each draw a whole frame (a table). The memory tests of `internal/gpu/gles`: the kept texture goes with its surface.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" and the display, browser and Android suites of `internal/gpu/gles`; the scene measured before and after on Linux with `gles`, on WebGL 2 and on the emulator with OpenGL ES, and the numbers in `docs/BENCHMARKS.md`.
+
+### 73.2 `gles` and `webgl` keep the commands of a picture and scroll the kept frame
+
+**Goal:** the list that scrolls draws 400 frames a second or more on WebGL 2 in Chromium where 1.20 draws 250 (WebGPU 619), or what is left is measured and written down.
+**Why:** step 72.5 made a scrolling list cheap for the explicit renderer only: `gpu.KeptCommands` (a picture that did not change is not flattened again, its commands are moved) and the scroll of the kept frame (`gpu.FindScroll`: the pixels of the last frame are moved and only the strip that came into view is drawn). `gles` has neither, and needs the kept texture of step 73.1 for the second.
+**Read:** SPEC §9.3 (step 72.5, "A list that scrolls"); `internal/gpu/{kept,scroll,flatten}.go`, `internal/gpu/explicit/renderer.go` (the scroll and its scratch texture), `internal/gpu/gles/{renderer,frame}.go`; `docs/PERFORMANCE.md` ("A list that scrolls").
+**Tasks:**
+1. Measure first, on WebGL 2 and on Linux with `gles`: how much of a frame of the list is the flatten, the buffers, the draw calls and the present.
+2. `FlattenOpts.Kept`, one `gpu.KeptCommands` for each window, as in the explicit renderer. The commands of a picture name tiles of the atlas: when the atlas drops a tile, the kept commands that name it go (the rule of 72.5).
+3. The scroll of the kept frame, when `FindScroll` finds one: the part inside the clip is moved by the offset and the strip that came into view is drawn, with what lies over the list. OpenGL ES 3.0 does not copy between two overlapping parts of one framebuffer: copy through a scratch texture of the size of the moved part, given back after 120 frames without a scroll (as the explicit renderer does).
+4. The buffers of the renderer: if `gles` keeps vertex or instance buffers sized for its largest frame, give them back as step 72.6 did for the explicit renderer (`shrunk`); if it has none of that, say so.
+5. SPEC §9.3 and `docs/PERFORMANCE.md`.
+**Tests:** Display and browser: the scroll mode of `gputest.PartialFrames` on `gles` and on WebGL 2 (a list scrolled by random offsets for 120 frames, each frame compared with the whole frame drawn fresh). The test of step 46.1 (a frame that fills the atlas) still passes on `gles` on every platform. The memory tests of `internal/gpu/gles`: the kept commands go when their picture goes, the scratch texture after a scroll ends.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" and the display, browser and Android suites of `internal/gpu/gles`; the list measured before and after on WebGL 2 and on Linux with `gles`, and the numbers in `docs/BENCHMARKS.md`.
+
+### 73.3 A render object whose paint did not change keeps its recording
+
+**Goal:** one bar among 2,000 texts, without a `RepaintBoundary` in the app: 2.2 ms of CPU a frame or less on Linux where 1.20 takes 3.2 (1.8 with a `RepaintBoundary`, GTK 0.7), and 120 frames a second or more on WebGPU in Chromium where 1.20 draws 91 (Flutter's web build 185), or what is left is measured and written down.
+**Why:** this is the follow-up that step 72.4 named. When the bar moves, its repaint boundary is the whole window, so the 2,000 texts are painted again into a new picture: 1.26 ms of the 2.76 ms of a frame after 72.4 (the walk of 4,000 render objects, the relayout check of `RenderParagraph.Paint`, the boxing of each operation, the groups). The renderer no longer pays for them, the recording still does. `MarkNeedsPaint` already marks every render object from the one that changed up to its repaint boundary, as Flutter's does, so a child that is not marked has nothing new to paint.
+**Read:** SPEC §7 (pictures), §9.3, §12.10; `rendering/object.go` (`MarkNeedsPaint`, `PaintingContext`, `PaintChild`, the repaint boundaries), `ui` (the recorder of a `Canvas`, `DisplayList`, `OpGroup`), `internal/gpu/{damage,flatten,kept}.go`; Flutter's `rendering/object.dart` (`markNeedsPaint`, `PaintingContext.paintChild`) for what a paint may depend on.
+**Tasks:**
+1. Measure first: a CPU profile of paint in the scene, on Linux and in the page. Write the table into `docs/PERFORMANCE.md`.
+2. While the picture of a repaint boundary is recorded, the recorder notes for each child that is painted without a layer: the range of operations (and groups) that the child recorded, the offset it was painted at, and the state of the canvas when it started (transform, clip, depth of the save stack).
+3. When the boundary is painted again, a child that is not marked as needing paint, at the same offset and under the same canvas state, whose earlier recording pushed no layer and left the save stack as it found it, is not painted: its range of the old picture is copied into the new one, with its groups, bounds and signatures. Everything else is painted as today. The new picture holds copies, never the old picture.
+4. What a copy must never hide: a child that needs compositing, a child whose paint pushed a layer, a debug paint option that is on (`DebugOptions`), and anything that paints from state that `MarkNeedsPaint` does not cover. Look for such render objects in `rendering`, `widgets`, `material` and `cupertino` (a paint that reads a clock, an animation or a listenable without marking) and fix them to mark, or give them a way to opt out.
+5. This is a deliberate difference from Flutter, which paints every child of a boundary again: a `// Deviation:` comment and a row in SPEC §12.10. `GLUTTER_PAINT_REUSE=0` turns it off. In a debug build `GLUTTER_DEV_CHECK_PAINT_REUSE=1` paints every copied child too and panics when the two recordings differ, naming the render object.
+6. SPEC §7 and §9.3, `docs/PERFORMANCE.md`.
+**Tests:** `rendering`: random trees with random changes over 200 frames; the picture with the copies equals the picture recorded fresh, operation by operation (a table of cases and the random run). A child that moved, a child under another clip or transform, a child with a layer, a child whose paint leaves a save open, and a child under a debug paint option are painted again (a table). A budget: a frame of the benchmark's scene of 2,000 texts calls `Paint` on fewer than 50 render objects. The golden tests unchanged. The widget suites of `widgets`, `material` and `cupertino` once with `GLUTTER_DEV_CHECK_PAINT_REUSE=1`. The leak tests (`-run Leaks`): a new picture does not keep the one before it.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when"; the scene measured before and after on Linux and on the web (WebGPU and WebGL 2), with and without a `RepaintBoundary`, and the numbers in `docs/BENCHMARKS.md`.
+
+### 73.4 Texts that all change, once more
+
+**Goal:** the 480 changing texts take 10.5 ms of CPU a frame or less on Linux where 1.20 takes 12.7 (egui 8.5, iced 7.2), and draw 46 frames a second or more on WebGPU in Chromium where 1.20 draws 40, or what is left is measured and written down.
+**Why:** 1.20 took a third off this scene (19.1 → 12.7 ms) and egui and iced still take two thirds of Glutter's time. What was left after steps 72.3 and 72.4: the renderer's 3.4 ms, of which 2.2 are the commands and the instances of 5,760 glyphs that all changed; the collector's 3.4 ms; and the build and layout of 480 texts.
+**Read:** SPEC §10, §9.3; `docs/PERFORMANCE.md` ("Shaped words", "Fewer allocations for a text that changes", "A picture that was recorded again"); `internal/text/layout`, `painting/text_painter.go`, `widgets/text.go`, `internal/gpu/flatten.go`, `internal/gpu/explicit/frame.go`.
+**Tasks:**
+1. Measure first, on 1.20: a CPU profile and an allocation profile of the scene, and the ten largest shares by function and by allocation site, in `docs/PERFORMANCE.md`.
+2. Take the largest, in order, while each is worth it. The candidates that 72.3 and 72.4 left: the glyphs of a paragraph written into the frame's commands and instances in one pass for a paragraph (not a command for each glyph); the layout of a text of one style that has no place to break and fits its width (no line breaker, no second pass); the widgets and elements that a `Text` builds when only its string changed; the allocations that are left on that path.
+3. Nothing changes what is drawn: the goldens of text are the same, pixel for pixel.
+4. The budget of `TestAChangedTextAllocatesLittle` is lowered to what is reached plus a tenth.
+**Tests:** the budget test; `TestShapedWordsAreTheShapedRuns` and the golden tests of text unchanged; for a layout fast path, a table and 2,000 random texts laid out with it and without it give the same lines, glyphs and metrics; the leak tests; `offscreen`'s tests with the race detector.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when"; the scene measured before and after on Linux and on the web, with the frame times, and the numbers in `docs/BENCHMARKS.md` and `docs/PERFORMANCE.md`.
+
+### 73.5 3D beside three.js: moving objects, and many items on WebGPU
+
+**Goal:** it is known where a frame goes in the scenes where three.js is ahead, and the cheap part is gone: 10,000 moving objects at 0.8 of three.js's fast path or more where 1.20 is at 0.53 (WebGL 2) and 0.67 (WebGPU), and 10,000 items of one mesh on WebGPU at 0.8 or more where 1.20 is at 0.52; or what is left is measured and written down.
+**Why:** M72 left 3D out because Glutter draws these scenes at more than 1,000 frames a second. The ratios are what a reader of `docs/BENCHMARKS.md` sees, though, and at 0.3 to 1 ms a frame they are fixed costs of a frame (calls from Go into the page, uniforms and bind groups made again, the upload of 10,000 transforms), which also cost an app that draws at 60.
+**Read:** SPEC §27.8, §27.13, D29; `viewport3d` (`Instances`, the retained scene of steps 70.1 and 71.1, `pbrdraw.go`), `internal/gpu/webgpu`, `internal/gpu/gles` (`GPUDevice`), `benchmarks/threejs`; `docs/PERFORMANCE.md` ("3D scenes of many items, beside three.js").
+**Tasks:**
+1. Measure first, for the moving objects (both APIs), the items of one mesh (WebGPU) and the big mesh: the calls into the page that a frame makes, by kind, and the bytes it uploads (a counting wrapper of the device in the benchmark app, and Chromium's CPU profile of the page). Beside it, what the three.js page does in a frame of the same scene. Write the table into `docs/PERFORMANCE.md`.
+2. The moving objects: the transforms of a frame go to the GPU in one upload from one block of memory, with no call and no allocation for each object.
+3. The fixed cost of a frame: what a frame makes again though nothing of it changed (bind groups, pass descriptors, uniform writes, state calls) is kept from the frame before.
+4. No change to the public API of `gpu` or `viewport3d` unless a task needs it; if it does, say so in the entry and in SPEC §27. Glutter stays a 3D view, not a game engine (D29).
+**Tests:** `viewport3d` with the recording device (`internal/gpuhost`): a frame of a still scene makes at most the number of device calls reached, and a frame of 10,000 moving `Instances` makes no call for each object (budgets that fail if they grow back). The display, browser and Wine suites of `viewport3d` and `gpu` unchanged. The leak tests of `viewport3d` and `gpu`.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" and the display, browser and Wine suites of `viewport3d`; the 3D comparison (`benchmarks/threejs/run.sh 3 3`) before and after in one session, and the table of `docs/BENCHMARKS.md` with a column for the step.
+
+### 73.6 The memory of an app, once more
+
+**Goal:** the app with 2,000 short texts takes 100 MB or less where 1.20 takes 108 to 109, or what is left is named; and the benchmark tells the memory that the app allocates apart from the files that are mapped into it.
+**Why:** step 72.6 left three things: the program (a binary of 47 MB, of which 20 to 27 MB are resident), a font read from a file, which is still copied, and a renderer that gives memory back only while it draws. The run of 2026-12-06 showed a fourth: the resident memory of one version moved by 7 MB between two builds of the same source, all of it pages of the program's file, so `rss_mb` alone cannot compare two versions.
+**Read:** `docs/PERFORMANCE.md` ("The memory of an app"); `docs/BENCHMARKS.md` ("Run again"); SPEC §15; `benchmarks/ui/glutter/{meter,memreport}.go`, `internal/text/fonts.go`, `internal/gpu/explicit/{slot,frame,renderer}.go`.
+**Tasks:**
+1. The meter: the RESULT line of every app of `benchmarks/ui` gets `anon_mb` and `file_mb` (the anonymous and the file-backed resident memory, from `/proc/self/smaps_rollup`) beside `rss_mb`; `summary.py` prints them, `benchmarks/README.md` says what they are, and the memory row of `docs/BENCHMARKS.md` gets the anonymous memory of each app.
+2. The program: what the 47 MB are, by package and by kind (code, types and names, tables, embedded files), from the linker's and `go tool nm`'s sizes. Does a use of reflection that the linker cannot follow (`reflect.Value.Method`, `MethodByName`, in the module or in a dependency) make it keep every exported method? What do the generated wrappers of `material`, the key and gamepad tables, the icons and the bundled fonts cost in an app that uses few of them? Write the table into `docs/PERFORMANCE.md`, and fix what is cheap and changes no API.
+3. A font from a file is mapped, not read, where the platform can (Linux first: the platform layer gives the bytes), so that its tables are not copied (`opentype.BytesResource`, step 72.6). The mapping lives as long as the face.
+4. A renderer that has stopped drawing gives back what its last frames needed (the buffers of the frames in flight, the frame builder's arrays, the scroll's scratch texture), a few seconds after its last frame; the next frame takes them again. Say what stays and why (the caches of masks and images have their own limits).
+5. Not in this step: a setting of the garbage collector by the library, and the driver's memory.
+**Tests:** `internal/text`: a system font opened from a file holds less Go memory than a tenth of its size. `internal/gpu/explicit`: a renderer that drew a large frame and then nothing gives back its buffers after the wait (a fake clock), and draws the next frame right. A budget for the program: the size of `examples/counter` built for Linux, at most what is reached plus 5% (a test that builds it, beside `examples/no_testing_test.go`). The meter's new fields: a table of `smaps_rollup` texts. The leak tests.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when"; the memory of the four scenes measured before and after (`rss_mb`, `anon_mb`, `file_mb`, three runs), and the rows of `docs/BENCHMARKS.md` and `docs/PERFORMANCE.md`.
+
+### 73.7 The first seconds of an app on Android
+
+**Goal:** the scene of 2,000 texts on the Android emulator with Vulkan draws its first seconds as fast as 1.19 did, or the cause is named and written down with what a fix would take.
+**Why:** step 72.7 found one number that 1.20 made worse: 25.6 → 23.5 frames a second there (25.1 → 23.1 in the second run), bisected to step 72.4, whose first frames after the start take 135 ms each for about 2 seconds, while the masks of the glyphs are made. The warm-up of the meter hides most of it, a person who starts the app does not have one. Linux did not show it; a real phone was never measured.
+**Read:** the entries of steps 72.4 and 72.7 in `docs/IMPLEMENTED.md`; `docs/BENCHMARKS.md` ("Android on the emulator"); `internal/text/layout` (the inks, `MaskCache`), `internal/gpu/explicit` (the atlas, its uploads), `benchmarks/ui/android`.
+**Tasks:**
+1. The meter: `GLUTTER_BENCH_WARMUP` sets the warm-up in seconds (2 by default, 0 to measure from the first frame), and with `GLUTTER_BENCH_FRAMES=1` the app prints the time of each of its first 300 frames.
+2. Measure on the emulator, with Vulkan, the first 5 seconds of the scene for the builds of `step-72.3`, `step-72.4` and the tip, and the same on Linux and under Wine: where the frames of the first 2 seconds go (masks made, atlas tiles uploaded, pipelines made, commands built).
+3. Find what 72.4 changed for those frames (the caches of one entry in front of the inks and of `MaskCache.Glyph`, the groups, the signatures of paragraphs) and fix it, without losing what the step gained on Linux.
+4. `docs/PERFORMANCE.md` and the paragraph of `docs/BENCHMARKS.md`.
+**Tests:** a test that fails before the fix, where the cause can be counted without a device (for example: the first frames of the scene make the mask of a glyph at most once, counted in `internal/text/layout` or `internal/gpu/explicit` with the fake device). The Android suite of `internal/androidtest`.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 73.7: the benchmark app on a real phone (`benchmarks/ui/android.sh` with a phone connected, the warm-up at 0), and what to send back.
+**Done when:** the default "Done when" and the Android suite; the first seconds measured before and after on the emulator, and the numbers in `docs/BENCHMARKS.md`.
+
+### 73.8 Everything measured again, and 1.21
+
+**Goal:** `docs/BENCHMARKS.md` has every comparison with a column for 1.21, measured in one session, and 1.21 is released.
+**Why:** steps 73.1 to 73.7 each measure their own scene. The release needs all of them together, on every platform, so that a gain in one place that costs another is seen before it is published.
+**Read:** `benchmarks/README.md`; `docs/BENCHMARKS.md`; `docs/MANUAL-CHECKS.md` § 72.7.
+**Tasks:**
+1. Linux: the 2D comparison with every toolkit (1.20, the tip and the others; `cells scroll static staticrb`; three runs of 4 seconds, twice), with `anon_mb` in the memory row.
+2. The web, Wine and the Android emulator: 1.20 against the tip (`web.sh`, `wine.sh`, `android.sh`), with Flutter's web build beside it on the web, and `gles` on Linux beside `vulkan`.
+3. The 3D comparison: 1.20 and the tip beside three.js in one session.
+4. A regression on a platform is fixed in this step or, if it is larger than a step, written down with a step for it.
+5. `docs/BENCHMARKS.md` (the tables with a column for 1.21; what was a "Run again" paragraph of 1.20 is folded into them), `README.md` ("What is new in 1.21"; the line of 1.20 that says the app with 2,000 texts took 131 MB in 1.19 gets the range of the two sessions, 125 to 131), `docs/PERFORMANCE.md`.
+6. If the owner has answered `docs/MANUAL-CHECKS.md` § 72.7 (the run in another power mode) or § 73.7 (the phone), their numbers go into `docs/BENCHMARKS.md`.
+**Tests:** none new; every suite of rule 8 for the platforms touched in 73.1 to 73.7, once more on the final code: the display tests, the browser tests, the Wine tests of `d3d12` and `viewport3d`, the Android tests.
+**Proof:** none. **Manual checks:** none new.
+**Done when:** the default "Done when". Release **1.21** (`v1.21.0` on the commit of `step-73.8`), and M73 is published.
