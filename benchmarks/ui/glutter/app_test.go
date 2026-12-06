@@ -177,22 +177,29 @@ func TestParseStatCPUMs(t *testing.T) {
 // (step 73.3). Under Node it is the framework in WebAssembly, in the V8 of Chromium.
 func BenchmarkStaticFrame(b *testing.B) {
 	for _, scene := range []string{"static", "staticrb"} {
-		b.Run(scene, func(b *testing.B) {
-			ts := gluttertest.New(b, gluttertest.Opts{Size: m.Size{Width: 1280, Height: 800}})
-			meter := &meter{now: time.Now, cpuMs: func() float64 { return 0 }, rssMB: func() float64 { return 0 }}
-			ts.PumpWidget(newApp(scene, meter))
-			for i := 0; i < 30; i++ {
-				ts.Pump(16 * time.Millisecond)
-			}
-			b.ReportAllocs()
-			b.ResetTimer()
-			for i := 0; i < b.N; i++ {
-				ts.Pump(16 * time.Millisecond)
-			}
-			b.StopTimer()
-			ts.PumpWidget(m.NewSizedBox(nil))
-		})
+		b.Run(scene, func(b *testing.B) { benchmarkFrame(b, scene) })
 	}
+}
+
+// BenchmarkCellsFrame is a frame of the scene of 480 texts that all change: the build, the layout and the paint of
+// the frame and the scene made of its layers, with no renderer (step 73.4).
+func BenchmarkCellsFrame(b *testing.B) { benchmarkFrame(b, "cells") }
+
+// benchmarkFrame measures the frames of a scene after 30 frames to warm it up.
+func benchmarkFrame(b *testing.B, scene string) {
+	ts := gluttertest.New(b, gluttertest.Opts{Size: m.Size{Width: 1280, Height: 800}})
+	meter := &meter{now: time.Now, cpuMs: func() float64 { return 0 }, rssMB: func() float64 { return 0 }}
+	ts.PumpWidget(newApp(scene, meter))
+	for i := 0; i < 30; i++ {
+		ts.Pump(16 * time.Millisecond)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		ts.Pump(16 * time.Millisecond)
+	}
+	b.StopTimer()
+	ts.PumpWidget(m.NewSizedBox(nil))
 }
 
 // TestAFrameOfTheStaticScenePaintsFewRenderObjects counts the render objects that paint in a frame of the scene of

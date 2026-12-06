@@ -17,7 +17,7 @@ import (
 // from 122 (1.19 with the word cache of 72.2) to 119; the budget is that plus a tenth, so that it
 // does not grow back. The bytes, which drive the collector, are logged: 9,451 before the step,
 // 8,232 after.
-const changedTextAllocBudget = 130
+const changedTextAllocBudget = 107
 
 // changedTextFrameAllocs counts the allocations of a frame in which the only change is the text of
 // one Text widget among others that keep theirs, and of a frame in which nothing changes.

@@ -198,9 +198,12 @@ type BuildOwner struct {
 	failedBoundaries []*errorBoundaryElement
 
 	globalKeyRegistry map[AnyGlobalKey]Element
-	// styleMerges keeps the text styles that Text.Build merged, by the two it merged
-	// (mergedTextStyle): the styles of the texts of a screen are few, and a merge makes a new style.
-	styleMerges map[[2]*painting.TextStyle]*painting.TextStyle
+	// styleMerges keeps the text styles that Text.Build merged in this frame, by the two it
+	// merged (mergedTextStyle): the styles of the texts of a screen are few, and a merge makes a
+	// new style. lastStyleMerges has those of the frame before; a merge that no Text of the two
+	// frames asked for is forgotten (FinalizeTree), so that the styles of texts that are gone,
+	// and the engine styles they keep, are not kept (step 73.4).
+	styleMerges, lastStyleMerges map[[2]*painting.TextStyle]*painting.TextStyle
 	// The debug checks of global keys: the elements that lost their key to
 	// another element, which parent reserves which key for which child, and the
 	// parents that lost a child to another parent and must update.
@@ -417,9 +420,20 @@ func (o *BuildOwner) FinalizeTree() {
 		}
 	})
 	o.debugToRebuildForKeys.clear()
+	o.ageStyleMerges()
 	if r != nil {
 		o.reportPanic(r)
 	}
+}
+
+// ageStyleMerges ends a frame for the merged text styles: those of this frame become those of
+// the frame before, and those of the frame before are forgotten. The two maps are reused.
+func (o *BuildOwner) ageStyleMerges() {
+	if len(o.styleMerges) == 0 && len(o.lastStyleMerges) == 0 {
+		return
+	}
+	o.styleMerges, o.lastStyleMerges = o.lastStyleMerges, o.styleMerges
+	clear(o.styleMerges)
 }
 
 // recoverValue runs fn and returns the value it panicked with, or nil.

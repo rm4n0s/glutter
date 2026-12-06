@@ -266,7 +266,7 @@ func TestSceneImageFilterAndBackdropLayers(t *testing.T) {
 	}
 	b := &frameBuilder{w: 200, h: 100, part: image.Rect(0, 0, 200, 100)}
 	for _, c := range list.Commands {
-		if err := b.command(c); err != nil {
+		if err := b.command(&c); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -306,7 +306,7 @@ func TestSceneBackdropMatrixFilterReadsWhereItMovesPixelsFrom(t *testing.T) {
 	}
 	b := &frameBuilder{w: 64, h: 64, part: image.Rect(0, 0, 64, 64)}
 	for _, c := range list.Commands {
-		if err := b.command(c); err != nil {
+		if err := b.command(&c); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -344,7 +344,7 @@ func TestShaderMaskPaintsTheShaderIntoTheLayer(t *testing.T) {
 	}
 	b := &frameBuilder{w: 200, h: 100, part: image.Rect(0, 0, 200, 100)}
 	for _, c := range list.Commands {
-		if err := b.command(c); err != nil {
+		if err := b.command(&c); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -59,6 +59,10 @@ func (s *WidgetSpan) Child() Widget { return s.child }
 //
 // Flutter: widgets/widget_span.dart WidgetSpan.extractFromInlineSpan
 func ExtractWidgetsFromInlineSpan(span painting.InlineSpan, textScaler painting.TextScaler) []Widget {
+	if ts, ok := span.(*painting.TextSpan); ok && len(ts.Children) == 0 {
+		// The span of a Text: no widget span, and nothing to allocate for the walk (step 73.4).
+		return nil
+	}
 	var widgets []Widget
 	fontSizeStack := []float64{painting.DefaultFontSize}
 	index := 0

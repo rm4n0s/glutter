@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"sync/atomic"
 
 	"github.com/rm4n0s/errors"
 )
@@ -69,6 +70,18 @@ type TextStyleOpts struct {
 // Flutter: ui/text.dart TextStyle
 type TextStyle struct {
 	o TextStyleOpts
+	// resolved is the style that a ParagraphBuilder resolved and interned the last time, with the
+	// table and the parent style it did it with (step 73.4).
+	resolved atomic.Pointer[internedStyle]
+}
+
+// internedStyle is a resolved style that a TextStyleTable interned, and what it was made of: the
+// table, and for a text style the parent it was resolved under. Atomic, with the table in it:
+// the bindings of several goroutines may share a style, each with its table.
+type internedStyle struct {
+	table  *TextStyleTable
+	parent *ResolvedTextStyle
+	style  *ResolvedTextStyle
 }
 
 // NewTextStyle creates a text style. Passing both a Color and a Foreground panics with the tag TextStyleColorAndForeground.
@@ -84,7 +97,7 @@ func NewTextStyle(opts ...TextStyleOpts) *TextStyle {
 	o.Shadows = append([]Shadow(nil), o.Shadows...)
 	o.FontFeatures = append([]FontFeature(nil), o.FontFeatures...)
 	o.FontVariations = append([]FontVariation(nil), o.FontVariations...)
-	return &TextStyle{o}
+	return &TextStyle{o: o}
 }
 
 // Options returns the options the style was made from. The slices are copies.
@@ -384,6 +397,8 @@ type ParagraphStyleOpts struct {
 // Flutter: ui/text.dart ParagraphStyle
 type ParagraphStyle struct {
 	o ParagraphStyleOpts
+	// base is BaseTextStyle as a ParagraphBuilder interned it the last time (step 73.4).
+	base atomic.Pointer[internedStyle]
 }
 
 // NewParagraphStyle creates a paragraph style. A negative MaxLines panics with the tag MaxLinesNegative, and a TabSize that is negative, NaN or infinite with the tag TabSizeInvalid.
@@ -397,7 +412,7 @@ func NewParagraphStyle(opts ...ParagraphStyleOpts) *ParagraphStyle {
 	if o.TabSize < 0 || math.IsNaN(o.TabSize) || math.IsInf(o.TabSize, 0) {
 		panic(errors.New(tagTabSizeInvalid, "the tab size must be zero or a positive number", "tabSize", o.TabSize))
 	}
-	return &ParagraphStyle{o}
+	return &ParagraphStyle{o: o}
 }
 
 // Options returns the options the style was made from.
@@ -719,12 +734,22 @@ type ParagraphBuilder struct {
 //
 // Flutter: ui/text.dart ParagraphBuilder
 func NewParagraphBuilder(factory ParagraphFactory, style *ParagraphStyle) *ParagraphBuilder {
-	base := style.BaseTextStyle()
 	b := &ParagraphBuilder{factory: factory, style: style}
 	if t, ok := factory.(TextStyleTabler); ok {
 		b.table = t.TextStyles()
 	}
+	if style != nil && b.table != nil {
+		// The paragraphs of one style share it, and the base style it interned (step 73.4).
+		if e := style.base.Load(); e != nil && e.table == b.table {
+			b.stack = append(b.stack0[:0], e.style)
+			return b
+		}
+	}
+	base := style.BaseTextStyle()
 	b.stack = append(b.stack0[:0], b.intern(&base))
+	if style != nil && b.table != nil {
+		style.base.Store(&internedStyle{table: b.table, style: b.stack[0]})
+	}
 	return b
 }
 
@@ -742,8 +767,21 @@ func (b *ParagraphBuilder) intern(s *ResolvedTextStyle) *ResolvedTextStyle {
 //
 // Flutter: ui/text.dart ParagraphBuilder.pushStyle
 func (b *ParagraphBuilder) PushStyle(style *TextStyle) {
-	resolved := style.Resolve(*b.stack[len(b.stack)-1])
-	b.stack = append(b.stack, b.intern(&resolved))
+	parent := b.stack[len(b.stack)-1]
+	// A style with paints of its own resolves to copies of them, and is not kept.
+	keep := b.table != nil && style.o.Foreground == nil && style.o.Background == nil
+	if keep {
+		if e := style.resolved.Load(); e != nil && e.table == b.table && e.parent == parent {
+			b.stack = append(b.stack, e.style)
+			return
+		}
+	}
+	resolved := style.Resolve(*parent)
+	interned := b.intern(&resolved)
+	b.stack = append(b.stack, interned)
+	if keep {
+		style.resolved.Store(&internedStyle{table: b.table, parent: parent, style: interned})
+	}
 }
 
 // Pop ends the effect of the most recent PushStyle. Popping with no style pushed panics with the tag ParagraphBuilderPopEmpty.

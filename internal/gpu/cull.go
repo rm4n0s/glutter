@@ -50,6 +50,32 @@ func OutsideClip(op ui.DisplayOp, m *ui.Matrix4, visible image.Rectangle) bool {
 	return !PixelRect(dev).Overlaps(visible)
 }
 
+// OutsideClipCommand is OutsideClip for a command. A glyph of the text engine whose ink has the
+// bounds of its outline is culled from them without reading its operation, whose paint is a color
+// and nothing else: the same bounds, padded the same, as OutsideClip finds, for a fraction of its
+// cost (step 73.4: it was a seventh of the drawing of 5,760 glyphs).
+//
+// Flutter: no counterpart
+func OutsideClipCommand(c *Command, visible image.Rectangle) bool {
+	ink := c.Ink
+	if ink == nil || ink.Bounds.IsEmpty() {
+		return OutsideClip(c.Op, &c.Transform, visible)
+	}
+	if visible.Empty() {
+		return true
+	}
+	st := c.Transform.Storage()
+	if st[3] != 0 || st[7] != 0 || st[15] != 1 {
+		return false
+	}
+	dev := c.Transform.TransformRect(ink.Bounds)
+	dev = ui.Rect{Left: dev.Left - shapePad, Top: dev.Top - shapePad, Right: dev.Right + shapePad, Bottom: dev.Bottom + shapePad}
+	if !dev.IsFinite() {
+		return false
+	}
+	return !PixelRect(dev).Overlaps(visible)
+}
+
 // cullBounds returns the bounds of the pixels that op can change, in its own coordinates, and how
 // many pixels of the surface to add around them once they are mapped to it. It is false for an
 // operation whose bounds are not known or whose paint reaches past them.

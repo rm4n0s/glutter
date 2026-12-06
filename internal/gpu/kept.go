@@ -163,13 +163,13 @@ func (f *flattener) flattenToKeep(p *ui.Picture, kp *keptPicture) bool {
 	const huge = 1 << 30
 	cmds := make([]Command, 0, 16)
 	ok := true
-	sub := &flattener{sink: func(c Command) error {
+	sub := &flattener{sink: func(c *Command) error {
 		if len(c.Clip.Shapes) > 0 || len(cmds) >= maxKeptCommands {
 			// The error stops the walk; it never leaves this function.
 			ok = false
 			return errors.New(tagFlattenNotKept, "the picture cannot be kept", "commands", len(cmds))
 		}
-		cmds = append(cmds, c)
+		cmds = append(cmds, *c)
 		return nil
 	}}
 	if err := sub.picture(p, state{m: kp.m, clip: Clip{Bounds: ui.Rect{Left: -huge, Top: -huge, Right: huge, Bottom: huge}}}); err != nil {

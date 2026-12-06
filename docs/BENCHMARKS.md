@@ -190,3 +190,8 @@ among 2,000 texts without a `RepaintBoundary`: on Linux 2.58 → 1.68 ms of CPU 
 `RepaintBoundary` 1.43, GTK 0.7) and 3.16 → 2.26 with `gles`; in Chromium 90 → 122 frames a second with WebGPU (the goal was 120;
 Flutter's web build 185) and 196 → 518 with WebGL 2. The scene with a `RepaintBoundary` and the list are unchanged
 (`docs/PERFORMANCE.md`, "A render object whose paint did not change keeps its recording").
+
+**Texts that all change, once more** (step 73.4, measured against step 73.3 in one session). 480 texts that all change: on Linux
+12.57 → 11.10 ms of CPU a frame with `vulkan` (the goal was 10.5; egui 8.5, iced 7.2) and 20.22 → 18.70 with `gles`; in Chromium
+39.2 → 48.6 frames a second with WebGPU (the goal was 46) and 25.1 → 28.3 with WebGL 2. The other scenes are unchanged or faster
+(`docs/PERFORMANCE.md`, "Texts that all change, once more").

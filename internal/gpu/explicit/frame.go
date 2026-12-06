@@ -143,9 +143,11 @@ var replaceBlend = gpu.FixedBlend{Src: gpu.BlendFactorOne, Dst: gpu.BlendFactorZ
 // frameBuilder turns the commands of a draw list into instances. It calls the device only to
 // make and fill the textures that the commands need.
 type frameBuilder struct {
-	w, h int
-	skip bool // unsupported commands are skipped and counted instead of failing
-	res  *resources
+	// glyphClip is the clip of the last glyph drawGlyph drew (step 73.4).
+	glyphClip glyphClip
+	w, h      int
+	skip      bool // unsupported commands are skipped and counted instead of failing
+	res       *resources
 	// cache is the raster cache while the frame is of a window, else nil.
 	cache *gpu.LayerCache[Texture]
 
@@ -393,8 +395,8 @@ func (b *frameBuilder) leftOut(what string) {
 	}
 }
 
-// command adds one command of the draw list.
-func (b *frameBuilder) command(c gpu.Command) error {
+// command adds one command of the draw list. It does not keep c.
+func (b *frameBuilder) command(c *gpu.Command) error {
 	switch c.Kind {
 	case gpu.CommandBeginLayer:
 		if b.skipping > 0 {
@@ -408,7 +410,7 @@ func (b *frameBuilder) command(c gpu.Command) error {
 		if len(b.boxes) > 1 && len(b.layers) == 0 {
 			b.boxesFailed = true
 		}
-		return b.beginLayer(c)
+		return b.beginLayer(*c)
 	case gpu.CommandEndLayer:
 		switch {
 		case b.skipping > 0:
@@ -431,10 +433,14 @@ func (b *frameBuilder) command(c gpu.Command) error {
 	}
 	var drawn bool
 	var err error
-	if len(b.boxes) > 1 && len(b.layers) == 0 {
-		drawn, err = b.drawInBoxes(c)
-	} else {
-		drawn, err = b.draw(c)
+	switch {
+	case len(b.boxes) > 1 && len(b.layers) == 0:
+		drawn, err = b.drawInBoxes(*c)
+	case c.Ink != nil && !gpu.HasPerspective(&c.Transform):
+		// A glyph of a paragraph, as draw draws it, without a copy of the command (step 73.4).
+		drawn, err = b.drawGlyph(c)
+	default:
+		drawn, err = b.draw(*c)
 	}
 	if err != nil {
 		return err
@@ -445,6 +451,33 @@ func (b *frameBuilder) command(c gpu.Command) error {
 		b.stats.Skipped++
 	}
 	return nil
+}
+
+// drawGlyph is draw for a glyph that the text engine shares, under a transform without a
+// perspective. The pixels of the clip are worked out once for the glyphs of a paragraph, which
+// share it.
+func (b *frameBuilder) drawGlyph(c *gpu.Command) (bool, error) {
+	if c.Clip.IsEmpty() {
+		return true, nil
+	}
+	if !c.Clip.IsRect() {
+		return b.draw(*c)
+	}
+	target := b.target()
+	if !b.glyphClip.ok || b.glyphClip.bounds != c.Clip.Bounds || b.glyphClip.target != target {
+		b.glyphClip = glyphClip{ok: true, bounds: c.Clip.Bounds, target: target, outer: gpu.PixelRect(c.Clip.Bounds).Intersect(target)}
+	}
+	if b.glyphClip.outer.Empty() {
+		return true, nil
+	}
+	return b.glyph(c, b.glyphClip.outer)
+}
+
+// glyphClip is the clip of the last glyph that drawGlyph drew, and its pixels in the target.
+type glyphClip struct {
+	ok            bool
+	bounds        ui.Rect
+	target, outer image.Rectangle
 }
 
 // draw makes the instances of a drawing command. It reports whether the command was drawn,
@@ -571,7 +604,7 @@ func (b *frameBuilder) draw(c gpu.Command) (bool, error) {
 // glyph draws a glyph that the text engine shares, under a clip that is a rectangle: what draw and pathMask do for a path with a plain
 // color, without reading its paint and its outline.
 func (b *frameBuilder) glyph(c *gpu.Command, outer image.Rectangle) (bool, error) {
-	if gpu.OutsideClip(c.Op, &c.Transform, outer) {
+	if gpu.OutsideClipCommand(c, outer) {
 		b.stats.Culled++
 		return true, nil
 	}

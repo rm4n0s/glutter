@@ -281,8 +281,8 @@ func (b *frameBuilder) leftOut(what string) {
 	}
 }
 
-// command adds one command of the draw list.
-func (b *frameBuilder) command(c gpu.Command) error {
+// command adds one command of the draw list. It does not keep c.
+func (b *frameBuilder) command(c *gpu.Command) error {
 	switch c.Kind {
 	case gpu.CommandBeginLayer:
 		if b.skipping > 0 {
@@ -296,7 +296,7 @@ func (b *frameBuilder) command(c gpu.Command) error {
 		if len(b.boxes) > 1 && len(b.layers) == 0 {
 			b.boxesFailed = true
 		}
-		return b.beginLayer(c)
+		return b.beginLayer(*c)
 	case gpu.CommandEndLayer:
 		switch {
 		case b.skipping > 0:
@@ -308,7 +308,7 @@ func (b *frameBuilder) command(c gpu.Command) error {
 		}
 		return nil
 	case gpu.CommandTexture:
-		return b.textureCommand(c)
+		return b.textureCommand(*c)
 	}
 	b.stats.Commands++
 	switch {
@@ -322,9 +322,9 @@ func (b *frameBuilder) command(c gpu.Command) error {
 	var drawn bool
 	var err error
 	if len(b.boxes) > 1 && len(b.layers) == 0 {
-		drawn, err = b.drawInBoxes(c)
+		drawn, err = b.drawInBoxes(*c)
 	} else {
-		drawn, err = b.draw(c)
+		drawn, err = b.draw(*c)
 	}
 	if err != nil {
 		return err
@@ -362,7 +362,7 @@ func (b *frameBuilder) draw(c gpu.Command) (bool, error) {
 	}
 	// Culling (SPEC §9.1): a command that leaves the clip untouched is done before its paint is
 	// read, its geometry hashed, its clip mask made or the atlas asked.
-	if outer := pixelRect(c.Clip.Bounds).Intersect(b.target()); !outer.Empty() && gpu.OutsideClip(c.Op, &c.Transform, outer) {
+	if outer := pixelRect(c.Clip.Bounds).Intersect(b.target()); !outer.Empty() && gpu.OutsideClipCommand(&c, outer) {
 		b.stats.Culled++
 		return true, nil
 	}

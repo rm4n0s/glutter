@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"github.com/rm4n0s/errors"
 
@@ -141,6 +142,12 @@ type TextStyle struct {
 
 	fontFamilyFallback []string
 	pkg                string
+
+	// engineText and engineParagraph keep the engine styles that GetTextStyle and
+	// GetParagraphStyle made the last time, so that the texts of one style make them once
+	// (step 73.4). Atomic: the bindings of several goroutines may share a style.
+	engineText      atomic.Pointer[engineTextStyle]
+	engineParagraph atomic.Pointer[engineParagraphStyle]
 }
 
 // NewTextStyle creates a text style. In debug builds giving both a Color and a
@@ -670,7 +677,11 @@ type GetTextStyleOpts struct {
 	TextScaler TextScaler
 }
 
-// GetTextStyle returns the engine text style for this style.
+// GetTextStyle returns the engine text style for this style. The style it made the last time is
+// returned again when the scaler gives the same font size.
+//
+// Deviation: Flutter makes a new engine style at each call; the engine styles are immutable, and
+// the texts of one style share one (SPEC §12.10, step 73.4).
 //
 // Flutter: painting/text_style.dart TextStyle.getTextStyle
 func (s *TextStyle) GetTextStyle(opts ...GetTextStyleOpts) *ui.TextStyle {
@@ -678,6 +689,30 @@ func (s *TextStyle) GetTextStyle(opts ...GetTextStyleOpts) *ui.TextStyle {
 	if scaler == nil {
 		scaler = TextScalerNoScaling
 	}
+	size, hasSize := 0.0, false
+	if v, ok := s.FontSize.Get(); ok {
+		size, hasSize = scaler.Scale(v), true
+	}
+	if e := s.engineText.Load(); e != nil && e.owner == s && e.size == size && e.hasSize == hasSize {
+		return e.style
+	}
+	style := s.makeTextStyle(size, hasSize)
+	s.engineText.Store(&engineTextStyle{owner: s, size: size, hasSize: hasSize, style: style})
+	return style
+}
+
+// engineTextStyle is the engine style that a TextStyle made, and the font size it made it with:
+// the scaler, which a type of the app may implement and need not be comparable, is known by the
+// size it gave. owner is the style that made it, so that a copy of the struct does not take it.
+type engineTextStyle struct {
+	owner   *TextStyle
+	size    float64
+	hasSize bool
+	style   *ui.TextStyle
+}
+
+// makeTextStyle makes the engine style, with the scaled font size.
+func (s *TextStyle) makeTextStyle(size float64, hasSize bool) *ui.TextStyle {
 	o := ui.TextStyleOpts{
 		Color:               optPtr(s.Color),
 		Decoration:          optPtr(s.Decoration),
@@ -699,8 +734,8 @@ func (s *TextStyle) GetTextStyle(opts ...GetTextStyleOpts) *ui.TextStyle {
 		FontFeatures:        s.FontFeatures,
 		FontVariations:      s.FontVariations,
 	}
-	if v, ok := s.FontSize.Get(); ok {
-		o.FontSize = ui.Ptr(scaler.Scale(v))
+	if hasSize {
+		o.FontSize = ui.Ptr(size)
 	}
 	switch {
 	case s.Background != nil:
@@ -752,7 +787,8 @@ type GetParagraphStyleOpts struct {
 
 // GetParagraphStyle returns the engine paragraph style for this style. In debug
 // builds a MaxLines that is not greater than zero panics with the tag
-// ParagraphMaxLinesInvalid.
+// ParagraphMaxLinesInvalid. The style it made the last time is returned again when it is asked
+// with the same options and no strut (Deviation: see GetTextStyle).
 //
 // Flutter: painting/text_style.dart TextStyle.getParagraphStyle
 func (s *TextStyle) GetParagraphStyle(opts ...GetParagraphStyleOpts) *ui.ParagraphStyle {
@@ -763,6 +799,16 @@ func (s *TextStyle) GetParagraphStyle(opts ...GetParagraphStyleOpts) *ui.Paragra
 	scaler := p.TextScaler
 	if scaler == nil {
 		scaler = TextScalerNoScaling
+	}
+	size := scaler.Scale(orOpt(p.FontSize, s.FontSize).OrElse(DefaultFontSize))
+	var key engineParagraphStyle
+	if p.StrutStyle == nil {
+		key = engineParagraphStyle{owner: s, size: size, align: p.TextAlign, dir: p.TextDirection, maxLines: p.MaxLines,
+			behavior: p.TextHeightBehavior, ellipsis: p.Ellipsis, locale: p.Locale, family: p.FontFamily,
+			fontSize: p.FontSize, weight: p.FontWeight, style: p.FontStyle, height: p.Height, tabSize: p.TabSize}
+		if e := s.engineParagraph.Load(); e != nil && e.same(&key) {
+			return e.made
+		}
 	}
 	behavior := p.TextHeightBehavior
 	if behavior == nil && s.LeadingDistribution != ui.TextLeadingDistributionUnspecified {
@@ -775,7 +821,7 @@ func (s *TextStyle) GetParagraphStyle(opts ...GetParagraphStyleOpts) *ui.Paragra
 		FontWeight:         orEnum(p.FontWeight, s.FontWeight),
 		FontStyle:          orEnum(p.FontStyle, s.FontStyle),
 		FontFamily:         orString(p.FontFamily, s.FontFamily),
-		FontSize:           ui.Ptr(scaler.Scale(orOpt(p.FontSize, s.FontSize).OrElse(DefaultFontSize))),
+		FontSize:           ui.Ptr(size),
 		Height:             optPtr(orOpt(p.Height, s.Height)),
 		TextHeightBehavior: behavior,
 		Ellipsis:           p.Ellipsis,
@@ -786,9 +832,43 @@ func (s *TextStyle) GetParagraphStyle(opts ...GetParagraphStyleOpts) *ui.Paragra
 		o.MaxLines = &v
 	}
 	if p.StrutStyle != nil {
+		// A strut's own sizes are scaled too: a paragraph style with a strut is not kept.
 		o.StrutStyle = p.StrutStyle.toUI(scaler)
+		return ui.NewParagraphStyle(o)
 	}
-	return ui.NewParagraphStyle(o)
+	made := new(engineParagraphStyle) // a copy, so that the key of a hit stays on the stack
+	*made = key
+	made.made = ui.NewParagraphStyle(o)
+	s.engineParagraph.Store(made)
+	return made.made
+}
+
+// engineParagraphStyle is the paragraph style that a TextStyle made, and what it made it of
+// (GetParagraphStyleOpts without a strut, the scaler known by the font size it gave).
+type engineParagraphStyle struct {
+	owner    *TextStyle
+	size     float64
+	align    ui.TextAlign
+	dir      ui.TextDirection
+	maxLines foundation.Opt[int]
+	behavior *ui.TextHeightBehavior
+	ellipsis string
+	locale   foundation.Opt[ui.Locale]
+	family   string
+	fontSize foundation.Opt[float64]
+	weight   ui.FontWeight
+	style    ui.FontStyle
+	height   foundation.Opt[float64]
+	tabSize  float64
+	made     *ui.ParagraphStyle
+}
+
+// same is whether the style was made of what the key says.
+func (e *engineParagraphStyle) same(k *engineParagraphStyle) bool {
+	made := e.made
+	e2 := *e
+	e2.made = nil
+	return made != nil && e2 == *k
 }
 
 // CompareTo describes the difference between two text styles: layout when one

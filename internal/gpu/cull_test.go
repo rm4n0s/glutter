@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image"
 	"math"
+	"math/rand"
 	"testing"
 
 	"github.com/rm4n0s/glutter/ui"
@@ -206,5 +207,68 @@ func TestHasherTellsSignsApart(t *testing.T) {
 			}
 			seen[h] = [2]int{i, j}
 		}
+	}
+}
+
+// TestOutsideClipCommandCullsAGlyphAsOutsideClip draws random glyph outlines under random
+// transforms (translations, scales, flips, rotations, a perspective) against random clips: a glyph
+// culled from the bounds of its ink is culled exactly when OutsideClip culls its operation (step
+// 73.4), and an ink without bounds takes OutsideClip itself.
+func TestOutsideClipCommandCullsAGlyphAsOutsideClip(t *testing.T) {
+	tests := []struct {
+		name      string
+		transform func(r *rand.Rand) ui.Matrix4
+	}{
+		{"translated", func(r *rand.Rand) ui.Matrix4 {
+			return *ui.NewMatrix4TranslationValues(float32(r.Float64()*900-100), float32(r.Float64()*700-100), 0)
+		}},
+		{"scaled and flipped", func(r *rand.Rand) ui.Matrix4 {
+			m := *ui.NewMatrix4TranslationValues(float32(r.Float64()*900-100), float32(r.Float64()*700-100), 0)
+			s := float32(r.Float64()*0.05 + 0.001)
+			m.Scale(s, -s, 1)
+			return m
+		}},
+		{"rotated", func(r *rand.Rand) ui.Matrix4 {
+			m := *ui.NewMatrix4TranslationValues(float32(r.Float64()*900-100), float32(r.Float64()*700-100), 0)
+			m.RotateZ(r.Float64() * 6)
+			m.Scale(0.02, -0.02, 1)
+			return m
+		}},
+		{"in perspective", func(r *rand.Rand) ui.Matrix4 {
+			m := *ui.NewMatrix4TranslationValues(float32(r.Float64()*900-100), float32(r.Float64()*700-100), 0)
+			m.Storage()[3] = 0.0001
+			return m
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := rand.New(rand.NewSource(int64(len(tt.name))))
+			culled := 0
+			for i := 0; i < 3000; i++ {
+				path := ui.NewPath()
+				x, y := r.Float64()*1000-500, r.Float64()*1000-500
+				path.MoveTo(x, y)
+				path.QuadraticBezierTo(x+r.Float64()*600, y+r.Float64()*900, x+r.Float64()*600, y)
+				path.Close()
+				op := ui.OpDrawPath{Path: path, Paint: cullFill()}
+				c := Command{Kind: CommandDraw, Op: op, Ink: &ui.GlyphInk{Op: op, Bounds: path.GetBounds()}, Transform: tt.transform(r)}
+				x0, y0 := r.Intn(800), r.Intn(600)
+				visible := image.Rect(x0, y0, x0+r.Intn(40), y0+r.Intn(40))
+				want := OutsideClip(op, &c.Transform, visible)
+				if got := OutsideClipCommand(&c, visible); got != want {
+					t.Fatalf("glyph %d: culled %v, OutsideClip %v (bounds %v, clip %v)", i, got, want, c.Ink.Bounds, visible)
+				}
+				c.Ink.Bounds = ui.Rect{}
+				if got := OutsideClipCommand(&c, visible); got != want {
+					t.Fatalf("glyph %d without bounds: culled %v, OutsideClip %v", i, got, want)
+				}
+				if want {
+					culled++
+				}
+			}
+			if tt.name != "in perspective" && (culled == 0 || culled == 3000) {
+				t.Errorf("%d of 3000 glyphs culled: the test does not tell", culled)
+			}
+		})
 	}
 }

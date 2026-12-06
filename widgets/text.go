@@ -386,12 +386,14 @@ func (w *Text) PlainText() string {
 // boldTextStyle is what MediaQuery's bold text adds to a Text's style. It is never changed.
 var boldTextStyle = painting.NewTextStyle(painting.TextStyleOpts{FontWeight: ui.FontWeightBold})
 
-// maxStyleMerges bounds the merged styles that a build owner keeps; past it they are forgotten.
+// maxStyleMerges bounds the merged styles that a build owner keeps in a frame; past it they are
+// forgotten.
 const maxStyleMerges = 256
 
 // mergedTextStyle returns base.Merge(style), the same style for the same two styles while the
-// build owner keeps it: a Text that is built again with the styles it had makes no new style.
-// TextStyle is immutable, so a style kept is the style a new merge would make.
+// build owner keeps it (the merges of this frame and of the frame before): a Text that is built
+// again with the styles it had makes no new style. TextStyle is immutable, so a style kept is the
+// style a new merge would make.
 func mergedTextStyle(bc BuildContext, base, style *painting.TextStyle) *painting.TextStyle {
 	o := bc.Owner()
 	if o == nil || base == nil || style == nil {
@@ -401,10 +403,16 @@ func mergedTextStyle(bc BuildContext, base, style *painting.TextStyle) *painting
 	if m, ok := o.styleMerges[key]; ok {
 		return m
 	}
-	if o.styleMerges == nil || len(o.styleMerges) >= maxStyleMerges {
-		o.styleMerges = map[[2]*painting.TextStyle]*painting.TextStyle{}
+	m, ok := o.lastStyleMerges[key]
+	if !ok {
+		m = base.Merge(style)
 	}
-	m := base.Merge(style)
+	switch {
+	case o.styleMerges == nil:
+		o.styleMerges = map[[2]*painting.TextStyle]*painting.TextStyle{}
+	case len(o.styleMerges) >= maxStyleMerges:
+		clear(o.styleMerges)
+	}
 	o.styleMerges[key] = m
 	return m
 }

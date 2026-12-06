@@ -55,10 +55,17 @@ type orderedMap[K comparable, V any] struct {
 	keys []K
 	vals []V
 	idx  map[K]int // the index of each key, when there are more than smallOrdered
+	// stale is whether a key was removed since idx was made: idx is made again at the next
+	// look-up, so that removing n keys one after the other (an inherited element that loses
+	// its dependents when a tree is taken down) does not make n maps of n keys (step 73.4).
+	stale bool
 }
 
 // index returns the index of the key in keys, or -1.
 func (m *orderedMap[K, V]) index(k K) int {
+	if m.stale {
+		m.reindex()
+	}
 	if m.idx != nil {
 		if i, ok := m.idx[k]; ok {
 			return i
@@ -96,16 +103,35 @@ func (m *orderedMap[K, V]) put(k K, v V) {
 	}
 }
 
-// reindex makes the map of the indices of the keys again.
+// reindex makes the map of the indices of the keys again, in the map it had when it had one.
 func (m *orderedMap[K, V]) reindex() {
-	m.idx = make(map[K]int, len(m.keys))
+	if m.idx == nil {
+		m.idx = make(map[K]int, len(m.keys))
+	} else {
+		clear(m.idx)
+	}
 	for i, x := range m.keys {
 		m.idx[x] = i
 	}
+	m.stale = false
 }
 
 func (m *orderedMap[K, V]) remove(k K) {
-	i := m.index(k)
+	// A stale index is not made again for a removal: the keys are searched in order, which
+	// finds at once the first key, the one that a tree taken down removes.
+	i := -1
+	if m.idx != nil && !m.stale {
+		if j, ok := m.idx[k]; ok {
+			i = j
+		}
+	} else {
+		for j, x := range m.keys {
+			if x == k {
+				i = j
+				break
+			}
+		}
+	}
 	if i < 0 {
 		return
 	}
@@ -119,9 +145,9 @@ func (m *orderedMap[K, V]) remove(k K) {
 	m.keys, m.vals = m.keys[:n], m.vals[:n]
 	if m.idx != nil {
 		if len(m.keys) <= smallOrdered {
-			m.idx = nil
+			m.idx, m.stale = nil, false
 		} else {
-			m.reindex()
+			m.stale = true
 		}
 	}
 }
@@ -129,5 +155,5 @@ func (m *orderedMap[K, V]) remove(k K) {
 func (m *orderedMap[K, V]) len() int { return len(m.keys) }
 
 func (m *orderedMap[K, V]) clear() {
-	m.keys, m.vals, m.idx = nil, nil, nil
+	m.keys, m.vals, m.idx, m.stale = nil, nil, nil, false
 }

@@ -31,6 +31,9 @@ type GlyphInk struct {
 	Color Color
 	// Signature is the signature of Op (package opsig), for the damage.
 	Signature uint64
+	// Bounds are the bounds of the outline in its own coordinates (Path.GetBounds), from which a
+	// renderer culls the glyph without reading Op; empty when they are not known.
+	Bounds Rect
 }
 
 // ParagraphPainter is a ParagraphLayout that can draw itself: the renderers draw a

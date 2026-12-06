@@ -104,7 +104,7 @@ func (e *Engine) inkOf(face *font.Face, gid font.GID, size float64, color ui.Col
 	if path := e.glyphPath(face, gid, size); path != nil {
 		paint := ui.NewPaint()
 		paint.SetColor(color)
-		ink = &ui.GlyphInk{Op: ui.OpDrawPath{Path: path, Paint: *paint}, Color: color}
+		ink = &ui.GlyphInk{Op: ui.OpDrawPath{Path: path, Paint: *paint}, Color: color, Bounds: path.GetBounds()}
 		ink.Signature, _ = opsig.Op(ink.Op)
 	}
 	e.inks.put(key, ink)

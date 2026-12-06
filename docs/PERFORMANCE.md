@@ -1377,3 +1377,86 @@ node "$(go env GOROOT)/lib/wasm/wasm_exec_node.js" bench.wasm -test.run '^$' -te
 
 # every render object paints, as in Flutter: GLUTTER_PAINT_REUSE=0; a debug build that checks every copy: GLUTTER_DEV_CHECK_PAINT_REUSE=1
 ```
+
+## Texts that all change, once more (step 73.4)
+
+The scene of 480 texts that all change at every frame (`benchmarks/ui`, `cells`). Measured first, on the build of `step-73.3`: a CPU
+profile of 12 seconds on Linux with `vulkan` (`benchmarks/ui/profile.sh`, the laptop in its low-power mode) and an allocation profile
+of a frame of the scene without the renderer (`BenchmarkCellsFrame` of `benchmarks/ui/glutter`, every 512 bytes sampled). The ten
+largest shares by function, in ms of a frame (what each includes of the others):
+
+| | Function | ms of a frame |
+|---|---|---|
+| 1 | the layout of the texts (`TextPainter.Layout`) | 4.2 |
+| 2 | of which the paragraphs made (`TextPainter.createParagraph`) | 3.4 |
+| 3 | the renderer (`explicit.Renderer.draw`) | 3.1 |
+| 4 | the collector's background marking | 3.0 |
+| 5 | the glyphs drawn (`paragraph.paintGlyphs` in the renderer: a matrix, a command, the flattener and the frame builder for each of 5,760) | 2.3 |
+| 6 | the paragraphs shaped (`Engine.BuildParagraph`) | 2.1 |
+| 7 | the build (`BuildOwner.BuildScope`) | 1.7 |
+| 8 | `runtime.mallocgc` | 1.3 |
+| 9 | the instances of the glyphs (`frameBuilder.glyph`), of which the cull of each glyph (`gpu.OutsideClip`) 0.25 | 1.3 |
+| 10 | the line breaker and the lines (`paragraph.Layout`) | 0.6 |
+
+And the ten largest sources of allocations, by bytes (2.59 MB and 29,500 allocations a frame) and by count:
+
+| | By bytes | Share | By count | Share |
+|---|---|---|---|---|
+| 1 | `layout.(*Engine).BuildParagraph` (the paragraph, its runes and offsets) | 15.2% | `widgets.ExtractWidgetsFromInlineSpan` (the walk of a span that has no widget) | 9.1% |
+| 2 | `layout.(*paragraph).cut` (the placed glyphs) | 10.9% | `layout.(*Engine).BuildParagraph` | 5.4% |
+| 3 | `layout.(*paragraph).shapeRun` (the run and its glyphs) | 10.4% | `widgets.findModels` (the list of the models of `MediaQuery`) | 5.4% |
+| 4 | `widgets.NewText` | 5.8% | `painting.optPtr` of a float (the engine text style) | 4.5% |
+| 5 | `widgets.NewRichText` | 5.2% | `painting.optPtr` of a color | 3.6% |
+| 6 | `ui.NewTextStyle` (made again for each text at each layout) | 4.3% | `layout.(*paragraph).shapeRun` | 3.6% |
+| 7 | `layout.(*paragraph).buildLine` | 4.3% | `painting.optPtr` of a locale | 3.6% |
+| 8 | `painting.NewTextSpan` | 4.0% | `layout.(*paragraph).buildLine` | 3.6% |
+| 9 | `ui.NewParagraphBuilder` | 3.2% | `layout.(*paragraph).measure` | 3.6% |
+| 10 | `widgets.(*orderedMap).reindex` (the scene taken down at the end, not a frame) | 2.9% | `layout.(*paragraph).assignStyles` | 3.6% |
+
+What the step changed, in that order (SPEC §10, "Texts that all change, once more"): the engine styles of a `TextStyle` are kept on it,
+and what a builder interned of them on them; the span of a `Text` is not walked for widgets, and the closest `MediaQuery` is depended
+on without a list; a glyph is culled from the bounds of its ink, and a command reaches the renderer without being copied on the way;
+the ASCII text is split by script without a search for each rune. The removal of an inherited element's dependents, which made a map of
+the dependents left at each removal (4,000 elements took 4.7 s to take down in WebAssembly, step 73.3), makes it once. The merged styles of
+`Text` that the build owner keeps are those of the last two frames, so that the styles of texts that are gone do not keep their engine
+styles.
+
+| | 73.3 | 73.4 |
+|---|---|---|
+| CPU time of a frame on Linux, `vulkan` (`run.sh`, three runs of 4 seconds) | 12.57 | 11.10 |
+| the layout of the texts (the profile, ms of a frame) | 4.2 | 3.35 |
+| the renderer | 3.07 | 2.81 |
+| the collector's background marking | 2.99 | 2.61 |
+| the build | 1.72 | 1.56 |
+| `BenchmarkCellsFrame` natively: time, bytes and allocations of a frame | 4.1 to 4.7 ms, 2.59 MB, 29,500 | 3.4 to 3.9 ms, 2.22 MB, 18,000 |
+| `BenchmarkCellsFrame` in WebAssembly under Node | 21.6 to 25.7 ms, 2.55 MB, 29,000 | 17.3 to 20.2 ms, 2.18 MB, 17,500 |
+| `TestAChangedTextAllocatesLittle`: a frame in which one Text of 12 characters changes | 9,393 B, 121 | 8,625 B, 97 (budget 107) |
+| `TestAShortTextKeepsLittle`: what a short text keeps | 6,248 B, 51.1 objects | 6,080 B, 47.6 objects |
+
+The same benchmark, step 73.3 against step 73.4, one session:
+
+| Scene | Linux `vulkan`, CPU ms a frame | Linux `gles`, CPU ms a frame | WebGPU in Chromium, frames a second | WebGL 2 in Chromium, frames a second |
+|---|---|---|---|---|
+| 480 texts that all change | 12.57 → 11.10 | 20.22 → 18.70 | 39.2 → 48.6 | 25.1 → 28.3 |
+| One bar among 2,000 texts | 1.64 → 1.60 | | 124 → 139 | 520 → 526 |
+| A list that scrolls | 1.60 → 1.69 | | 608 → 667 | 894 → 922 |
+
+The goals were 10.5 ms on Linux and 46 frames a second on WebGPU: WebGPU passed it, Linux took 1.5 ms of the 2.2 (egui takes 8.5, iced
+7.2). The frame times of the scene on Linux: the median 16.4 ms in both, the 99th percentile 20.5 to 24.8 against 21.2 to 21.9 (one run
+of the step had a pause of 44 ms; the five other sessions of the step measured 20.5 to 21.4 against 21.0 to 22.0). What is left, in ms
+of a frame: the layout of the texts (3.35, of which the shaping 1.5 and the paragraph and its lines 0.6), the glyphs drawn (1.85: a
+matrix, a command, the flattener and the frame builder for each glyph, 320 ns each), the collector (2.6, driven by 4.6 KB that each text
+allocates: the paragraph of 600 bytes, its shaped glyphs and their copies placed on the line, 40 and 56 bytes each, its widgets and its
+span) and the build (1.56, spread over the widgets and elements of each text). A layout without the line breaker for a text that fits
+its width would take 0.05 ms (the breaker; the line and its placed glyphs are still made), and was not made. The next steps would be a
+line that keeps the shaped glyphs of its run instead of a copy, and the glyphs of a paragraph written into the frame's instances in one
+pass, without a command each.
+
+How to measure:
+
+```
+go test ./benchmarks/ui/glutter -run '^$' -bench CellsFrame -benchmem
+GOOS=js GOARCH=wasm go test -c -o bench.wasm ./benchmarks/ui/glutter
+node "$(go env GOROOT)/lib/wasm/wasm_exec_node.js" bench.wasm -test.run '^$' -test.bench CellsFrame -test.benchmem
+GLUTTER_RENDERER=vulkan benchmarks/ui/run.sh 4 3 "glutter@step-73.3 glutter" cells
+```

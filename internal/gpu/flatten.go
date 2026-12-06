@@ -258,8 +258,8 @@ type FlattenOpts struct {
 // Flutter: no counterpart (flutter::LayerTree::Preroll and Paint)
 func Flatten(scene *ui.Scene, opts ...FlattenOpts) (*DrawList, error) {
 	list := &DrawList{}
-	err := FlattenFunc(scene, func(c Command) error {
-		list.Commands = append(list.Commands, c)
+	err := FlattenFunc(scene, func(c *Command) error {
+		list.Commands = append(list.Commands, *c)
 		return nil
 	}, opts...)
 	if err != nil {
@@ -270,10 +270,12 @@ func Flatten(scene *ui.Scene, opts ...FlattenOpts) (*DrawList, error) {
 
 // FlattenFunc is Flatten for a caller that handles each command as it is made, so that the
 // list of a scene is never held: a frame of a large scene then allocates what its commands
-// need and no more. The first error of emit stops the walk and is returned as it is.
+// need and no more. The first error of emit stops the walk and is returned as it is. emit is
+// given the command where the walk keeps it, until it returns: it copies what it keeps (step
+// 73.4: a command is some 200 bytes, and the glyphs of a screen of text are thousands of them).
 //
 // Flutter: no counterpart (flutter::LayerTree::Preroll and Paint)
-func FlattenFunc(scene *ui.Scene, emit func(Command) error, opts ...FlattenOpts) error {
+func FlattenFunc(scene *ui.Scene, emit func(*Command) error, opts ...FlattenOpts) error {
 	if scene == nil {
 		return errors.New(tagFlattenSceneNil, "Flatten needs a scene")
 	}
@@ -309,7 +311,9 @@ type state struct {
 }
 
 type flattener struct {
-	sink     func(Command) error
+	sink func(*Command) error
+	// cmd is the command being handed to sink: one place for every command of the walk.
+	cmd      Command
 	part     ui.Rect
 	boundary func(ui.Layer) bool
 	retained func(l ui.Layer, m *ui.Matrix4, clip Clip) bool
@@ -323,16 +327,22 @@ type flattener struct {
 }
 
 func (f *flattener) emit(c Command) {
+	f.cmd = c
+	f.emitCmd()
+}
+
+// emitCmd hands f.cmd to the sink.
+func (f *flattener) emitCmd() {
 	if f.err != nil {
 		return
 	}
-	switch c.Kind {
+	switch f.cmd.Kind {
 	case CommandBeginLayer:
 		f.depth++
 	case CommandEndLayer:
 		f.depth--
 	}
-	f.err = f.sink(c)
+	f.err = f.sink(&f.cmd)
 }
 
 func (f *flattener) begin(layer ui.Layer, op ui.DisplayOp, outer state) {
@@ -524,20 +534,22 @@ func (f *flattener) picture(p *ui.Picture, st state) error {
 				if err != nil {
 					return
 				}
-				sub := st
-				sub.m = *m
 				if pic, ok := op.(ui.OpDrawPicture); ok {
+					sub := st
+					sub.m = *m
 					err = f.picture(pic.Picture, sub)
 					return
 				}
-				f.emit(Command{Kind: CommandDraw, Op: op, Ink: ink, Transform: *m, Clip: st.clip})
+				f.cmd = Command{Kind: CommandDraw, Op: op, Ink: ink, Transform: *m, Clip: st.clip}
+				f.emitCmd()
 			})
 			if err != nil {
 				return err
 			}
 		default:
 			if drawing {
-				f.emit(Command{Kind: CommandDraw, Op: op, Transform: st.m, Clip: st.clip})
+				f.cmd = Command{Kind: CommandDraw, Op: op, Transform: st.m, Clip: st.clip}
+				f.emitCmd()
 			}
 		}
 	}

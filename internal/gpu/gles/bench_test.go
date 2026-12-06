@@ -38,7 +38,7 @@ func BenchmarkScrolledList(b *testing.B) {
 				res.beginFrame()
 				fb := &frameBuilder{w: gputest.ScrolledWidth, h: gputest.ScrolledHeight, part: image.Rect(0, 0, gputest.ScrolledWidth, gputest.ScrolledHeight), res: res}
 				for _, c := range list.Commands {
-					if err := fb.command(c); err != nil {
+					if err := fb.command(&c); err != nil {
 						b.Fatal(err)
 					}
 				}

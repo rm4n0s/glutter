@@ -44,7 +44,7 @@ func buildWith(t *testing.T, res *resources, skip bool, fn func(c *ui.Canvas)) (
 	}
 	b := &frameBuilder{w: 200, h: 100, part: image.Rect(0, 0, 200, 100), skip: skip, res: res}
 	for _, c := range list.Commands {
-		if err := b.command(c); err != nil {
+		if err := b.command(&c); err != nil {
 			return b, err
 		}
 	}

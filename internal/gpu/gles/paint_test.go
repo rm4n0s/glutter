@@ -360,7 +360,7 @@ func TestUnsupportedGroupsAreSkippedWhole(t *testing.T) {
 	strict := &frameBuilder{w: 100, h: 100, part: image.Rect(0, 0, 100, 100)}
 	var got error
 	for _, c := range list.Commands {
-		if got = strict.command(c); got != nil {
+		if got = strict.command(&c); got != nil {
 			break
 		}
 	}
@@ -369,7 +369,7 @@ func TestUnsupportedGroupsAreSkippedWhole(t *testing.T) {
 	}
 	skipping := &frameBuilder{w: 100, h: 100, part: image.Rect(0, 0, 100, 100), skip: true}
 	for _, c := range list.Commands {
-		if err := skipping.command(c); err != nil {
+		if err := skipping.command(&c); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -400,7 +400,7 @@ func TestSceneLayersOfOpacityFiltersAndClips(t *testing.T) {
 	res.beginFrame()
 	b := &frameBuilder{w: 100, h: 100, part: image.Rect(0, 0, 100, 100), res: res}
 	for _, c := range list.Commands {
-		if err := b.command(c); err != nil {
+		if err := b.command(&c); err != nil {
 			t.Fatal(err)
 		}
 	}

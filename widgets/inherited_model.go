@@ -60,6 +60,14 @@ func DependOnModel[T InheritedWidgetInterface](bc BuildContext, aspect any) (T, 
 	if aspect == nil {
 		return DependOn[T](bc)
 	}
+	// The closest model has the aspect, nearly always: no list of the models (step 73.4).
+	first := GetElementForInheritedWidget[T](bc)
+	if first == nil {
+		return zero, false
+	}
+	if first.AsElement().widget.(modelWidget).IsSupportedAspect(aspect) {
+		return bc.DependOnInheritedElement(first, aspect).(T), true
+	}
 	var models []InheritedElementSelf
 	findModels[T](bc, aspect, &models)
 	if len(models) == 0 {

@@ -176,12 +176,16 @@ func asciiPieces(text []rune, lang language.Language) []piece {
 	cur := piece{start: 0, end: n, dir: di.DirectionLTR, script: language.Common, lang: lang}
 	for i, r := range text {
 		// The text that the shaper sees has a zero width space for each line break.
-		rScript, delimIndex := language.LookupScript(r), -1
+		// The table of ASCII is LookupScript's, without its search (step 73.4).
+		var rScript language.Script
+		delimIndex := -1
 		if r < 128 {
 			rScript = asciiScripts[r]
 			if !rScript.Strong() {
 				delimIndex = int(asciiDelims[r])
 			}
+		} else {
+			rScript = language.LookupScript(r)
 		}
 		if delimIndex >= 0 {
 			if delimIndex%2 == 0 {

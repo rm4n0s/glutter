@@ -364,7 +364,7 @@ func TestFlattenErrors(t *testing.T) {
 type foreignLayer struct{ ui.Layer }
 
 func TestFlattenUnknownLayer(t *testing.T) {
-	f := &flattener{sink: func(Command) error { return nil }}
+	f := &flattener{sink: func(*Command) error { return nil }}
 	err := f.layer(foreignLayer{}, state{})
 	appErr, ok := errors.FromError(err)
 	if !ok || appErr.Tag != tagFlattenLayerUnknown || !appErr.HasRoute("flattener.layer.FlattenLayerUnknown") {
@@ -565,7 +565,7 @@ func TestFlattenFuncMakesTheCommandsOfFlatten(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []Command
-	if err := FlattenFunc(scene, func(c Command) error { got = append(got, c); return nil }, opts); err != nil {
+	if err := FlattenFunc(scene, func(c *Command) error { got = append(got, *c); return nil }, opts); err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != len(want.Commands) || len(got) != 4 {
@@ -587,7 +587,7 @@ func TestFlattenFuncStopsAtTheFirstErrorOfTheSink(t *testing.T) {
 	stop := errors.New(tagTestSinkStopped, "the sink stops")
 	for _, after := range []int{1, 3, 5} {
 		n := 0
-		err := FlattenFunc(sceneOfPicture(ui.Offset{}, pic), func(Command) error {
+		err := FlattenFunc(sceneOfPicture(ui.Offset{}, pic), func(*Command) error {
 			n++
 			if n == after {
 				return stop
