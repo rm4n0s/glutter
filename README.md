@@ -204,6 +204,13 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
 }
 ```
 
+**What is new in 1.20.** Frames of text that cost less, and less memory ([docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the numbers, on Linux, the web, Windows under Wine and the Android emulator).
+- **Text that changes** at every frame takes a third less CPU time: shaped words are cached, and a text that changes allocates less. In our benchmark 480 changing texts take 12.7 ms a frame where 1.19 took 19.1, and 3.6 times less than Flutter; in a browser they draw twice as many frames a second as 1.19.
+- **A picture that was recorded again** is drawn by the groups of its operations: when one bar moves among 2,000 texts, only the group that changed is compared and drawn.
+- **A list that scrolls** moves the pixels of the last frame and draws only the rows that came into view.
+- **Less memory:** a short `Text` keeps 5.9 KB where it kept 10.6 (no semantics data when nothing asks for semantics, one copy of each text style, small sets without maps), a font in memory is no longer copied when it is parsed, and the renderer gives back the buffers of its largest frame when the frames after it need less. The app with 2,000 texts takes 108 MB where 1.19 took 131.
+- **Benchmarks on every platform:** `benchmarks/ui/web.sh`, `wine.sh` and `android.sh` run the 2D comparison in headless Chromium, under Wine and on the Android emulator, and the benchmark app reports where its memory goes (`GLUTTER_BENCH_MEMREPORT=1`).
+
 **What is new in 1.19.** Faster drawing, in 3D and in 2D ([docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the comparisons with three.js, Flutter, egui, iced, gpui and GTK).
 - **`viewport3d.Instances`**: thousands of moving copies of one mesh in one draw, each moved by one call (`SetPosition`). 10,000 moving copies draw at about 1,300 frames a second on WebGL 2, where 10,000 `Item`s draw at 450.
 - **Still 3D scenes** also keep their edges, PBR items and shadows on the GPU.

@@ -34,6 +34,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/pprof"
+	"time"
 )
 
 func main() {
@@ -50,6 +51,9 @@ func main() {
 		if r := env(os.Getenv, "MEMREPORT"); r != "" {
 			writeMemReport(os.Stdout, r == "all")
 		}
+		// On Android standard output reaches the log through a pipe that a goroutine reads: an exit at once
+		// loses the line that was just printed (the run of ../android.sh waits for it). The measurement is over.
+		time.Sleep(500 * time.Millisecond)
 		os.Exit(0)
 	})
 	if p := env(os.Getenv, "CPUPROF"); p != "" {

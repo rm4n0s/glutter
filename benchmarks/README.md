@@ -25,15 +25,17 @@ binaries, the logs of the runs, the profiles and the screenshots. Delete it to s
 | Glutter | Go (the version of `go.mod`) | nothing to fetch |
 | GTK 4 | gcc and the GTK 4 library (the runtime package is enough: `build.sh` links against the library itself) | nothing to fetch |
 | egui 0.38, iced 0.14, gpui 0.2.2 | Rust with cargo (edition 2024), the Wayland and xkbcommon libraries | `ui/fetch.sh egui iced gpui`: the crates of the lock files |
-| Flutter 3.50.2 | git, and what `flutter build linux` needs: clang, cmake, ninja, pkg-config and the GTK 3 development files | `ui/fetch.sh flutter`: a shallow clone of the SDK at the release tag, and `flutter precache --linux` |
+| Flutter 3.50.2 | git, and what `flutter build linux` needs: clang, cmake, ninja, pkg-config and the GTK 3 development files | `ui/fetch.sh flutter`: a shallow clone of the SDK at the release tag, and `flutter precache --linux`; for `ui/web.sh` also `flutter precache --web` |
+| The other platforms (`ui/web.sh`, `ui/wine.sh`, `ui/android.sh`) | Chromium; Wine and Xvfb; the Android SDK and NDK with the emulator image of the device tests (`ANDROID_HOME`) | nothing more |
 | three.js 0.187.0 | curl; Chromium for the run (`internal/webtest` finds it) | `threejs/fetch.sh`: the `three` package of npm |
 
 The runs of the 2D comparison need sway and grim (`scripts/headless-wayland.sh` starts a headless sway, so nothing appears on
 your desktop). On a machine with more than one GPU, choose one with `MESA_VK_DEVICE_SELECT` (for example
 `MESA_VK_DEVICE_SELECT='1002:1681!'`) or `DRI_PRIME`: the numbers of docs/BENCHMARKS.md are of a Radeon 680M.
 
-The Flutter app is a project that `flutter create --platforms=linux` makes in `BENCH_WORK/flutter-app`, with `ui/flutter/lib/main.dart`,
-`pubspec.yaml` and `pubspec.lock` copied in and one line of its runner changed (the window is 1280x800, as the others are); its
+The Flutter app is a project that `flutter create --platforms=linux` makes in `BENCH_WORK/flutter-app` (`ui/web.sh` adds the web), with
+`ui/flutter/lib/*.dart` (`main.dart`, and `host_io.dart` and `host_web.dart`, what its meter reads of Linux and of a page), `pubspec.yaml`
+and `pubspec.lock` copied in and one line of its runner changed (the window is 1280x800, as the others are); its
 tests are removed. Nothing else of the generated project matters.
 
 ## The 2D comparison
@@ -89,6 +91,31 @@ More scripts:
   `BENCH_WORK/profile-<app>-<scene>` (`go tool pprof -top BENCH_WORK/bin/glutter BENCH_WORK/profile-glutter-cells`).
 - `threads.sh [app] [scenes]`: the CPU time of each thread of an app, the six busiest (Flutter by default, whose threads are named).
 - `shots.sh <apps> <scenes>`: a screenshot of each app, to see that all draw the same.
+
+## The 2D scenes on the other platforms
+
+The Glutter app of the 2D comparison runs on every platform; three scripts build it and run its scenes there, and print the
+lines that `summary.py` reads (step 72.7):
+
+```sh
+benchmarks/ui/web.sh 4 3 "glutter@v1.19.0 glutter flutter"   # headless Chromium: WebGPU and WebGL 2, and Flutter's web build
+benchmarks/ui/wine.sh 4 3 "glutter@v1.19.0 glutter"          # under Wine: Direct3D 12 on vkd3d and lavapipe
+benchmarks/ui/android.sh 4 3 "glutter@v1.19.0 glutter"       # the Android emulator: Vulkan and OpenGL ES on SwiftShader
+```
+
+- `web.sh` builds each app's site into `BENCH_WORK/web` (`glutter-web build`, of that version for `glutter@<ref>`; Flutter's
+  `flutter build web` of `ui/flutter`, whose `host_web.dart` reads the scene from the page's query) and runs `ui/web`, which loads
+  each page in headless Chromium at 1280x800 and waits for its RESULT line. The browser draws as many frames as it can
+  (`--disable-frame-rate-limit --disable-gpu-vsync`), so `fps` is the frames a second without a limit; a page has no CPU time or
+  memory of a process (0). `RENDERERS` chooses the renderers of the Glutter app (`webgpu,webgl`).
+- `wine.sh` builds each version's console program with its own `glutter-windows` into `BENCH_WORK/wine` and runs it with
+  `scripts/wine-exec.sh`. These are Wine's numbers on a CPU rasterizer: for noticing a regression between versions, not for a PC.
+- `android.sh` builds each version's APK with its own `glutter-android` (a release build for amd64, signed with a debug key in
+  `BENCH_WORK/xdg`) and runs `ui/android`, which starts the emulator of the device tests (`internal/androidtest`), installs each
+  APK in turn and reads the RESULT line from the app's log. `RENDERERS` chooses the renderers (`vulkan,gles`). Needs
+  `ANDROID_HOME`.
+
+`SCENES` chooses the scenes of all three.
 
 ## The 3D comparison
 

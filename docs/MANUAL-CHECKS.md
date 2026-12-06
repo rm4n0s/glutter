@@ -1464,3 +1464,23 @@ Answers:
 - The app: _(not yet recorded)_
 - Windows PC: _(not yet recorded)_
 - Mac (step 69.1): _(not yet recorded)_
+
+## 72.7 The 2D comparison out of the low-power mode
+
+Every number of the 2D comparison in `docs/BENCHMARKS.md` (1.19 and 1.20) was taken with the laptop in its low-power mode, which the
+owner had set; the agent does not change the power mode. With the laptop in its balanced or performance mode (and on mains power), from
+Glutter's module root:
+
+```sh
+export BENCH_WORK=$HOME/.cache/glutter-bench
+benchmarks/ui/fetch.sh && benchmarks/ui/build.sh "glutter glutter@v1.19.0 gtk egui iced gpui flutter" &&
+  benchmarks/ui/run.sh 4 3 "glutter glutter@v1.19.0 flutter egui iced gpui gtk" "cells scroll static staticrb" | tee bench-2d.txt &&
+  python3 benchmarks/ui/summary.py bench-2d.txt
+```
+
+The first two commands fetch and build the other toolkits (once; about half an hour, and a few GB in `BENCH_WORK`); the run takes about
+ten minutes. Close other programs first. On a machine with more than one GPU, set `MESA_VK_DEVICE_SELECT` (or `DRI_PRIME`) to the one to
+measure. Send back `bench-2d.txt`, the power mode, and whether the laptop was on mains power.
+
+Answers:
+- The power mode and the results: _(not yet recorded)_

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 var (
@@ -27,8 +28,11 @@ func Shared(t testing.TB, avd string) *Emulator {
 	if e, ok := shared[avd]; ok {
 		return e
 	}
-	// A shared emulator outlives the test that started it, so it gets a context of its own.
-	e, err := Start(context.Background(), Options{AVD: avd})
+	// A shared emulator outlives the test that started it, so it gets a context of its own, and it
+	// lives as long as the tests of its package may run (go test -timeout ends them): with the
+	// default of 30 minutes the emulator of the package's tests, which take 34 minutes on the Linux
+	// machine (step 72.7), was stopped in the middle of them, and every later test found no device.
+	e, err := Start(context.Background(), Options{AVD: avd, Lifetime: sharedLifetime})
 	if err != nil {
 		t.Fatalf("starting %s: %v", avd, err)
 	}
@@ -48,6 +52,10 @@ func ReleaseShared(avd string) {
 		delete(shared, avd)
 	}
 }
+
+// sharedLifetime is how long an emulator that Shared starts may live at most: longer than the
+// tests of a package take (the 120 minutes of the documented command's -timeout, and some).
+const sharedLifetime = 150 * time.Minute
 
 // StopShared stops the emulators that Shared started.
 //

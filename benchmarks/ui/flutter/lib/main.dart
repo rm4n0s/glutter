@@ -1,44 +1,14 @@
 // The Flutter app of the 2D comparison of docs/BENCHMARKS.md: the same scenes and the same meter as the Glutter app
-// (../glutter), and the same code but for the language. benchmarks/README.md says how to build and run it.
-import 'dart:ffi';
-import 'dart:io';
+// (../glutter), and the same code but for the language. It builds for Linux and for the web (host_io.dart, host_web.dart).
+// benchmarks/README.md says how to build and run it.
 import 'dart:math';
 import 'dart:ui' show FramePhase, FrameTiming;
 
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
-final class Timeval extends Struct {
-  @Long()
-  external int sec;
-  @Long()
-  external int usec;
-}
-
-final class Rusage extends Struct {
-  external Timeval utime;
-  external Timeval stime;
-  @Array(14)
-  external Array<Long> rest;
-}
-
-final _libc = DynamicLibrary.process();
-final _getrusage = _libc.lookupFunction<Int32 Function(Int32, Pointer<Rusage>), int Function(int, Pointer<Rusage>)>('getrusage');
-final _malloc = _libc.lookupFunction<Pointer<Void> Function(IntPtr), Pointer<Void> Function(int)>('malloc');
-final Pointer<Rusage> _ru = _malloc(sizeOf<Rusage>()).cast();
-
-double cpuMs() {
-  _getrusage(0, _ru);
-  final r = _ru.ref;
-  return (r.utime.sec + r.stime.sec) * 1000.0 + (r.utime.usec + r.stime.usec) / 1000.0;
-}
-
-double rssMb() {
-  for (final l in File('/proc/self/status').readAsLinesSync()) {
-    if (l.startsWith('VmRSS:')) return double.parse(l.split(RegExp(r'\s+'))[1]) / 1024;
-  }
-  return 0;
-}
+// The host: the process's clocks, memory and environment on Linux, the page's query in a browser.
+import 'host_io.dart' if (dart.library.js_interop) 'host_web.dart';
 
 // The median, the 99th percentile and the longest of the gaps, by the nearest rank, as the Glutter app computes them.
 List<double> frameTimes(List<double> gaps) {
@@ -66,7 +36,7 @@ class Meter {
     final now = _clock.elapsedMicroseconds / 1e6;
     if (frames == 0) {
       began = now;
-      final ns = double.tryParse(Platform.environment['START_NS'] ?? '') ?? 0;
+      final ns = double.tryParse(setting('START_NS')) ?? 0;
       first = DateTime.now().microsecondsSinceEpoch / 1000.0 - ns / 1e6;
     }
     frames++;
@@ -78,15 +48,14 @@ class Meter {
       }
       return;
     }
-    final secs = double.tryParse(Platform.environment['SECS'] ?? '') ?? 5;
+    final secs = double.tryParse(setting('SECS')) ?? 5;
     final el = now - start;
     if (el >= secs) {
       final n = frames - startFrame;
       final ft = frameTimes([for (var i = 1; i < presented.length; i++) (presented[i] - presented[i - 1]) / 1000.0]);
-      stdout.writeln('RESULT fps=${(n / el).toStringAsFixed(1)} cpu_ms=${((cpuMs() - startCpu) / n).toStringAsFixed(3)} '
+      finish('RESULT fps=${(n / el).toStringAsFixed(1)} cpu_ms=${((cpuMs() - startCpu) / n).toStringAsFixed(3)} '
           'rss_mb=${rssMb().toStringAsFixed(0)} first_ms=${first.toStringAsFixed(0)} p50_ms=${ft[0].toStringAsFixed(2)} '
           'p99_ms=${ft[1].toStringAsFixed(2)} max_ms=${ft[2].toStringAsFixed(2)}');
-      exit(0);
     }
   }
 }
@@ -177,4 +146,4 @@ class _AppState extends State<App> with SingleTickerProviderStateMixin {
   }
 }
 
-void main(List<String> args) => runApp(App(args.isEmpty ? 'cells' : args[0]));
+void main(List<String> args) => runApp(App(scene(args)));

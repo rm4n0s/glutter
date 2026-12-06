@@ -33,7 +33,7 @@ build() {
     flutter)
       local app="$W/flutter-app"
       [ -d "$app" ] || flutter create --platforms=linux --project-name b_flutter "$app" || return 1
-      cp "$U/flutter/lib/main.dart" "$app/lib/main.dart"
+      cp "$U/flutter/lib/"*.dart "$app/lib/"
       cp "$U/flutter/pubspec.yaml" "$app/"
       local get=(pub get)
       if [ -f "$U/flutter/pubspec.lock" ]; then cp "$U/flutter/pubspec.lock" "$app/" && get+=(--enforce-lockfile); fi
