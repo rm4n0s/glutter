@@ -16517,10 +16517,20 @@ const BrightnessUnspecified = ui.BrightnessUnspecified
 // Flutter: dart:ui Canvas
 type Canvas = ui.Canvas
 
+// CanvasMark is ui.CanvasMark.
+//
+// Flutter: dart:ui CanvasMark
+type CanvasMark = ui.CanvasMark
+
 // CanvasOpts is ui.CanvasOpts.
 //
 // Flutter: dart:ui CanvasOpts
 type CanvasOpts = ui.CanvasOpts
+
+// CanvasState is ui.CanvasState.
+//
+// Flutter: dart:ui CanvasState
+type CanvasState = ui.CanvasState
 
 // Clip is ui.Clip.
 //

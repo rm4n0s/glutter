@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image"
 	"io/fs"
+	"os"
 	"runtime"
 	"strings"
 	"time"
@@ -249,6 +250,7 @@ func New(tb TB, opts ...Opts) *Tester {
 		Clock:              clockAdapter{t.Clock},
 		Painting:           po,
 	})
+	t.Binding.DebugOptions().Rendering.ApplyPaintReuseEnv(os.Getenv)
 	tb.Cleanup(t.checkNoErrorsLeft)
 	if t.gpu != nil {
 		tb.Cleanup(t.gpu.EndApp)

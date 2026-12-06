@@ -18,7 +18,10 @@ type DisplayOp interface {
 type DisplayList struct {
 	ops      []DisplayOp
 	cullRect Rect
-	groups   []OpGroup
+	// groups are the groups that Groups returns: all of them, or none for a list that is not worth dividing.
+	groups []OpGroup
+	// all are every group the canvas made, which Canvas.AppendRecorded copies (step 73.3).
+	all []OpGroup
 	// reach holds every pixel the list can change, in the coordinates the canvas started with,
 	// when reachKnown is set: the list was recorded by a canvas and all of it can be bounded.
 	reach      Rect

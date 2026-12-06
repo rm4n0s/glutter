@@ -33,6 +33,14 @@ type PaintingContext struct {
 	// layer of the context is not attached to a render object while it paints, so the
 	// object that makes the context gives them (Deviation: Flutter's are global).
 	debug *DebugOptions
+
+	// reuse is what the contexts of a paint of a repaint boundary share to copy the
+	// recordings of the children that did not change, nil when every child paints;
+	// serial numbers the picture being recorded, and frames are the render objects being
+	// painted into it (step 73.3, paint_reuse.go).
+	reuse  *paintReuse
+	serial uint64
+	frames []paintFrame
 }
 
 // NewPaintingContext creates a context that adds its layers to the container
@@ -95,9 +103,11 @@ func repaintCompositedChild(child RenderObject, debugAlsoPaintedParent bool, chi
 	if childContext == nil {
 		childContext = NewPaintingContext(childLayer.AsContainerLayer(), child.PaintBounds())
 		childContext.debug = cb.DebugOptions()
+		childContext.reuse = cb.beginPaintReuse()
 	}
 	cb.paintWithContext(childContext, ui.OffsetZero)
 	childContext.StopRecordingIfNeeded()
+	cb.endPaintReuse(childContext.reuse)
 }
 
 func creatorOr(creator any, fallback any) any {
@@ -161,20 +171,25 @@ func DebugInstrumentRepaintCompositedChild(child RenderObject, debugAlsoPaintedP
 // Flutter: rendering/object.dart PaintingContext.paintChild
 func (c *PaintingContext) PaintChild(child RenderObject, offset ui.Offset) {
 	cb := child.AsRenderObject()
-	if foundation.DebugMode {
-		if o := cb.DebugOptions(); o.OnProfilePaint != nil {
-			o.OnProfilePaint(child)
-		}
-	}
 	switch {
 	case child.IsRepaintBoundary():
+		c.profilePaint(child, cb)
 		c.StopRecordingIfNeeded()
 		c.compositeChild(child, offset)
 	case cb.wasRepaintBoundary:
+		c.profilePaint(child, cb)
 		cb.layerHandle.SetLayer(nil)
+		cb.paintRec = nil
 		cb.paintWithContext(c, offset)
+		cb.paintVersion++
+	case c.reuse != nil:
+		// Deviation: a child that does not need paint has the operations of its last
+		// paint copied instead of painting again (SPEC §12.10, step 73.3).
+		c.paintChildReusing(child, cb, offset)
 	default:
+		c.profilePaint(child, cb)
 		cb.paintWithContext(c, offset)
+		cb.paintVersion++
 	}
 }
 
@@ -239,6 +254,10 @@ func (c *PaintingContext) startRecording() {
 	c.recorder = ui.NewPictureRecorder()
 	c.canvas = ui.NewCanvas(c.recorder)
 	c.containerLayer.Append(c.currentLayer)
+	if c.reuse != nil {
+		c.reuse.owner.paintSerial++
+		c.serial = c.reuse.owner.paintSerial
+	}
 }
 
 // AddCompositionCallback registers a callback on the container layer that runs
@@ -281,7 +300,16 @@ func (c *PaintingContext) StopRecordingIfNeeded() {
 			}
 		}
 	}
-	c.currentLayer.SetPicture(c.recorder.EndRecording())
+	picture := c.recorder.EndRecording()
+	c.currentLayer.SetPicture(picture)
+	if c.reuse != nil {
+		c.reuse.next = append(c.reuse.next, recordedPicture{serial: c.serial, list: picture.DisplayList()})
+		// A range that a render object being painted started in this picture does not
+		// end in it.
+		for i := range c.frames {
+			c.frames[i].broken = true
+		}
+	}
 	c.currentLayer = nil
 	c.recorder = nil
 	c.canvas = nil
@@ -329,6 +357,7 @@ func (c *PaintingContext) PushLayer(childLayer ContainerLayerLike, painter Paint
 	c.AppendLayer(childLayer)
 	childContext := NewPaintingContext(cl, childPaintBounds.OrElse(c.estimatedBounds))
 	childContext.debug = c.debug
+	childContext.reuse = c.reuse
 	painter(childContext, offset)
 	childContext.StopRecordingIfNeeded()
 }

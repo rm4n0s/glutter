@@ -184,3 +184,9 @@ Linux with `GLUTTER_RENDERER=gles` 4.0 → 2.0 ms of CPU a frame, on WebGL 2 in 
 Flutter's web build 957). The scene of 2,000 texts with one bar is unchanged with `gles` (3.3 ms) and on WebGL 2 (200 frames a
 second), and went from 3.2 to 2.9 ms with `vulkan`, because the search for a scroll no longer hashes the pictures of a frame that did
 not scroll (`docs/PERFORMANCE.md`, "`gles` and `webgl` keep the commands of a picture and scroll the kept frame").
+
+**A render object whose paint did not change keeps its recording** (step 73.3, measured against step 73.2 in one session). One bar
+among 2,000 texts without a `RepaintBoundary`: on Linux 2.58 → 1.68 ms of CPU a frame with `vulkan` (the goal was 2.2; with a
+`RepaintBoundary` 1.43, GTK 0.7) and 3.16 → 2.26 with `gles`; in Chromium 90 → 122 frames a second with WebGPU (the goal was 120;
+Flutter's web build 185) and 196 → 518 with WebGL 2. The scene with a `RepaintBoundary` and the list are unchanged
+(`docs/PERFORMANCE.md`, "A render object whose paint did not change keeps its recording").

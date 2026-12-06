@@ -281,6 +281,11 @@ type RenderObjectBase struct {
 	needsCompositedLayerUpdate bool
 	wasRepaintBoundary         bool
 	layerHandle                LayerHandle[ContainerLayerLike]
+	// paintRec is where the operations of the object's last paint are, so that the next paint of its repaint
+	// boundary can copy them while the object does not need paint, and paintVersion counts the paints of the object
+	// that were not copies (step 73.3, paint_reuse.go).
+	paintRec     *paintRecord
+	paintVersion uint32
 
 	debugDisposed         bool
 	debugDoingThisResize  bool
@@ -369,6 +374,7 @@ func (b *RenderObjectBase) Dispose() {
 			"object", foundation.DescribeIdentity(b.self)))
 	}
 	b.layerHandle.SetLayer(nil)
+	b.paintRec = nil
 	if foundation.DebugMode {
 		b.debugDisposed = true
 	}
@@ -658,6 +664,8 @@ func (b *RenderObjectBase) Detach() {
 			"object", foundation.DescribeIdentity(b.self)))
 	}
 	b.owner = nil
+	// What the object recorded belongs to the pictures of the tree it leaves (step 73.3).
+	b.paintRec = nil
 	if b.model != nil {
 		b.model.detachChildren()
 	}

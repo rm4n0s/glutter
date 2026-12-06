@@ -1328,3 +1328,52 @@ On WebGL 2 the list now draws more frames a second than on WebGPU (620), and nea
 was 400. The frame builder of `gles` also gives back, at the end of a window of 120 frames, the arrays of its frame that are four
 times larger than the most that a frame of the window used, as step 72.6 did for the explicit renderer; the GL buffers that the
 arrays are copied into come from the device's pool, which deletes those that 120 frames did not use.
+
+## A render object whose paint did not change keeps its recording (step 73.3)
+
+The scene of one bar among 2,000 texts (`benchmarks/ui`, `static`), without a `RepaintBoundary`: when the bar moves its boundary is
+the window, so before the step every frame painted the 4,047 render objects of the window again, to record a picture of 2,002
+operations of which two changed. Since the step a child that does not need paint, painted at the same offset under the same state of
+the canvas, has the operations of its last paint copied from the picture before (SPEC §7, "Decided in step 73.3"); a frame of the
+scene paints 6 render objects (`TestAFrameOfTheStaticScenePaintsFewRenderObjects`). Where a frame went, a CPU profile of 12 seconds on
+Linux with `vulkan` (the build of `step-73.2` and the step's, `benchmarks/ui/profile.sh`, the laptop in its low-power mode), and the
+same frame in WebAssembly under Node, the V8 of Chromium (`BenchmarkStaticFrame` of `benchmarks/ui/glutter`, 400 frames, its CPU
+profile; build, layout and paint, no renderer), in ms of a frame:
+
+| | Linux, 73.2 | Linux, 73.3 | WebAssembly, 73.2 | WebAssembly, 73.3 |
+|---|---|---|---|---|
+| CPU time of a frame (`run.sh`, three runs of 4 seconds) | 2.58 | 1.68 | | |
+| a frame of the framework (`BenchmarkStaticFrame`, natively and under Node) | 0.55 to 0.93 | 0.04 to 0.06 | 3.34 to 3.48 | 0.34 to 0.52 |
+| paint (`PipelineOwner.FlushPaint`) | 1.03 | 0.05 | 3.47 | 0.16 |
+| of which `RenderParagraph.Paint` | 0.56 | | 1.91 | 0.01 |
+| of which the groups made while recording (`Canvas.group`) | 0.22 | | 0.82 | |
+| of which the copies (`Canvas.AppendRecorded`) | | 0.03 | | 0.10 |
+| the renderer (`explicit.Renderer.draw`) | 0.73 | 0.97 | | |
+| the collector's background marking | 0.33 | 0.21 | | |
+| memory a frame allocates (`BenchmarkStaticFrame`) | 167 KB, 2,068 allocations | 54 KB, 65 allocations | | |
+
+The pictures are the same: 2,002 operations in 122 groups, with or without the copies; the renderer's share of the profile after the
+step is larger with the same pictures, which this step does not explain. In the page the paint was nine tenths of a frame of the
+framework. The same benchmark, step 73.2 against step 73.3, one session:
+
+| Scene | Linux `vulkan`, CPU ms a frame | Linux `gles`, CPU ms a frame | WebGPU in Chromium, frames a second | WebGL 2 in Chromium, frames a second |
+|---|---|---|---|---|
+| One bar among 2,000 texts | 2.58 → 1.68 | 3.16 → 2.26 | 90 → 122 | 196 → 518 |
+| The same with a `RepaintBoundary` around the bar | 1.43 → 1.43 (five runs) | 2.00 → 2.06 | 125 → 126 | 625 → 645 |
+| A list that scrolls | 1.82 → 1.78 | | 615 → 619 | 913 → 894 |
+
+The goals were 2.2 ms on Linux and 120 frames a second on WebGPU. Without a `RepaintBoundary` the scene now costs on Linux about what
+it costs with one (1.43 ms): the rest of a frame is the renderer, which draws the box of the bar in a picture recorded again
+(step 72.4). A copy keeps a record for each render object that is painted into its parent's picture (where its operations are, its
+offset and the state of the canvas): the memory of the app is the same (108 to 109 MB on Linux).
+
+How to measure:
+
+```
+# the framework alone, natively and in WebAssembly under Node (add node --cpu-prof for a profile)
+go test ./benchmarks/ui/glutter -run '^$' -bench StaticFrame -benchmem
+GOOS=js GOARCH=wasm go test -c -o bench.wasm ./benchmarks/ui/glutter
+node "$(go env GOROOT)/lib/wasm/wasm_exec_node.js" bench.wasm -test.run '^$' -test.bench StaticFrame
+
+# every render object paints, as in Flutter: GLUTTER_PAINT_REUSE=0; a debug build that checks every copy: GLUTTER_DEV_CHECK_PAINT_REUSE=1
+```

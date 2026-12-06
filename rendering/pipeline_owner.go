@@ -84,11 +84,14 @@ type PipelineOwner struct {
 	nodesNeedingCompositing []RenderObject
 	nodesNeedingPaint       []RenderObject
 	debugDoingPaint         bool
-	children                []*PipelineOwner
-	manifold                PipelineManifold
-	debugParent             *PipelineOwner
-	disallowRootNode        bool
-	semanticsListener       foundation.ListenerHandle
+	// paintSerial numbers the pictures that the painting contexts of the owner's repaint boundaries record (step
+	// 73.3, paint_reuse.go).
+	paintSerial       uint64
+	children          []*PipelineOwner
+	manifold          PipelineManifold
+	debugParent       *PipelineOwner
+	disallowRootNode  bool
+	semanticsListener foundation.ListenerHandle
 
 	onSemanticsOwnerCreated  func()
 	onSemanticsUpdate        semantics.SemanticsUpdateCallback

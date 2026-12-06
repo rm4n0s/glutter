@@ -7,6 +7,7 @@ import (
 	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/gestures"
 	"github.com/rm4n0s/glutter/internal/gpu/soft"
+	"github.com/rm4n0s/glutter/internal/renderingtest"
 	"github.com/rm4n0s/glutter/painting"
 	"github.com/rm4n0s/glutter/rendering"
 	"github.com/rm4n0s/glutter/ui"
@@ -403,7 +404,11 @@ func newTestOffsetLayerA() *testOffsetLayerA {
 
 func TestRenderObjectCanBecomeRepaintBoundary(t *testing.T) {
 	skipUnlessDebug(t)
-	h := newHarness(t)
+	// Flutter's counts: every child of a boundary that paints paints too (step 73.3
+	// copies the recording of a child that did not change).
+	debug := rendering.NewDebugOptions()
+	debug.DisablePaintReuse = true
+	h := renderingtest.New(t, renderingtest.Opts{Size: ui.Size{Width: 800, Height: 600}, Debug: debug})
 	child := newCondRepaintBoundary(false, nil)
 	box := newCondRepaintBoundary(false, child)
 	layout(t, h, box, layoutOpts{phase: phaseComposite})

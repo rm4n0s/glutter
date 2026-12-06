@@ -6,8 +6,11 @@ import (
 	"testing"
 	"time"
 
+	f "github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/gluttertest"
 	m "github.com/rm4n0s/glutter/material"
+	"github.com/rm4n0s/glutter/rendering"
+	w "github.com/rm4n0s/glutter/widgets"
 )
 
 // TestEveryScenePumps pumps each scene for some frames, so that the app keeps building
@@ -165,6 +168,70 @@ func TestParseStatCPUMs(t *testing.T) {
 			if got := parseStatCPUMs(tt.stat); got != tt.want {
 				t.Errorf("parseStatCPUMs = %v, want %v", got, tt.want)
 			}
+		})
+	}
+}
+
+// BenchmarkStaticFrame is a frame of the scene of 2,000 texts whose bar moved, without and with a RepaintBoundary
+// around the bar: the build, the layout and the paint of the frame and the scene made of its layers, with no renderer
+// (step 73.3). Under Node it is the framework in WebAssembly, in the V8 of Chromium.
+func BenchmarkStaticFrame(b *testing.B) {
+	for _, scene := range []string{"static", "staticrb"} {
+		b.Run(scene, func(b *testing.B) {
+			ts := gluttertest.New(b, gluttertest.Opts{Size: m.Size{Width: 1280, Height: 800}})
+			meter := &meter{now: time.Now, cpuMs: func() float64 { return 0 }, rssMB: func() float64 { return 0 }}
+			ts.PumpWidget(newApp(scene, meter))
+			for i := 0; i < 30; i++ {
+				ts.Pump(16 * time.Millisecond)
+			}
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				ts.Pump(16 * time.Millisecond)
+			}
+			b.StopTimer()
+			ts.PumpWidget(m.NewSizedBox(nil))
+		})
+	}
+}
+
+// TestAFrameOfTheStaticScenePaintsFewRenderObjects counts the render objects that paint in a frame of the scene of
+// 2,000 texts whose bar moved, without a RepaintBoundary: those between the bar and the window, since the texts that
+// did not change keep their recording (step 73.3; a debug build, which calls OnProfilePaint).
+func TestAFrameOfTheStaticScenePaintsFewRenderObjects(t *testing.T) {
+	if !f.DebugMode {
+		t.Skip("OnProfilePaint is called by debug builds only")
+	}
+	tests := []struct {
+		name  string
+		reuse bool
+		most  int
+		least int
+	}{
+		{"the recordings kept", true, 49, 1},
+		{"every render object painted", false, 1 << 30, 4000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			debug := w.NewDebugOptions()
+			paints := 0
+			debug.Rendering.OnProfilePaint = func(rendering.RenderObject) { paints++ }
+			ts := gluttertest.New(t, gluttertest.Opts{Size: m.Size{Width: 1280, Height: 800}, Debug: debug})
+			// After New, which reads GLUTTER_PAINT_REUSE and GLUTTER_DEV_CHECK_PAINT_REUSE: the check
+			// paints every child that would be copied.
+			ro := ts.Binding.DebugOptions().Rendering
+			ro.DisablePaintReuse, ro.CheckPaintReuse = !tt.reuse, false
+			meter := &meter{now: time.Now, cpuMs: func() float64 { return 0 }, rssMB: func() float64 { return 0 }}
+			ts.PumpWidget(newApp("static", meter))
+			for i := 0; i < 5; i++ {
+				ts.Pump(16 * time.Millisecond)
+			}
+			paints = 0
+			ts.Pump(16 * time.Millisecond)
+			if paints > tt.most || paints < tt.least {
+				t.Errorf("a frame painted %d render objects, want between %d and %d", paints, tt.least, tt.most)
+			}
+			ts.PumpWidget(m.NewSizedBox(nil))
 		})
 	}
 }

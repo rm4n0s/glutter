@@ -118,12 +118,17 @@ func (p *inputBorderPainter) Paint(canvas *ui.Canvas, size ui.Size) {
 
 // ShouldRepaint is true when anything that is painted changed.
 //
+// Deviation: Flutter's does not compare the fill color and the hover colors, which a
+// paint of its parent's boundary hides there; a render object that does not need paint
+// keeps its recording here (step 73.3, SPEC §12.10), so a fill that changes (the error
+// state of a text field) is compared too.
+//
 // Flutter: material/input_decorator.dart _InputBorderPainter.shouldRepaint
 func (p *inputBorderPainter) ShouldRepaint(old rendering.CustomPainter) bool {
 	o := old.(*inputBorderPainter)
 	return p.borderAnimation != o.borderAnimation || p.hoverAnimation != o.hoverAnimation || p.gapAnimation != o.gapAnimation ||
 		!foundation.ValuesEqual(p.border, o.border) || p.gap != o.gap && (p.gap.start != o.gap.start || p.gap.extent != o.gap.extent) ||
-		p.textDirection != o.textDirection
+		p.textDirection != o.textDirection || p.fillColor != o.fillColor || p.hoverBegin != o.hoverBegin || p.hoverEnd != o.hoverEnd
 }
 
 // HitTest defers to the default.

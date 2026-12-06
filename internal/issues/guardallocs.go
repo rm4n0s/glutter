@@ -121,6 +121,11 @@ func measureGuardTree(name string) GuardAllocsCase {
 		s.Pump()
 		frame := func() {
 			if name == GuardAllocsPaint {
+				// Every leaf, not only the parent: since step 73.3 a leaf that does not need
+				// paint has its last recording copied, and its paint would not run.
+				for _, l := range leaves {
+					l.AsRenderObject().MarkNeedsPaint()
+				}
 				parent.MarkNeedsPaint()
 				s.Owner.FlushPaint()
 				return

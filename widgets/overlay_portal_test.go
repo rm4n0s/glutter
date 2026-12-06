@@ -1321,6 +1321,8 @@ func (r *paintRecorder) Paint(context *rendering.PaintingContext, offset ui.Offs
 
 func TestOverlayPortalGlobalKeyReparentingPaintOrder(t *testing.T) {
 	ts := gluttertest.New(t, gluttertest.Opts{})
+	// Flutter's test counts paints: every render object paints, as in Flutter (step 73.3).
+	ts.Binding.DebugOptions().Rendering.DisablePaintReuse = true
 	c1, c2, c3, c4 := portalControllers()
 	outerKey := NewGlobalKey[State](GlobalKeyOpts{DebugLabel: "Original Outer Widget"})
 	innerKey := NewGlobalKey[State](GlobalKeyOpts{DebugLabel: "Original Inner Widget"})
@@ -1521,6 +1523,8 @@ func TestOverlayPortalSafeToMoveTheOverlayChildToAnotherOverlayAndRemoveTheOldOn
 
 func TestOverlayPortalPaintOrderShowBringsToTop(t *testing.T) {
 	ts := gluttertest.New(t, gluttertest.Opts{})
+	// Flutter's test counts paints: every render object paints, as in Flutter (step 73.3).
+	ts.Binding.DebugOptions().Rendering.DisablePaintReuse = true
 	c1, c2, _, _ := portalControllers()
 	c1.Hide()
 	var log []string

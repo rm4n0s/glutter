@@ -11634,6 +11634,11 @@ type TableRow = widgets.TableRow
 // Flutter: widgets.dart TableRowOpts
 type TableRowOpts = widgets.TableRowOpts
 
+// TagGoErrUndelivered is widgets.TagGoErrUndelivered.
+//
+// Flutter: widgets.dart TagGoErrUndelivered
+const TagGoErrUndelivered = widgets.TagGoErrUndelivered
+
 // TagPointerLockDenied is widgets.TagPointerLockDenied.
 //
 // Flutter: widgets.dart TagPointerLockDenied
@@ -14505,6 +14510,13 @@ func DecorationLerp(a painting.Decoration, b painting.Decoration, t float64) pai
 	return painting.DecorationLerp(a, b, t)
 }
 
+// DecorationsEqual is painting.DecorationsEqual.
+//
+// Flutter: painting.dart DecorationsEqual
+func DecorationsEqual(a painting.Decoration, b painting.Decoration) bool {
+	return painting.DecorationsEqual(a, b)
+}
+
 // DefaultFontSize is painting.DefaultFontSize.
 //
 // Flutter: painting.dart DefaultFontSize
@@ -16507,10 +16519,20 @@ const BrightnessUnspecified = ui.BrightnessUnspecified
 // Flutter: dart:ui Canvas
 type Canvas = ui.Canvas
 
+// CanvasMark is ui.CanvasMark.
+//
+// Flutter: dart:ui CanvasMark
+type CanvasMark = ui.CanvasMark
+
 // CanvasOpts is ui.CanvasOpts.
 //
 // Flutter: dart:ui CanvasOpts
 type CanvasOpts = ui.CanvasOpts
+
+// CanvasState is ui.CanvasState.
+//
+// Flutter: dart:ui CanvasState
+type CanvasState = ui.CanvasState
 
 // Clip is ui.Clip.
 //

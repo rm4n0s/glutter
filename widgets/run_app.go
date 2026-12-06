@@ -4,6 +4,7 @@ import (
 	"context"
 	"io/fs"
 	"log/slog"
+	"os"
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/foundation"
@@ -298,6 +299,7 @@ func startApp(ctx context.Context, d *ui.PlatformDispatcher, app Widget, wrap bo
 		Logger: o.Logger, Painting: po,
 	})
 	d.IsIdle = b.IsIdle
+	b.debug.Rendering.ApplyPaintReuseEnv(os.Getenv)
 	if wrap && d.ImplicitView() == nil {
 		return nil, errors.New(tagImplicitViewMissing, "the platform did not provide the implicit view that RunApp shows the app in")
 	}

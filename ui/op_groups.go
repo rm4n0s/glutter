@@ -155,16 +155,13 @@ func (c *Canvas) closeGroup(end int) {
 	*g = groupMaker{start: end}
 }
 
-// endGroups closes the last group and returns the groups to keep: none for a picture of a few
-// operations or of one group.
-func (c *Canvas) endGroups() []OpGroup {
+// endGroups closes the last group and returns every group, and whether the renderers are to see them: not for a
+// picture of a few operations or of one group.
+func (c *Canvas) endGroups() ([]OpGroup, bool) {
 	c.closeGroup(len(c.ops))
 	groups := c.groups
 	c.groups = nil
-	if len(c.ops) < groupMinOps || len(groups) < 2 {
-		return nil
-	}
-	return groups
+	return groups, len(c.ops) >= groupMinOps && len(groups) >= 2
 }
 
 // Groups returns the groups of operations that the canvas made while it recorded the list, in

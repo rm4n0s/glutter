@@ -110,6 +110,19 @@ type DebugOptions struct {
 	// DisableOpacityLayers makes the opacity layers not fade
 	// (debugDisableOpacityLayers).
 	DisableOpacityLayers bool
+	// DisablePaintReuse makes every render object paint whenever its repaint boundary paints, as Flutter does: by
+	// default a child that does not need paint, painted at the same offset under the same transform and clip, has the
+	// operations of its last paint copied instead (SPEC §7, step 73.3). It is read in every build mode; the engine
+	// sets it when GLUTTER_PAINT_REUSE is 0.
+	//
+	// Flutter: no counterpart
+	DisablePaintReuse bool
+	// CheckPaintReuse paints every child whose operations would be copied, and panics with the tag
+	// PaintReuseMismatch, naming the render object, when they differ from those of its last paint: a render object
+	// that paints from state that MarkNeedsPaint does not cover (debug builds only; GLUTTER_DEV_CHECK_PAINT_REUSE=1).
+	//
+	// Flutter: no counterpart
+	CheckPaintReuse bool
 	// Print writes a line of debug output; the default is fmt.Println
 	// (debugPrint).
 	Print func(string)
