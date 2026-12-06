@@ -81,9 +81,21 @@ type frameBuilder struct {
 	w, h int
 	// part is the part of the surface that the frame draws again: the whole of it, or the box of what changed
 	// (SPEC §9.1, "Damage"); what is drawn at the top level is cut to it.
-	part  image.Rectangle
-	skip  bool // unsupported commands are skipped and counted instead of failing
-	frame frame
+	part image.Rectangle
+	// boxes, when there are more than one, are the rectangles of part that the frame draws (a frame that scrolled, step 73.2):
+	// each gets the background, and a draw at the top level is made once for each box it reaches, with the box as its scissor
+	// (its quads are those of a whole frame, as in a frame that draws a part). A layer at the top level sets boxesFailed, and
+	// the renderer builds the frame again with the part only.
+	boxes       []image.Rectangle
+	boxesFailed bool
+	skip        bool // unsupported commands are skipped and counted instead of failing
+	frame       frame
+	// frames is the number of frames of the window of shrinkWindow frames so far, and peakData and peakCalls the most that one
+	// of them put in the frame's data and calls: at the end of the window, an array four times larger than that is given back
+	// (step 73.2, as step 72.6 does for the explicit renderer).
+	frames    int
+	peakData  [numPipelines]int
+	peakCalls int
 	// res holds the caches that paths, clip shapes and images need; without it
 	// (in tests of the builder alone) they are unsupported.
 	res   *resources
@@ -120,6 +132,7 @@ type frameBuilder struct {
 // before it: the data of the pipelines, the draw calls, the paint specs and the contexts.
 // What a frame holds is copied to GL before the next frame starts building.
 func (b *frameBuilder) reset(w, h int, skip bool, res *resources) {
+	b.shrink()
 	for i := range b.frame.data {
 		b.frame.data[i] = b.frame.data[i][:0]
 	}
@@ -135,6 +148,7 @@ func (b *frameBuilder) reset(w, h int, skip bool, res *resources) {
 	clear(b.reasons)
 	b.w, b.h, b.skip, b.res = w, h, skip, res
 	b.part = image.Rect(0, 0, w, h)
+	b.boxes, b.boxesFailed = b.boxes[:0], false
 	b.cache = nil
 	b.stats = FrameStats{}
 	b.skipping, b.seq, b.culled, b.depth = 0, 0, 0, 0
@@ -142,6 +156,36 @@ func (b *frameBuilder) reset(w, h int, skip bool, res *resources) {
 
 // maxInternedSpecs is how many paint specs the table of a builder holds between frames.
 const maxInternedSpecs = 1024
+
+// shrinkWindow is the number of frames over which the builder watches the most that its arrays held, and the number of frames
+// without a scroll after which a surface gives back the framebuffer that its scrolls move pixels through.
+const shrinkWindow = 120
+
+// shrink gives back, at the end of a window of shrinkWindow frames, the arrays of the frame that are four times larger than the
+// most that a frame of the window put in them, so that a quiet app does not keep the memory of its largest frame for good. It is
+// called before the frame that was built last is cleared. The GL buffers that the data is copied into come from the device's
+// pool, which deletes those that no frame used for a while (Device.Trim).
+func (b *frameBuilder) shrink() {
+	b.frames++
+	for i := range b.frame.data {
+		b.peakData[i] = max(b.peakData[i], len(b.frame.data[i]))
+	}
+	b.peakCalls = max(b.peakCalls, len(b.frame.calls))
+	if b.frames < shrinkWindow {
+		return
+	}
+	const floor = minBufferSize / 4 // floats
+	for i := range b.frame.data {
+		if cap(b.frame.data[i]) > floor && cap(b.frame.data[i]) >= 4*b.peakData[i] {
+			b.frame.data[i] = nil
+		}
+	}
+	if cap(b.frame.calls) > 64 && cap(b.frame.calls) >= 4*b.peakCalls {
+		clear(b.frame.calls)
+		b.frame.calls = nil
+	}
+	b.frames, b.peakData, b.peakCalls = 0, [numPipelines]int{}, 0
+}
 
 // context returns the shape context of the command, one level deeper than the draw that is
 // running.
@@ -199,6 +243,10 @@ type FrameStats struct {
 	// window and 0 when the frame was presented whole. Both are 0 unless
 	// RendererOpts.Damage is set and the display can swap with damage.
 	DamagedPixels, DamageRects int
+	// PicturesMoved is the number of pictures whose kept commands were moved instead of made again (gpu.KeptCommands, step
+	// 73.2), and Scrolled says that the frame moved the pixels of the last frame and drew what came into view (gpu.FindScroll).
+	PicturesMoved int
+	Scrolled      bool
 	// Unsupported lists the features that caused skipped commands, once each.
 	Unsupported []string
 }
@@ -245,6 +293,9 @@ func (b *frameBuilder) command(c gpu.Command) error {
 			b.culled++
 			return nil
 		}
+		if len(b.boxes) > 1 && len(b.layers) == 0 {
+			b.boxesFailed = true
+		}
 		return b.beginLayer(c)
 	case gpu.CommandEndLayer:
 		switch {
@@ -268,7 +319,13 @@ func (b *frameBuilder) command(c gpu.Command) error {
 		b.stats.Drawn++
 		return nil
 	}
-	drawn, err := b.draw(c)
+	var drawn bool
+	var err error
+	if len(b.boxes) > 1 && len(b.layers) == 0 {
+		drawn, err = b.drawInBoxes(c)
+	} else {
+		drawn, err = b.draw(c)
+	}
 	if err != nil {
 		return err
 	}

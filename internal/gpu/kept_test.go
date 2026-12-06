@@ -141,3 +141,53 @@ func TestKeptCommandsAreThoseOfAFreshFlatten(t *testing.T) {
 		t.Errorf("%d pictures are kept after a frame that drew none", n)
 	}
 }
+
+// TestAKeptPictureOutsideThePartIsLeftOut: a kept picture whose draws all have bounds is left out
+// whole when its box does not reach the part that a frame draws, and otherwise gives the draws of
+// a fresh flatten that reach the part (step 73.2).
+func TestAKeptPictureOutsideThePartIsLeftOut(t *testing.T) {
+	const w, h = gputest.PartialWidth, gputest.PartialHeight
+	rec := ui.NewPictureRecorder()
+	c := ui.NewCanvas(rec)
+	for i := range 50 {
+		c.DrawRect(ui.NewRectFromLTWH(float64(i%10)*20, float64(i/10)*20, 18, 18), gputest.FillPaint(0xFF000000|uint32(i)*0x10101))
+	}
+	pic := rec.EndRecording()
+	scene := func(dy float64) *ui.Scene {
+		b := ui.NewSceneBuilder()
+		b.AddPicture(ui.Offset{Dx: 10, Dy: dy}, pic)
+		return b.Build()
+	}
+	tests := []struct {
+		name  string
+		dy    float64
+		part  ui.Rect
+		draws int // the draws of the kept picture
+	}{
+		{name: "a part below the picture", dy: 10, part: ui.NewRectFromLTWH(0, 300, 100, 20), draws: 0},
+		{name: "a part that reaches one square", dy: 10, part: ui.NewRectFromLTWH(15, 15, 4, 4), draws: 1},
+		{name: "the picture moved onto the part", dy: 290, part: ui.NewRectFromLTWH(0, 300, 100, 20), draws: 10},
+		{name: "the whole surface", dy: 10, part: ui.NewRectFromLTWH(0, 0, w, h), draws: 50},
+	}
+	kept := gpu.NewKeptCommands()
+	// Two frames make the picture kept.
+	for range 2 {
+		if _, err := gpu.Flatten(scene(10), gpu.FlattenOpts{Bounds: ui.NewRectFromLTWH(0, 0, w, h), Kept: kept}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l, err := gpu.Flatten(scene(tt.dy), gpu.FlattenOpts{Bounds: ui.NewRectFromLTWH(0, 0, w, h), Part: tt.part, Kept: kept})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if kept.Reused != 1 {
+				t.Fatalf("%d pictures had their commands moved, want 1", kept.Reused)
+			}
+			if n := len(l.Commands); n != tt.draws {
+				t.Errorf("%d commands, want %d", n, tt.draws)
+			}
+		})
+	}
+}

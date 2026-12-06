@@ -37,6 +37,13 @@ type RendererOpts struct {
 	// from the frame before it into that texture, and the texture is copied to the window. It costs a
 	// walk of the scene's layers for each frame, the copy, and a texture of the size of each window.
 	Partial bool
+	// NoKeptCommands flattens every picture of every frame, where a picture of the last frame drawn again under a translation by
+	// whole pixels may otherwise have its commands moved (gpu.KeptCommands, step 73.2). The tests compare the two.
+	NoKeptCommands bool
+	// NoScroll draws the part of a frame that changed, where a frame of Partial whose only change is that the pictures in one clip
+	// moved by whole pixels may otherwise move the pixels of the last frame and draw what came into view (gpu.FindScroll, step
+	// 73.2). The tests compare the two.
+	NoScroll bool
 	// SkipUnsupported makes Render leave out what the renderer cannot draw yet,
 	// and count it in LastFrame, instead of failing with GLNotImplemented. The
 	// development examples use it to show what works.
@@ -92,6 +99,8 @@ type Renderer struct {
 	cacheAfter int           // RendererOpts.RasterCacheAfter
 	damage     bool          // RendererOpts.Damage
 	partial    bool          // RendererOpts.Partial
+	noKept     bool          // RendererOpts.NoKeptCommands
+	noScroll   bool          // RendererOpts.NoScroll
 	reject     bool          // RendererOpts.RejectSoftware
 	closed     bool
 	// The GPUDevice of package gpu (RendererOpts.GPUDevice): wantDevice is the option, gpuDev the device
@@ -121,6 +130,22 @@ type glSurface struct {
 	// of the surface, which a frame draws into and which is then copied to the window. Nil until the
 	// first frame, and after a lost context.
 	frame *Framebuffer
+	// kept are the commands of the pictures of the last frame (gpu.KeptCommands, step 73.2).
+	kept *gpu.KeptCommands
+	// scene is the scene of the last frame, and pixelsKept says that frame holds its pixels, so that a frame that only scrolled
+	// moves them (gpu.FindScroll); scratch is the framebuffer they are moved through (OpenGL ES does not copy between overlapping
+	// parts of one framebuffer), as large as the largest part moved, and sinceScroll the frames since the last that scrolled:
+	// after shrinkWindow of them the scratch framebuffer is deleted.
+	scene       *ui.Scene
+	pixelsKept  bool
+	scratch     *Framebuffer
+	sinceScroll int
+}
+
+// invalidate makes the next frame of the surface draw whole and not move the pixels of the last one.
+func (s *glSurface) invalidate() {
+	s.tracker.Invalidate()
+	s.scene, s.pixelsKept = nil, false
 }
 
 // Destroy releases the EGL surface and the texture of its last frame; doing it twice is safe.
@@ -129,6 +154,7 @@ type glSurface struct {
 func (s *glSurface) Destroy() {
 	delete(s.r.surfaces, s)
 	s.dropFrame()
+	s.dropScratch()
 	s.surface.Destroy()
 }
 
@@ -139,6 +165,15 @@ func (s *glSurface) dropFrame() {
 		s.r.ctx.dev.ReleaseFramebuffer(s.frame)
 	}
 	s.frame = nil
+	s.scene, s.pixelsKept = nil, false
+}
+
+// dropScratch deletes the framebuffer that the scrolls of the surface move pixels through.
+func (s *glSurface) dropScratch() {
+	if s.scratch != nil && s.r.ctx != nil && s.r.ctx.dev != nil {
+		s.r.ctx.dev.deleteFramebuffer(s.scratch)
+	}
+	s.scratch = nil
 }
 
 func newRenderer(open func(gpu.SurfaceHandle) (*Context, *Surface, error), opts ...RendererOpts) *Renderer {
@@ -170,6 +205,8 @@ func newRenderer(open func(gpu.SurfaceHandle) (*Context, *Surface, error), opts 
 		cacheAfter: after,
 		damage:     len(opts) == 1 && opts[0].Damage,
 		partial:    o.Partial,
+		noKept:     o.NoKeptCommands,
+		noScroll:   o.NoScroll,
 		bg:         bg,
 		reject:     len(opts) == 1 && opts[0].RejectSoftware,
 		open:       open,
@@ -255,7 +292,7 @@ func (r *Renderer) Attach(h gpu.SurfaceHandle) (gpu.Surface, error) {
 			return nil, err
 		}
 	}
-	gs := &glSurface{r: r, surface: s, tracker: gpu.NewDamageTracker()}
+	gs := &glSurface{r: r, surface: s, tracker: gpu.NewDamageTracker(), kept: gpu.NewKeptCommands()}
 	gs.tracker.TextureVersion = r.textureVersion
 	r.surfaces[gs] = struct{}{}
 	return gs, nil
@@ -297,7 +334,7 @@ func (r *Renderer) render(s gpu.Surface, scene *ui.Scene, size ui.Size, capture 
 		// The browser took the context: there is nothing to draw with and nothing to show.
 		// The frame after its restoration is drawn whole, and the GPU device went with it.
 		r.loseDevice()
-		gs.tracker.Invalidate()
+		gs.invalidate()
 		if capture {
 			return nil, errors.New(tagWebGLContextLost, "the WebGL context is lost; the next frame is drawn when the browser restores it")
 		}
@@ -325,42 +362,68 @@ func (r *Renderer) render(s gpu.Surface, scene *ui.Scene, size ui.Size, capture 
 		gs.dropFrame()
 		fb, err := d.AcquireFramebuffer(w, h, false)
 		if err != nil {
-			gs.tracker.Invalidate()
+			gs.invalidate()
 			return nil, err
 		}
 		gs.frame = fb
 		// What the new texture holds is nothing of the frame before.
-		gs.tracker.Invalidate()
+		gs.invalidate()
 	}
 	var dmg gpu.Damage
 	if useDamage || r.partial {
 		dmg = gs.tracker.Update(scene, w, h)
 	}
 	part := whole
+	sd := sceneDraw{useCache: true}
 	if r.partial && scene != nil {
 		part = r.part(dmg, w, h)
+		if r.damageScroll(gs, scene, w, h, &part, &sd) {
+			dmg.Rects = sd.damage
+		}
 		d.BindFramebuffer(gs.frame)
 	} else {
 		d.BindFramebuffer(nil)
 	}
+	if r.partial {
+		gs.scene, gs.pixelsKept = scene, false
+	}
+	if !r.noKept {
+		sd.kept = gs.kept
+	}
 	d.SetScissor(false, 0, 0, 0, 0)
 	d.ColorMask(true, true, true, true)
 	d.Viewport(0, 0, w, h)
-	if part == whole {
+	if part == whole && sd.move == nil {
+		// A frame that moves the kept pixels fills its boxes with the background instead (their box may be the whole surface: the
+		// strip that came into view at the bottom and the row that left at the top).
 		r.ctx.Clear(r.background[0], r.background[1], r.background[2], r.background[3])
 	}
-	if err := r.drawScene(scene, w, h, true, part); err != nil {
-		gs.tracker.Invalidate()
+	sd.part = part
+	scrolled, err := r.drawSceneWith(scene, w, h, sd)
+	if err != nil {
+		gs.invalidate()
 		return nil, err
 	}
+	if sd.move != nil && !scrolled {
+		// A layer in a frame of boxes: the frame was drawn whole instead.
+		part, dmg = whole, gpu.Damage{Full: true}
+	}
 	if r.partial {
+		gs.sinceScroll++
+		if scrolled {
+			gs.sinceScroll = 0
+		} else if gs.sinceScroll >= shrinkWindow && gs.scratch != nil {
+			gs.dropScratch()
+		}
 		if r.last.AtlasFull > 0 {
 			// What was left out is drawn in the next frame, whatever changes in it.
-			gs.tracker.Invalidate()
+			gs.invalidate()
+		} else {
+			gs.pixelsKept = true
 		}
 		d.BlitToWindow(gs.frame, w, h)
 		r.last.DamagedPixels, r.last.DamageRects = w*h, 0
-		if part != whole {
+		if part != whole || scrolled {
 			rects := dmg.Rects
 			if len(rects) == 0 {
 				rects = []image.Rectangle{part} // nothing changed: a pixel was drawn
@@ -422,9 +485,9 @@ func (r *Renderer) recover() error {
 		r.cache = newLayerCache(r.cacheAfter)
 	}
 	for s := range r.surfaces {
-		// The texture of the last frame went with the context: it is forgotten, not released.
-		s.frame = nil
-		s.tracker.Invalidate()
+		// The texture of the last frame and the scratch framebuffer went with the context: they are forgotten, not released.
+		s.frame, s.scratch = nil, nil
+		s.invalidate()
 	}
 	return nil
 }
@@ -451,11 +514,68 @@ func (r *Renderer) part(dmg gpu.Damage, w, h int) image.Rectangle {
 	return part.Intersect(whole)
 }
 
+// damageScroll says whether the frame of the scene only scrolled from the last frame of the surface, whose pixels it keeps
+// (gpu.FindScroll), and the boxes it draws then cover fewer pixels than part: it then sets part to their box and sd to draw them
+// after moving the kept pixels. The rules of the explicit renderer apply: a background that is neither opaque nor fully transparent
+// keeps no pixels, and boxes that cover most of the surface draw it whole.
+func (r *Renderer) damageScroll(gs *glSurface, scene *ui.Scene, w, h int, part *image.Rectangle, sd *sceneDraw) bool {
+	if r.noScroll || !gs.pixelsKept || (r.bg.A != 0 && r.bg.A != 1) {
+		return false
+	}
+	s, ok := gpu.FindScroll(gs.scene, scene, w, h)
+	if !ok {
+		return false
+	}
+	boxes, area, ok := s.Boxes(w, h)
+	if !ok || area >= part.Dx()*part.Dy() {
+		return false
+	}
+	p := boxes[0]
+	damage := []image.Rectangle{s.Clip}
+	for _, rc := range boxes {
+		p = p.Union(rc)
+		if !rc.In(s.Clip) {
+			damage = append(damage, rc)
+		}
+	}
+	*part = p
+	sd.boxes, sd.damage = boxes, damage
+	// A frame of boxes draws each draw once for each box, which a group of the raster cache cannot be: it draws the layer's contents.
+	sd.useCache = len(boxes) < 2
+	sd.move = func() error { return r.moveKept(gs, s, w, h) }
+	return true
+}
+
+// moveKept moves the pixels of the last frame inside the clip of a scroll, through the scratch framebuffer of the surface (OpenGL
+// ES copies between two framebuffers, not between overlapping parts of one).
+func (r *Renderer) moveKept(gs *glSurface, s gpu.Scroll, w, h int) error {
+	delta := image.Pt(s.DX, s.DY)
+	dst := s.Clip.Intersect(s.Clip.Add(delta)).Intersect(image.Rect(0, 0, w, h))
+	if dst.Empty() {
+		return nil
+	}
+	d := r.ctx.dev
+	if gs.scratch == nil || gs.scratch.Width() < dst.Dx() || gs.scratch.Height() < dst.Dy() {
+		sw, sh := dst.Dx(), dst.Dy()
+		if gs.scratch != nil {
+			sw, sh = max(sw, gs.scratch.Width()), max(sh, gs.scratch.Height())
+			gs.dropScratch()
+		}
+		f, err := d.AcquireFramebuffer(sw, sh, false)
+		if err != nil {
+			return err
+		}
+		gs.scratch = f
+	}
+	d.MovePixels(gs.frame, gs.scratch, dst.Sub(delta), dst.Min)
+	return nil
+}
+
 // swapOrForget returns the error of a swap, after forgetting the surface's last frame
 // if it failed: what the compositor shows is then not that frame.
 func (r *Renderer) swapOrForget(gs *glSurface, err error) error {
 	if err != nil {
-		gs.tracker.Invalidate()
+		gs.invalidate()
 	}
 	return err
 }
@@ -466,7 +586,7 @@ func (r *Renderer) swapOrForget(gs *glSurface, err error) error {
 // Flutter: no counterpart
 func (r *Renderer) Invalidate(s gpu.Surface) {
 	if gs, ok := s.(*glSurface); ok && gs.r == r {
-		gs.tracker.Invalidate()
+		gs.invalidate()
 	}
 }
 

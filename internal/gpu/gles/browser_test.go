@@ -795,12 +795,26 @@ func TestBrowserAViewKeepsDrawingWhenItsOverlaysComeAndGo(t *testing.T) {
 // same draw in a whole frame (only the scissor is the part's): with quads cut to the part, the browsers' drivers interpolated a few
 // pixels a level away.
 func TestBrowserPartialFramesAreWholeFrames(t *testing.T) {
+	browserPartialFrames(t, "partial")
+}
+
+// TestBrowserScrolledFramesAreWholeFrames: the same with the 120 frames of gputest.ScrollFrames, a list that scrolls, in which the
+// renderer that draws by parts moves the kept commands of the rows and the pixels of the last frame, against one that flattens every
+// picture of every frame (step 73.2).
+func TestBrowserScrolledFramesAreWholeFrames(t *testing.T) {
+	browserPartialFrames(t, "scroll")
+}
+
+// browserPartialFrames runs the mode partial or scroll of glwebtest in each browser and checks what it saw.
+func browserPartialFrames(t *testing.T, mode string) {
 	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
 		var res struct {
 			Runs []struct {
 				CacheAfter int `json:"cacheAfter"`
 				Frames     int `json:"frames"`
 				Partial    int `json:"partial"`
+				Scrolled   int `json:"scrolled"`
+				Moved      int `json:"moved"`
 				Differ     []struct {
 					Frame  int       `json:"frame"`
 					Diff   diffStats `json:"diff"`
@@ -812,7 +826,7 @@ func TestBrowserPartialFramesAreWholeFrames(t *testing.T) {
 				Error        string    `json:"error"`
 			} `json:"runs"`
 		}
-		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"partial"}}, 8*time.Minute), &res); err != nil {
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {mode}}, 8*time.Minute), &res); err != nil {
 			t.Fatal(err)
 		}
 		if len(res.Runs) != 2 {
@@ -823,15 +837,24 @@ func TestBrowserPartialFramesAreWholeFrames(t *testing.T) {
 				t.Errorf("cache after %d: %s", run.CacheAfter, run.Error)
 				continue
 			}
-			t.Logf("cache after %d: %d of %d frames drew a part; against the frames drawn into the canvas %+v", run.CacheAfter, run.Partial, run.Frames, run.Canvas)
+			t.Logf("cache after %d: %d of %d frames drew a part, %d scrolled, %d pictures moved; against the frames drawn into the canvas %+v",
+				run.CacheAfter, run.Partial, run.Frames, run.Scrolled, run.Moved, run.Canvas)
 			if run.Canvas.Max != 0 {
 				t.Errorf("cache after %d: the frames differ from those drawn whole into the canvas by up to %d levels", run.CacheAfter, run.Canvas.Max)
 			}
 			for _, d := range run.Differ {
 				t.Errorf("cache after %d, frame %d differs from the whole frame: %+v; x, y, by parts, whole: %v", run.CacheAfter, d.Frame, d.Diff, d.Sample)
 			}
-			if run.Partial < run.Frames/2 {
-				t.Errorf("cache after %d: only %d of %d frames drew a part", run.CacheAfter, run.Partial, run.Frames)
+			switch mode {
+			case "scroll":
+				// Most frames move by whole pixels; the one after the restored context draws whole.
+				if run.Scrolled < 3*run.Frames/4 || run.Moved < 100 {
+					t.Errorf("cache after %d: %d of %d frames scrolled, %d pictures moved", run.CacheAfter, run.Scrolled, run.Frames, run.Moved)
+				}
+			default:
+				if run.Partial < run.Frames/2 {
+					t.Errorf("cache after %d: only %d of %d frames drew a part", run.CacheAfter, run.Partial, run.Frames)
+				}
 			}
 			if run.Restored != 1 || run.AfterRestore != gputest.PartialWidth*gputest.PartialHeight {
 				t.Errorf("cache after %d: restored %d times, the frame after it drew %d pixels", run.CacheAfter, run.Restored, run.AfterRestore)

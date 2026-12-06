@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"image"
 	"sort"
 	"strings"
 	"time"
@@ -452,6 +453,27 @@ func (d *Device) BlitToWindow(f *Framebuffer, w, h int) {
 	d.gl.blitFramebuffer(0, 0, int32(w), int32(h), 0, 0, int32(w), int32(h), glColorBufferBit, glNearest)
 	d.gl.bindFramebuffer(glFramebuffer, 0)
 	d.state.framebuffer = 0
+}
+
+// MovePixels copies the pixels of src, a rectangle of the framebuffer f from its top left, to the place whose top left is dst,
+// through the framebuffer scratch, which is at least as large as src (a blit cannot read and write overlapping parts of one
+// framebuffer). f is bound afterwards, and the scissor test is turned off.
+//
+// Flutter: no counterpart
+func (d *Device) MovePixels(f, scratch *Framebuffer, src image.Rectangle, dst image.Point) {
+	d.SetScissor(false, 0, 0, 0, 0)
+	w, h := int32(src.Dx()), int32(src.Dy())
+	// GL counts rows from the bottom.
+	sx, sy := int32(src.Min.X), int32(f.h-src.Max.Y)
+	dx, dy := int32(dst.X), int32(f.h-dst.Y)-h
+	d.gl.bindFramebuffer(glReadFramebuffer, f.id)
+	d.gl.bindFramebuffer(glDrawFramebuffer, scratch.id)
+	d.gl.blitFramebuffer(sx, sy, sx+w, sy+h, 0, 0, w, h, glColorBufferBit, glNearest)
+	d.gl.bindFramebuffer(glReadFramebuffer, scratch.id)
+	d.gl.bindFramebuffer(glDrawFramebuffer, f.id)
+	d.gl.blitFramebuffer(0, 0, w, h, dx, dy, dx+w, dy+h, glColorBufferBit, glNearest)
+	d.gl.bindFramebuffer(glFramebuffer, f.id)
+	d.state.framebuffer = f.id
 }
 
 // bindFramebufferID binds a framebuffer for drawing and reading; 0 is the window's.

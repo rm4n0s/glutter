@@ -105,3 +105,47 @@ func pixDiff(a, b []byte, w int) string {
 	}
 	return fmt.Sprintf("%d pixels in x %d..%d, y %d..%d", n, minX, maxX, minY, maxY)
 }
+
+// TestGLESScrolledFramesAreWholeFrames: the frames of a list that scrolls, in which the rows keep their pictures and the renderer
+// moves what it kept of them (their commands, and the pixels of the last frame), have the pixels of frames drawn whole with every
+// picture flattened again (step 73.2), with and without the raster cache, for a list under a header and one that fills the surface.
+func TestGLESScrolledFramesAreWholeFrames(t *testing.T) {
+	// A list under a header, then one that fills the surface (the boxes of a frame that scrolled then span it).
+	scenes := append(gputest.ScrollFrames(120, partialText()), gputest.ScrollFramesFilling(120, partialText())...)
+	size := ui.Size{Width: gputest.PartialWidth, Height: gputest.PartialHeight}
+	onDisplaySized(t, size, 10*time.Minute, func(h gpu.SurfaceHandle, w, ht int) error {
+		if w != gputest.PartialWidth || ht != gputest.PartialHeight {
+			return errors.New(tagTestWindowSize, "the window does not have the size asked for", "width", w, "height", ht)
+		}
+		for _, after := range []int{0, 3} {
+			kept, err := drawFrames(h, w, ht, RendererOpts{Partial: true, RasterCacheAfter: after}, scenes)
+			if err != nil {
+				return err
+			}
+			fresh, err := drawFrames(h, w, ht, RendererOpts{NoKeptCommands: true, RasterCacheAfter: after}, scenes)
+			if err != nil {
+				return err
+			}
+			moved, scrolled := 0, 0
+			for i := range kept {
+				moved += kept[i].stats.PicturesMoved
+				if kept[i].stats.Scrolled {
+					scrolled++
+				}
+				if fresh[i].stats.PicturesMoved != 0 || fresh[i].stats.Scrolled {
+					t.Fatalf("cache after %d, frame %d drawn fresh moved something: %+v", after, i, fresh[i].stats)
+				}
+				if !bytes.Equal(kept[i].pix, fresh[i].pix) {
+					t.Errorf("cache after %d, frame %d differs from the frame drawn fresh: %s", after, i, pixDiff(kept[i].pix, fresh[i].pix, w))
+				}
+			}
+			// Some 10 rows a frame; most frames move by whole pixels, and those move the kept frame and draw the boxes of the
+			// rows that came into view and of the badge.
+			t.Logf("cache after %d: %d pictures moved, %d of %d frames scrolled", after, moved, scrolled, len(kept))
+			if moved < 100 || scrolled < 3*len(kept)/4 {
+				t.Errorf("cache after %d: %d pictures moved and %d of %d frames scrolled", after, moved, scrolled, len(kept))
+			}
+		}
+		return nil
+	})
+}

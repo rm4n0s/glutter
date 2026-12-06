@@ -137,7 +137,20 @@ func partialPicture(items []partialItem, img *ui.Image, text func(string, uint32
 //
 // Flutter: no counterpart
 func ScrollFrames(n int, text func(s string, argb uint32) *ui.Paragraph) []*ui.Scene {
-	next := NewScroller(text)
+	return scrollFrames(n, newScroller(text, false))
+}
+
+// ScrollFramesFilling are the frames of ScrollFrames with a list that fills the surface, with no header above it, as the list of
+// the benchmarks: the boxes that a frame that scrolled draws (the row that left at the top, the strip that came into view at the
+// bottom) then span the surface (step 73.2).
+//
+// Flutter: no counterpart
+func ScrollFramesFilling(n int, text func(s string, argb uint32) *ui.Paragraph) []*ui.Scene {
+	return scrollFrames(n, newScroller(text, true))
+}
+
+// scrollFrames are the first n frames that next makes.
+func scrollFrames(n int, next func() *ui.Scene) []*ui.Scene {
 	out := make([]*ui.Scene, n)
 	for i := range out {
 		out[i] = next()
@@ -151,6 +164,11 @@ func ScrollFrames(n int, text func(s string, argb uint32) *ui.Paragraph) []*ui.S
 //
 // Flutter: no counterpart
 func NewScroller(text func(s string, argb uint32) *ui.Paragraph) func() *ui.Scene {
+	return newScroller(text, false)
+}
+
+// newScroller is NewScroller, with a list that fills the surface and no header when filling is set.
+func newScroller(text func(s string, argb uint32) *ui.Paragraph, filling bool) func() *ui.Scene {
 	rng := rand.New(rand.NewSource(725))
 	const rowH = 40
 	rows := map[int]*ui.Picture{}
@@ -171,7 +189,10 @@ func NewScroller(text func(s string, argb uint32) *ui.Paragraph) func() *ui.Scen
 	}
 	// The header is tall enough for its text, whose bounds reach twice its size past its lines, to
 	// stay out of the list; the badge is drawn over the list.
-	const top = 56
+	top := 56.0
+	if filling {
+		top = 0
+	}
 	header := PictureOf(func(c *ui.Canvas) {
 		c.DrawRect(ui.NewRectFromLTWH(0, 0, PartialWidth, top), FillPaint(0xFF3060D0))
 		c.DrawParagraph(text("A list that scrolls", 0xFFFFFFFF), ui.Offset{Dx: 10, Dy: 2})
@@ -205,7 +226,9 @@ func NewScroller(text func(s string, argb uint32) *ui.Paragraph) func() *ui.Scen
 			b.AddPicture(ui.Offset{Dx: 0, Dy: top + float64(i*rowH) - scroll}, row(i))
 		}
 		b.Pop()
-		b.AddPicture(ui.Offset{}, header)
+		if !filling {
+			b.AddPicture(ui.Offset{}, header)
+		}
 		b.AddPicture(ui.Offset{}, badge)
 		return b.Build()
 	}

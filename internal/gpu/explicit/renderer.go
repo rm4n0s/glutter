@@ -546,83 +546,15 @@ func (r *Renderer) damage(w *window, scene *ui.Scene, width, height int) []image
 }
 
 // maxScrollBoxes is the most boxes a frame that scrolled draws; more are joined into one.
-const maxScrollBoxes = 8
+const maxScrollBoxes = gpu.MaxScrollBoxes
 
-// scrollBoxes are the boxes of the surface to draw in a frame that scrolled, what the moved pixels do not give joined where they
-// overlap, and the pixels they cover; false when they are most of the surface or the background does not let the pixels be kept
-// (as part has it).
+// scrollBoxes are the boxes of the surface to draw in a frame that scrolled (gpu.Scroll.Boxes); false also when the background
+// does not let the pixels be kept (as part has it).
 func (r *Renderer) scrollBoxes(s gpu.Scroll, width, height int) ([]image.Rectangle, int, bool) {
 	if bg := r.background(); bg.A != 0 && bg.A != 1 {
 		return nil, 0, false
 	}
-	surface := image.Rect(0, 0, width, height)
-	var boxes []image.Rectangle
-	for _, rc := range s.Redraw {
-		if rc = rc.Intersect(surface); !rc.Empty() {
-			boxes = append(boxes, rc)
-		}
-	}
-	// Make the boxes disjoint (a draw is cut to each box it reaches, and two that overlap would draw it twice there): two that
-	// overlap are joined when their box is not much larger than they are, and otherwise the first is cut out of the second.
-	for changed := true; changed && len(boxes) <= 4*maxScrollBoxes; {
-		changed = false
-		for i := 0; i < len(boxes) && !changed; i++ {
-			for j := i + 1; j < len(boxes); j++ {
-				a, b := boxes[i], boxes[j]
-				if !a.Overlaps(b) {
-					continue
-				}
-				changed = true
-				if u := a.Union(b); 2*u.Dx()*u.Dy() <= 3*(a.Dx()*a.Dy()+b.Dx()*b.Dy()) {
-					boxes[i] = u
-					boxes = append(boxes[:j], boxes[j+1:]...)
-				} else {
-					boxes = append(append(boxes[:j:j], subtractRect(b, a)...), boxes[j+1:]...)
-				}
-				break
-			}
-		}
-	}
-	if len(boxes) == 0 {
-		return nil, 0, false
-	}
-	if len(boxes) > maxScrollBoxes {
-		all := boxes[0]
-		for _, rc := range boxes[1:] {
-			all = all.Union(rc)
-		}
-		boxes = []image.Rectangle{all}
-	}
-	area := 0
-	for _, rc := range boxes {
-		area += rc.Dx() * rc.Dy()
-	}
-	if 4*area > 3*width*height {
-		return nil, 0, false
-	}
-	return boxes, area, true
-}
-
-// subtractRect returns the parts of b outside a, as up to four rectangles: the bands above and below a, and those beside it.
-func subtractRect(b, a image.Rectangle) []image.Rectangle {
-	i := a.Intersect(b)
-	if i.Empty() {
-		return []image.Rectangle{b}
-	}
-	var out []image.Rectangle
-	if i.Min.Y > b.Min.Y {
-		out = append(out, image.Rect(b.Min.X, b.Min.Y, b.Max.X, i.Min.Y))
-	}
-	if i.Max.Y < b.Max.Y {
-		out = append(out, image.Rect(b.Min.X, i.Max.Y, b.Max.X, b.Max.Y))
-	}
-	if i.Min.X > b.Min.X {
-		out = append(out, image.Rect(b.Min.X, i.Min.Y, i.Min.X, i.Max.Y))
-	}
-	if i.Max.X < b.Max.X {
-		out = append(out, image.Rect(i.Max.X, i.Min.Y, b.Max.X, i.Max.Y))
-	}
-	return out
+	return s.Boxes(width, height)
 }
 
 // moveKept moves the pixels of the last frame inside the clip of a scroll, through the scratch texture of the window (a copy cannot

@@ -58,6 +58,11 @@ type keptPicture struct {
 	// reach is, for each command, the pixels it can change under m (with the margin of outside), or
 	// nothing for one that must always be drawn.
 	reach []ui.Rect
+	// bounded says that every command has a reach (none is a layer or must always be drawn), and all
+	// is the box of them: a picture whose box does not reach the part drawn is left out whole, in one
+	// test (step 73.2: a grid of 2,000 texts that a frame does not redraw).
+	bounded bool
+	all     ui.Rect
 }
 
 // beginFrame starts the frame of a Flatten.
@@ -126,6 +131,9 @@ func (f *flattener) kept(p *ui.Picture, st *state) bool {
 	}
 	k.Reused++
 	cull := f.depth == 0 && !f.part.IsEmpty()
+	if cull && kp.bounded && !f.inPart(shiftRect(kp.all, dx, dy)) {
+		return true
+	}
 	for i := range kp.cmds {
 		c := kp.cmds[i]
 		if c.Kind == CommandEndLayer {
@@ -173,6 +181,7 @@ func (f *flattener) flattenToKeep(p *ui.Picture, kp *keptPicture) bool {
 	if ok {
 		kp.cmds = cmds
 		kp.reach = make([]ui.Rect, len(cmds))
+		kp.bounded = len(cmds) > 0
 		depth := 0
 		for i, c := range cmds {
 			switch c.Kind {
@@ -192,6 +201,17 @@ func (f *flattener) flattenToKeep(p *ui.Picture, kp *keptPicture) bool {
 			}
 			if b := c.Transform.TransformRect(local); b.IsFinite() {
 				kp.reach[i] = b.Inflate(2)
+			}
+		}
+		for i, c := range cmds {
+			if c.Kind != CommandDraw || kp.reach[i] == (ui.Rect{}) {
+				kp.bounded = false
+				break
+			}
+			if i == 0 {
+				kp.all = kp.reach[i]
+			} else {
+				kp.all = kp.all.ExpandToInclude(kp.reach[i])
 			}
 		}
 	}

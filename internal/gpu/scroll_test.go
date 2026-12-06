@@ -97,6 +97,10 @@ func TestFindScroll(t *testing.T) {
 		})}, ok: true, dy: -7, redraw: []image.Rectangle{image.Rect(390, 0, 400, 300)}, noRedraw: []image.Point{{100, 100}}},
 		{name: "a row painted again", prev: list{scroll: 0}, cur: list{scroll: 5, replace: 3}, ok: true, dy: -5,
 			redraw: []image.Rectangle{image.Rect(4, 139, 34, 169)}, noRedraw: []image.Point{{100, 60}}},
+		// The background is compared only once the scroll is found (step 73.2): one of another color fails it.
+		{name: "a background under the list that changed", prev: list{scroll: 10, under: under}, cur: list{scroll: 17, under: gputest.PictureOf(func(c *ui.Canvas) {
+			c.DrawRect(ui.NewRectFromLTWH(0, 0, w, h), gputest.FillPaint(0xFF000000))
+		})}},
 		{name: "a fraction of a pixel", prev: list{scroll: 10}, cur: list{scroll: 10.5}},
 		{name: "no move", prev: list{scroll: 10}, cur: list{scroll: 10}},
 		{name: "a pattern under the list", prev: list{scroll: 10, under: pattern}, cur: list{scroll: 17, under: pattern}},

@@ -34,6 +34,13 @@ type scrollPicture struct {
 	over bool
 	// changed marks the picture of this scene that replaces the one before it in the list.
 	changed bool
+	// next, when set, is the picture of this scene at the same place as pic, another picture drawn
+	// under the transform nm: whether the two draw the same (a signature of all their operations) is
+	// asked only when it matters (resolve), so that a frame that did not scroll hashes nothing.
+	next *ui.Picture
+	nm   ui.Matrix4
+	// in says that pic is in a clip that is tried as one that did not change.
+	in bool
 }
 
 // scrollFind is the walk of FindScroll over the two scenes.
@@ -67,6 +74,9 @@ func FindScroll(prev, cur *ui.Scene, w, h int) (Scroll, bool) {
 	id := *ui.NewMatrix4Identity()
 	f.walk(prev.Root(), cur.Root(), id)
 	if f.failed || !f.found {
+		return Scroll{}, false
+	}
+	if f.resolve(0); f.failed {
 		return Scroll{}, false
 	}
 	clip := f.clip
@@ -152,7 +162,12 @@ func (f *scrollFind) walk(a, b ui.Layer, m ui.Matrix4) {
 		ma, mb := m, m
 		ma.Translate(float32(va.Offset.Dx), float32(va.Offset.Dy), 0)
 		mb.Translate(float32(vb.Offset.Dx), float32(vb.Offset.Dy), 0)
-		if va.Offset != vb.Offset || !sameDrawing(va.Picture, vb.Picture) {
+		if va.Offset == vb.Offset && va.Picture != vb.Picture {
+			// Another picture at the same place: compared later (resolve).
+			f.pics = append(f.pics, scrollPicture{pic: va.Picture, m: ma, over: f.found, next: vb.Picture, nm: mb, in: f.inside})
+			return
+		}
+		if va.Offset != vb.Offset {
 			// Over the clip, a picture that changed (a scroll bar) is drawn again where it was and
 			// where it is; under it, the moved pixels would carry what it drew.
 			if !f.found || f.inside {
@@ -175,6 +190,10 @@ func (f *scrollFind) walk(a, b ui.Layer, m ui.Matrix4) {
 		f.children(a, b, m)
 		f.inside = inside
 		if !f.failed {
+			// A picture in the clip that draws something else makes the clip one that changed.
+			f.resolve(npics)
+		}
+		if !f.failed {
 			return
 		}
 		f.failed, f.pics, f.redraw = false, f.pics[:npics], f.redraw[:nredraw]
@@ -186,6 +205,41 @@ func (f *scrollFind) walk(a, b ui.Layer, m ui.Matrix4) {
 	default:
 		f.failed = true
 	}
+}
+
+// resolve compares the pictures of f.pics from the index from on that another picture replaced at
+// the same place: one that draws the same is the picture it replaced, one that draws something else
+// is a picture over the clip of the scroll that changed (drawn again where it was and where it is),
+// and fails the walk anywhere else (under the clip, or in a clip tried as one that did not change),
+// as walk does for a picture that moved.
+func (f *scrollFind) resolve(from int) {
+	n := 0
+	for _, p := range f.pics[from:] {
+		if p.next != nil {
+			n++
+		}
+	}
+	if n == 0 {
+		return
+	}
+	out := make([]scrollPicture, 0, len(f.pics)+n)
+	out = append(out, f.pics[:from]...)
+	for _, p := range f.pics[from:] {
+		if p.next == nil {
+			out = append(out, p)
+			continue
+		}
+		if sameDrawing(p.pic, p.next) {
+			out = append(out, scrollPicture{pic: p.pic, m: p.m, over: p.over})
+			continue
+		}
+		if !p.over || p.in {
+			f.failed = true
+			return
+		}
+		out = append(out, scrollPicture{pic: p.pic, m: p.m, over: true}, scrollPicture{pic: p.next, m: p.nm, over: true, changed: true})
+	}
+	f.pics = out
 }
 
 func (f *scrollFind) children(a, b ui.Layer, m ui.Matrix4) {
@@ -373,4 +427,85 @@ func sameDrawing(a, b *ui.Picture) bool {
 	sa, oka := opsig.Picture(a)
 	sb, okb := opsig.Picture(b)
 	return oka && okb && sa == sb
+}
+
+// MaxScrollBoxes is the most boxes a frame that scrolled draws (Scroll.Boxes); more are joined into one.
+//
+// Flutter: no counterpart
+const MaxScrollBoxes = 8
+
+// Boxes are the boxes of a surface of width x height pixels to draw in a frame that scrolled: what the moved pixels do not give
+// (Redraw), joined where they overlap so that no two overlap, at most MaxScrollBoxes of them, and the pixels they cover; false
+// when there is none or they are most of the surface (more than three quarters), which is then drawn whole.
+//
+// Flutter: no counterpart
+func (s Scroll) Boxes(width, height int) ([]image.Rectangle, int, bool) {
+	surface := image.Rect(0, 0, width, height)
+	var boxes []image.Rectangle
+	for _, rc := range s.Redraw {
+		if rc = rc.Intersect(surface); !rc.Empty() {
+			boxes = append(boxes, rc)
+		}
+	}
+	// Make the boxes disjoint (a draw is cut to each box it reaches, and two that overlap would draw it twice there): two that
+	// overlap are joined when their box is not much larger than they are, and otherwise the first is cut out of the second.
+	for changed := true; changed && len(boxes) <= 4*MaxScrollBoxes; {
+		changed = false
+		for i := 0; i < len(boxes) && !changed; i++ {
+			for j := i + 1; j < len(boxes); j++ {
+				a, b := boxes[i], boxes[j]
+				if !a.Overlaps(b) {
+					continue
+				}
+				changed = true
+				if u := a.Union(b); 2*u.Dx()*u.Dy() <= 3*(a.Dx()*a.Dy()+b.Dx()*b.Dy()) {
+					boxes[i] = u
+					boxes = append(boxes[:j], boxes[j+1:]...)
+				} else {
+					boxes = append(append(boxes[:j:j], subtractRect(b, a)...), boxes[j+1:]...)
+				}
+				break
+			}
+		}
+	}
+	if len(boxes) == 0 {
+		return nil, 0, false
+	}
+	if len(boxes) > MaxScrollBoxes {
+		all := boxes[0]
+		for _, rc := range boxes[1:] {
+			all = all.Union(rc)
+		}
+		boxes = []image.Rectangle{all}
+	}
+	area := 0
+	for _, rc := range boxes {
+		area += rc.Dx() * rc.Dy()
+	}
+	if 4*area > 3*width*height {
+		return nil, 0, false
+	}
+	return boxes, area, true
+}
+
+// subtractRect returns the parts of b outside a, as up to four rectangles: the bands above and below a, and those beside it.
+func subtractRect(b, a image.Rectangle) []image.Rectangle {
+	i := a.Intersect(b)
+	if i.Empty() {
+		return []image.Rectangle{b}
+	}
+	var out []image.Rectangle
+	if i.Min.Y > b.Min.Y {
+		out = append(out, image.Rect(b.Min.X, b.Min.Y, b.Max.X, i.Min.Y))
+	}
+	if i.Max.Y < b.Max.Y {
+		out = append(out, image.Rect(b.Min.X, i.Max.Y, b.Max.X, b.Max.Y))
+	}
+	if i.Min.X > b.Min.X {
+		out = append(out, image.Rect(b.Min.X, i.Min.Y, i.Min.X, i.Max.Y))
+	}
+	if i.Max.X < b.Max.X {
+		out = append(out, image.Rect(i.Max.X, i.Min.Y, b.Max.X, i.Max.Y))
+	}
+	return out
 }

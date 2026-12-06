@@ -178,3 +178,9 @@ frames a second, the 99th percentile of the changing texts 23.9 → 21.8 ms. The
 bar that moves: on Linux with `GLUTTER_RENDERER=gles` 14.5 → 3.6 ms of CPU a frame (2.3 with the bar in a `RepaintBoundary`, 13.5 in
 1.20), on WebGL 2 in Chromium 41 → 201 frames a second (WebGPU 91, Flutter's web build 185), and on the emulator with OpenGL ES 0.4 → 4.0
 frames a second. The other scenes are unchanged (`docs/PERFORMANCE.md`, "`gles` and `webgl` draw only what changed").
+
+**OpenGL ES and WebGL 2 scroll the kept frame** (step 73.2, measured against step 73.1 in one session). The list that scrolls: on
+Linux with `GLUTTER_RENDERER=gles` 4.0 → 2.0 ms of CPU a frame, on WebGL 2 in Chromium 243 → 906 frames a second (WebGPU 620,
+Flutter's web build 957). The scene of 2,000 texts with one bar is unchanged with `gles` (3.3 ms) and on WebGL 2 (200 frames a
+second), and went from 3.2 to 2.9 ms with `vulkan`, because the search for a scroll no longer hashes the pictures of a frame that did
+not scroll (`docs/PERFORMANCE.md`, "`gles` and `webgl` keep the commands of a picture and scroll the kept frame").

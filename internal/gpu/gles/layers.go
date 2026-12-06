@@ -120,6 +120,50 @@ func (b *frameBuilder) startPart(part image.Rectangle, bg ui.Color) error {
 	return err
 }
 
+// startBoxes starts a frame that draws the boxes only, whose union is the part: each is filled with the background as startPart
+// fills a part.
+func (b *frameBuilder) startBoxes(boxes []image.Rectangle, bg ui.Color) error {
+	b.boxes = append(b.boxes[:0], boxes...)
+	b.part = boxes[0]
+	for _, r := range boxes[1:] {
+		b.part = b.part.Union(r)
+	}
+	op := ui.OpDrawColor{Color: bg, BlendMode: ui.BlendModeSrcOver}
+	if bg.A < 1 {
+		op = ui.OpDrawColor{Color: ui.NewColor(0xFFFFFFFF), BlendMode: ui.BlendModeDstOut}
+	}
+	surface := gpu.Clip{Bounds: ui.NewRectFromLTWH(0, 0, float64(b.w), float64(b.h))}
+	part := b.part
+	defer func() { b.part = part }()
+	for _, r := range boxes {
+		b.part = r
+		if _, err := b.draw(gpu.Command{Kind: gpu.CommandDraw, Op: op, Transform: *ui.NewMatrix4Identity(), Clip: surface}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// drawInBoxes draws a command once for each box that its clip reaches, with the box as the part (and so as the scissor), and says
+// whether it drew.
+func (b *frameBuilder) drawInBoxes(c gpu.Command) (bool, error) {
+	part := b.part
+	defer func() { b.part = part }()
+	drawn := true
+	for _, r := range b.boxes {
+		if !c.Clip.Bounds.Overlaps(rectOf(r)) {
+			continue
+		}
+		b.part = r
+		ok, err := b.draw(c)
+		if err != nil {
+			return false, err
+		}
+		drawn = drawn && ok
+	}
+	return drawn, nil
+}
+
 // retained says that the raster cache has the pixels of the group of the layer l, so that
 // beginLayer draws them and drops what is inside: the flattener then does not walk the layer.
 // It is asked for the groups at the top level only, with the key beginLayer makes.

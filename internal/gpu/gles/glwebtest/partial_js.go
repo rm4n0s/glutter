@@ -18,8 +18,11 @@ import (
 type partialRun struct {
 	CacheAfter int `json:"cacheAfter"`
 	Frames     int `json:"frames"`
-	// Partial is how many frames drew less than half of the canvas.
-	Partial int `json:"partial"`
+	// Partial is how many frames drew less than half of the canvas; Scrolled how many moved the pixels of the last frame, and
+	// Moved the pictures whose kept commands were moved, over all the frames (the mode scroll).
+	Partial  int `json:"partial"`
+	Scrolled int `json:"scrolled"`
+	Moved    int `json:"moved"`
 	// Differ are the frames whose pixels differ from those of the frame drawn whole into the texture of the last frame too; Canvas
 	// is how far the frames are from those drawn whole straight into a canvas, over all the frames.
 	Differ []partialDiff `json:"differ"`
@@ -49,6 +52,21 @@ type partialResult struct {
 // invalidated before each frame), and with one that draws each frame whole into the canvas, and compares what each read back (step
 // 73.1). Halfway, the context of the first is lost and restored: the frame after it is drawn whole.
 func partial() partialResult {
+	return partialFrames(gputest.PartialFrames, false)
+}
+
+// scroll is partial with the frames of gputest.ScrollFrames, a list that scrolls, in which the renderer that draws by parts moves
+// the kept commands of the rows and the pixels of the last frame, and the one that draws whole frames into the texture flattens every
+// picture (RendererOpts.NoKeptCommands; step 73.2).
+func scroll() partialResult {
+	return partialFrames(func(n int, text func(s string, argb uint32) *ui.Paragraph) []*ui.Scene {
+		// A list under a header, then one that fills the surface (the boxes of a frame that scrolled then span it).
+		return append(gputest.ScrollFrames(n/2, text), gputest.ScrollFramesFilling(n-n/2, text)...)
+	}, true)
+}
+
+// partialFrames is the modes partial and scroll, with the frames that frames makes.
+func partialFrames(frames func(n int, text func(s string, argb uint32) *ui.Paragraph) []*ui.Scene, scroll bool) partialResult {
 	engine := proof.BundledTextEngine()
 	text := func(s string, argb uint32) *ui.Paragraph {
 		b := ui.NewParagraphBuilder(engine, ui.NewParagraphStyle(ui.ParagraphStyleOpts{}))
@@ -58,17 +76,17 @@ func partial() partialResult {
 		p.Layout(ui.NewParagraphConstraints(200))
 		return p
 	}
-	scenes := gputest.PartialFrames(120, text)
+	scenes := frames(120, text)
 	var res partialResult
 	view := 1
 	for _, after := range []int{0, 3} {
-		res.Runs = append(res.Runs, partialRunOf(scenes, after, view))
+		res.Runs = append(res.Runs, partialRunOf(scenes, after, view, scroll))
 		view += 3
 	}
 	return res
 }
 
-func partialRunOf(scenes []*ui.Scene, after, view int) partialRun {
+func partialRunOf(scenes []*ui.Scene, after, view int, scroll bool) partialRun {
 	run := partialRun{CacheAfter: after, Frames: len(scenes)}
 	w, h := gputest.PartialWidth, gputest.PartialHeight
 	size := ui.Size{Width: float64(w), Height: float64(h)}
@@ -78,7 +96,7 @@ func partialRunOf(scenes []*ui.Scene, after, view int) partialRun {
 	restored := 0
 	parts := gles.NewRenderer(gles.RendererOpts{Partial: true, RasterCacheAfter: after, OnContextRestored: func() { restored++ }})
 	defer func() { _ = parts.Close() }()
-	whole := gles.NewRenderer(gles.RendererOpts{Partial: true, RasterCacheAfter: after})
+	whole := gles.NewRenderer(gles.RendererOpts{Partial: true, RasterCacheAfter: after, NoKeptCommands: scroll})
 	defer func() { _ = whole.Close() }()
 	direct := gles.NewRenderer(gles.RendererOpts{RasterCacheAfter: after})
 	defer func() { _ = direct.Close() }()
@@ -133,6 +151,10 @@ func partialRunOf(scenes []*ui.Scene, after, view int) partialRun {
 		if st.DamagedPixels < w*h/2 {
 			run.Partial++
 		}
+		if st.Scrolled {
+			run.Scrolled++
+		}
+		run.Moved += st.PicturesMoved
 		if i == len(scenes)/2 {
 			run.AfterRestore = st.DamagedPixels
 		}

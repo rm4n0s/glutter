@@ -1289,3 +1289,42 @@ The same benchmark, 1.20 against the build of the step, one session:
 The scenes in which everything changes or moves are drawn whole, as before. On WebGL 2 the scene of 2,000 texts now draws more frames a
 second than on WebGPU (91, unchanged) and than Flutter's web build (185 on 2026-12-06). Drawing into the window's own buffer by its age
 (`EGL_EXT_buffer_age`) instead was not built: it saves only the copy, and has to draw what changed in the last two or three frames.
+
+## `gles` and `webgl` keep the commands of a picture and scroll the kept frame (step 73.2)
+
+Step 72.5 made a list that scrolls cheap for the explicit renderer: the commands of a picture that only moved are moved, and the
+pixels of the kept frame are moved and only what came into view is drawn. Step 73.2 gives both to the OpenGL ES renderer, which
+draws on Linux without Vulkan, on Android without Vulkan and on the web without WebGPU (SPEC §9.1, "Decided in step 73.2"). Where a
+frame of the benchmark's list that scrolls by 7 pixels a frame went, on Linux with `GLUTTER_RENDERER=gles` (radeonsi on the Radeon
+680M, `benchmarks/ui/profile.sh`, 480 frames, the laptop in its low-power mode), before the step and after it:
+
+| Part of a frame | Step 73.1 | Step 73.2 |
+|---|---|---|
+| CPU time of the process for a frame (`benchmarks/ui/run.sh`, median of three runs) | 4.0 ms | 2.0 ms |
+| The flattener and the frame builder | 1.8 ms, of which 1.4 asking the coverage atlas for the masks of the glyphs of the whole list | 0.2 ms |
+| The draw calls (`drawFrame`) | 0.9 ms | 0.4 ms |
+| The swap with damage (`eglSwapBuffersWithDamageKHR`) | 0.1 ms | 0.3 ms (the damage is the list's clip in both; not explained) |
+| The move of the kept pixels (two `glBlitFramebuffer`s through a scratch framebuffer) | none | under 0.05 ms |
+
+Three things the first measurement found. The boxes of a frame that scrolled in a list that fills the window (the row that left at
+the top, the strip that came into view at the bottom) span the window; the first build took that for a whole frame, cleared it and
+drew it whole, and saved nothing: a frame that moves pixels now never clears, its boxes are each filled with the background, and
+`gputest.ScrollFramesFilling` tests that list. The kept commands of the scene of 2,000 texts are one picture of under 2,048
+commands, which a frame that redraws only the bar walked command by command: a kept picture whose commands all have bounds now keeps
+their box and is left out in one test. And `gpu.FindScroll` hashed every operation of the root picture, which the framework records
+again at each frame, twice a frame, to know whether it drew the same: it now compares such pictures only once a scroll is found, so
+a frame that did not scroll hashes nothing (0.19 ms a frame of the scene of 2,000 texts with `gles`; the explicit renderer, which
+has asked `FindScroll` since step 72.5, gained the same: 3.18 → 2.93 ms with `vulkan`).
+
+The same benchmark, step 73.1 against step 73.2, one session:
+
+| Scene | Linux `gles`, CPU ms a frame | Linux `vulkan`, CPU ms a frame | WebGL 2 in Chromium, frames a second | WebGPU in Chromium, frames a second |
+|---|---|---|---|---|
+| A list that scrolls | 4.00 → 2.02 | 1.82 → 1.83 | 243 → 906 | 619 → 620 |
+| One bar among 2,000 texts | 3.28 → 3.33 | 3.18 → 2.93 | 205 → 200 | 91 → 90 |
+| 480 texts that all change | 19.6 → 20.1 | | 24.9 → 25.2 | 39.7 → 40.4 |
+
+On WebGL 2 the list now draws more frames a second than on WebGPU (620), and near Flutter's web build (957 on 2026-12-06): the goal
+was 400. The frame builder of `gles` also gives back, at the end of a window of 120 frames, the arrays of its frame that are four
+times larger than the most that a frame of the window used, as step 72.6 did for the explicit renderer; the GL buffers that the
+arrays are copied into come from the device's pool, which deletes those that 120 frames did not use.

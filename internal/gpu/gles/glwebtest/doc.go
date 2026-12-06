@@ -32,6 +32,9 @@
 //   - partial: draws the frames of gputest.PartialFrames with a renderer that draws only what changed (RendererOpts.Partial) and
 //     with one that draws each frame whole, on two canvases, with the context of the first lost and restored halfway, and reports
 //     the frames whose pixels differ (step 73.1)
+//   - scroll: partial with the frames of gputest.ScrollFrames, a list that scrolls, in which the renderer that draws by parts moves
+//     the kept commands of the rows and the pixels of the last frame, and the one that draws whole frames flattens every picture
+//     (step 73.2)
 //   - choose: runs a small Material app through the engine and reports the kind of context its
 //     canvas ended up with, and what RunApp returned (the query parameter "poison" makes
 //     getContext("webgl2") answer null, as a browser without WebGL 2 does)

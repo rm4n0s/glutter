@@ -15,39 +15,57 @@ import (
 // framebuffer holds the frame before, and the part is filled with the background
 // first.
 func (r *Renderer) drawScene(scene *ui.Scene, w, h int, useCache bool, part image.Rectangle) error {
+	_, err := r.drawSceneWith(scene, w, h, sceneDraw{useCache: useCache, part: part})
+	return err
+}
+
+// sceneDraw is what a frame draws of its scene.
+type sceneDraw struct {
+	// useCache lets the raster cache draw the layers it keeps.
+	useCache bool
+	// part is the part of the surface to draw; fill fills it with the background even when it is the whole surface (which is
+	// otherwise cleared before).
+	part image.Rectangle
+	fill bool
+	// boxes, when there are more than one, are the rectangles of part that a frame that scrolled draws (step 73.2).
+	boxes []image.Rectangle
+	// kept keeps the commands of the pictures between the frames of a surface (gpu.KeptCommands); nil flattens each.
+	kept *gpu.KeptCommands
+	// move, when set, moves the pixels of the last frame (a scroll): it runs after the frame is built and before it is drawn.
+	// damage is what the frame then changes, for the compositor.
+	move   func() error
+	damage []image.Rectangle
+}
+
+// drawSceneWith is drawScene with the kept commands and the boxes of a scroll, and says whether the pixels of the last frame were
+// moved. A frame of boxes with a layer at the top level (which cannot be cut to boxes) is built again, without moving the pixels,
+// for the whole surface.
+func (r *Renderer) drawSceneWith(scene *ui.Scene, w, h int, sd sceneDraw) (bool, error) {
 	r.last = FrameStats{}
 	if scene == nil {
-		return nil
+		return false, nil
 	}
 	if r.res == nil {
 		res, err := newResources(r.ctx.dev, r.ctx.gl)
 		if err != nil {
-			return err
+			return false, err
 		}
 		r.res = res
 	}
 	r.res.beginFrame()
 	defer r.res.endFrame()
 	tiles0, clips0, images0, asks0 := r.res.masks.Rasterized, r.res.clipMasksBuilt, r.res.imagesUploaded, r.res.masks.Requests
-	fo := gpu.FlattenOpts{Bounds: ui.NewRectFromLTWH(0, 0, float64(w), float64(h)), Part: rectOf(part)}
 	b := &r.builder
-	b.reset(w, h, r.skip, r.res)
-	b.gpuDev, b.textures, b.log = r.gpuDev, r.textures, r.log
-	if part != image.Rect(0, 0, w, h) {
-		if err := b.startPart(part, r.bg); err != nil {
-			return err
-		}
+	cache, err := r.buildScene(scene, w, h, sd)
+	if err == nil && b.boxesFailed {
+		sd = sceneDraw{useCache: true, part: image.Rect(0, 0, w, h), fill: true, kept: sd.kept}
+		cache, err = r.buildScene(scene, w, h, sd)
 	}
-	var cache *layerCache
-	if useCache && r.cache != nil {
-		cache = r.cache
-		b.cache = cache
-		cache.BeginFrame(scene.Root())
-		fo.Boundary = cache.Boundary
-		fo.Retained = b.retained
+	if err != nil {
+		return false, err
 	}
-	if err := gpu.FlattenFunc(scene, b.command, fo); err != nil {
-		return err
+	if sd.kept != nil {
+		b.stats.PicturesMoved = sd.kept.Reused
 	}
 	b.stats.Instances = b.frame.items(pipeShape) + b.frame.items(pipeMask) + b.frame.items(pipeImage) + b.frame.items(pipeLayer)
 	b.stats.Vertices = b.frame.items(pipeVertices)
@@ -60,14 +78,54 @@ func (r *Renderer) drawScene(scene *ui.Scene, w, h int, useCache bool, part imag
 	b.stats.AtlasRequests = r.res.masks.Requests - asks0
 	b.stats.ClipMasksBuilt = r.res.clipMasksBuilt - clips0
 	b.stats.ImagesUploaded = r.res.imagesUploaded - images0
+	if sd.move != nil {
+		if err := sd.move(); err != nil {
+			return false, err
+		}
+		b.stats.Scrolled = true
+	}
 	r.last = b.stats
 	if err := r.drawFrame(&b.frame, w, h); err != nil {
-		return err
+		return false, err
 	}
 	if cache != nil {
 		cache.EndFrame(r.ctx.dev.ReleaseFramebuffer)
 	}
-	return nil
+	return sd.move != nil, nil
+}
+
+// buildScene flattens the scene into the frame builder's frame, and returns the raster cache when the frame uses it.
+func (r *Renderer) buildScene(scene *ui.Scene, w, h int, sd sceneDraw) (*layerCache, error) {
+	fo := gpu.FlattenOpts{Bounds: ui.NewRectFromLTWH(0, 0, float64(w), float64(h)), Part: rectOf(sd.part), Kept: sd.kept}
+	b := &r.builder
+	b.reset(w, h, r.skip, r.res)
+	b.gpuDev, b.textures, b.log = r.gpuDev, r.textures, r.log
+	switch {
+	case len(sd.boxes) > 1:
+		if err := b.startBoxes(sd.boxes, r.bg); err != nil {
+			return nil, err
+		}
+		fo.Boxes = make([]ui.Rect, len(sd.boxes))
+		for i, rc := range sd.boxes {
+			fo.Boxes[i] = rectOf(rc)
+		}
+	case sd.fill || sd.part != image.Rect(0, 0, w, h):
+		if err := b.startPart(sd.part, r.bg); err != nil {
+			return nil, err
+		}
+	}
+	var cache *layerCache
+	if sd.useCache && r.cache != nil {
+		cache = r.cache
+		b.cache = cache
+		cache.BeginFrame(scene.Root())
+		fo.Boundary = cache.Boundary
+		fo.Retained = b.retained
+	}
+	if err := gpu.FlattenFunc(scene, b.command, fo); err != nil {
+		return nil, err
+	}
+	return cache, nil
 }
 
 // vec4s is the number of vec4 attributes of each instanced pipeline.

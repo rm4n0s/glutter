@@ -21,9 +21,17 @@ import (
 
 // PartialEnv set to 1 makes the program draw the frames of gputest.PartialFrames through the window with the gles renderer, first
 // with RendererOpts.Partial (only what changed, into the texture of the last frame) and then with a renderer that draws each frame
-// whole, and write files/partial/gles/report.txt: a line "frames <n> partial <n>" and a line "differ <frame> <pixels>" for each frame
-// whose pixels differ, then DONE (step 73.1).
+// whole, then those of gputest.ScrollFrames, a list that scrolls, by parts (the kept commands of the rows and the pixels of the last
+// frame moved) and whole with every picture flattened (step 73.2), and write files/partial/gles/report.txt: a line
+// "frames <n> partial <n>", a line "scroll <n> scrolled <n> moved <n>", and a line "differ <frame> <pixels>" or
+// "scroll-differ <frame> <pixels>" for each frame whose pixels differ, then DONE (step 73.1).
 const partialEnv = "GLUTTER_PARITY_PARTIAL"
+
+// partialFrame is a frame drawn and read back, with what the renderer said of it.
+type partialFrame struct {
+	pix   []byte
+	stats gles.FrameStats
+}
 
 // drawPartial is the run of partialEnv, on the window's surface.
 func drawPartial(h gpu.SurfaceHandle) error {
@@ -43,54 +51,73 @@ func drawPartial(h gpu.SurfaceHandle) error {
 		p.Layout(ui.NewParagraphConstraints(200))
 		return p
 	}
-	scenes := gputest.PartialFrames(60, text)
-	draw := func(opts gles.RendererOpts) ([][]byte, []int, error) {
+	draw := func(scenes []*ui.Scene, opts gles.RendererOpts) ([]partialFrame, error) {
 		r := gles.NewRenderer(opts)
 		defer func() { _ = r.Close() }()
 		s, err := r.Attach(h)
 		if err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 		defer s.Destroy()
 		size := ui.Size{Width: gputest.PartialWidth, Height: gputest.PartialHeight}
-		var frames [][]byte
-		var drawn []int
+		var frames []partialFrame
 		for _, scene := range scenes {
 			img, err := r.RenderCapture(s, scene, size, 1)
 			if err != nil {
-				return nil, nil, err
+				return nil, err
 			}
-			frames = append(frames, img.Pix)
-			drawn = append(drawn, r.LastFrame().DamagedPixels)
+			frames = append(frames, partialFrame{pix: img.Pix, stats: r.LastFrame()})
 		}
-		return frames, drawn, nil
+		return frames, nil
 	}
-	parts, drawn, err := draw(gles.RendererOpts{Partial: true})
+	differ := func(prefix string, a, b []partialFrame) []string {
+		var lines []string
+		for i := range a {
+			if !bytes.Equal(a[i].pix, b[i].pix) {
+				n := 0
+				for j := 0; j+3 < len(a[i].pix); j += 4 {
+					if !bytes.Equal(a[i].pix[j:j+4], b[i].pix[j:j+4]) {
+						n++
+					}
+				}
+				lines = append(lines, fmt.Sprintf("%s %d %d", prefix, i, n))
+			}
+		}
+		return lines
+	}
+	scenes := gputest.PartialFrames(60, text)
+	parts, err := draw(scenes, gles.RendererOpts{Partial: true})
 	if err != nil {
 		return err
 	}
-	whole, _, err := draw(gles.RendererOpts{})
+	whole, err := draw(scenes, gles.RendererOpts{})
 	if err != nil {
 		return err
 	}
-	partial := 0
-	for _, d := range drawn {
-		if d < gputest.PartialWidth*gputest.PartialHeight/2 {
+	scrolls := append(gputest.ScrollFrames(30, text), gputest.ScrollFramesFilling(30, text)...)
+	moving, err := draw(scrolls, gles.RendererOpts{Partial: true})
+	if err != nil {
+		return err
+	}
+	fresh, err := draw(scrolls, gles.RendererOpts{NoKeptCommands: true})
+	if err != nil {
+		return err
+	}
+	partial, scrolled, moved := 0, 0, 0
+	for _, f := range parts {
+		if f.stats.DamagedPixels < gputest.PartialWidth*gputest.PartialHeight/2 {
 			partial++
 		}
 	}
-	lines := []string{fmt.Sprintf("frames %d partial %d", len(scenes), partial)}
-	for i := range parts {
-		if !bytes.Equal(parts[i], whole[i]) {
-			n := 0
-			for j := 0; j+3 < len(parts[i]); j += 4 {
-				if !bytes.Equal(parts[i][j:j+4], whole[i][j:j+4]) {
-					n++
-				}
-			}
-			lines = append(lines, fmt.Sprintf("differ %d %d", i, n))
+	for _, f := range moving {
+		if f.stats.Scrolled {
+			scrolled++
 		}
+		moved += f.stats.PicturesMoved
 	}
+	lines := []string{fmt.Sprintf("frames %d partial %d", len(scenes), partial), fmt.Sprintf("scroll %d scrolled %d moved %d", len(scrolls), scrolled, moved)}
+	lines = append(lines, differ("differ", parts, whole)...)
+	lines = append(lines, differ("scroll-differ", moving, fresh)...)
 	for _, line := range lines {
 		slog.Info("android-parity: partial: " + line)
 	}
