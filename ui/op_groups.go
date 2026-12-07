@@ -1,5 +1,7 @@
 package ui
 
+import "math"
+
 // OpGroup is a run of the operations of a picture, in the order they were recorded, with the
 // rectangle that holds every pixel they can change. A canvas divides what it records into groups
 // as it records it, so that a renderer that draws a part of a picture, or that looks for what
@@ -33,6 +35,14 @@ const (
 	// groupMinOps is the fewest operations a picture has for its groups to be kept: the
 	// renderers visit every operation of a smaller one.
 	groupMinOps = 16
+	// groupCell is the side of the squares of a grid, in the coordinates the canvas started with:
+	// the drawing operations of a group start (their top left corner) in one square. Where a group
+	// ends otherwise depends on what came before it in the group, so a drawing that changes its
+	// size (a bar that grows) would move the ends of every group after it in the picture, and a
+	// renderer that compares the groups of two frames would find all of them changed. A square
+	// ends the groups of what came before it wherever they ended: a drawing that changes moves the
+	// groups of its square only (step 73.7).
+	groupCell = 128
 )
 
 // groupMaker is the group that a canvas is filling.
@@ -47,6 +57,14 @@ type groupMaker struct {
 	// one of its operations, which damages the whole group, damages little more than it would.
 	least float64
 	layer bool
+	// cellX and cellY are the square of groupCell that the drawing operations of the group start
+	// in, when draws is set and unbounded is not.
+	cellX, cellY int
+}
+
+// cellOf is the square of groupCell that a rectangle starts in.
+func cellOf(r Rect) (x, y int) {
+	return int(math.Floor(r.Left / groupCell)), int(math.Floor(r.Top / groupCell))
 }
 
 // grownArea is the area of a rectangle grown by a pixel on each side: what a hairline reaches.
@@ -75,6 +93,8 @@ func (c *Canvas) group(op DisplayOp, restoresLayer bool) {
 		if !closeIt && draws && (g.draws || g.unbounded) {
 			if unbounded || g.unbounded {
 				closeIt = true
+			} else if x, y := cellOf(box); x != g.cellX || y != g.cellY {
+				closeIt = true
 			} else {
 				closeIt = grownArea(g.bounds.ExpandToInclude(box)) > groupSpread*min(g.least, grownArea(box))
 			}
@@ -97,6 +117,7 @@ func (c *Canvas) group(op DisplayOp, restoresLayer bool) {
 		g.bounds, g.least = g.bounds.ExpandToInclude(box), min(g.least, grownArea(box))
 	} else {
 		g.bounds, g.least, g.draws = box, grownArea(box), true
+		g.cellX, g.cellY = cellOf(box)
 	}
 	if c.reachAny {
 		c.reach0 = c.reach0.ExpandToInclude(box)

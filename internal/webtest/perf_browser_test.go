@@ -7,13 +7,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/webtool"
 )
 
 // TestBrowserPerfMeasuresTheCounter runs the measurement that scripts/perf-web.sh makes, on the
 // counter in each browser: the starts are timed (the later ones with app.wasm in the cache), the
 // idle counter asks for no frame and arms no timer while nothing happens, the CPU time of the
-// browser is read, and a click on the floating action button is answered by a frame.
+// browser is read, and a click on the floating action button is answered by a frame. The idle
+// counter is measured once the renderer gave back what its frames needed, explicit.IdleGiveBack
+// after the last frame (step 73.6): the timer of that one wake fell in the window about one run
+// in three.
 func TestBrowserPerfMeasuresTheCounter(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := webtool.Build(context.Background(), webtool.BuildOptions{Package: "./examples/counter", Dir: ModuleRoot(t), OutDir: dir}); err != nil {
@@ -22,7 +26,7 @@ func TestBrowserPerfMeasuresTheCounter(t *testing.T) {
 	EachBrowser(t, func(t *testing.T, b Browser) {
 		t.Run("idle", func(t *testing.T) {
 			res, err := Perf(context.Background(), PerfOptions{
-				Dir: dir, Browser: b, Width: 480, Height: 640, Loads: 2, Settle: time.Second, Measure: 3 * time.Second, Timeout: 90 * time.Second,
+				Dir: dir, Browser: b, Width: 480, Height: 640, Loads: 2, Settle: explicit.IdleGiveBack + time.Second, Measure: 3 * time.Second, Timeout: 90 * time.Second,
 			})
 			if err != nil {
 				t.Fatal(err)

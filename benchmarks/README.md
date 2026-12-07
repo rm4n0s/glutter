@@ -84,7 +84,9 @@ The Glutter app takes its scene from its first argument or from `GLUTTER_BENCH_S
 `GLUTTER_BENCH_SECS`, `GLUTTER_BENCH_START_NS`, `GLUTTER_BENCH_CPUPROF` (a CPU profile of the measured part) and
 `GLUTTER_BENCH_MEMPROF` (a heap profile of the end of the run, after a collection, sampled every 4 KB),
 `GLUTTER_BENCH_MEMREPORT` (lines `MEM ...` at the end: the Go runtime's account of its memory and the resident memory of each
-mapping of the process) or the same names without the prefix, so that it also runs
+mapping of the process), `GLUTTER_BENCH_WARMUP` (the warm-up in seconds, 2 by default; 0 measures from the first frame) and
+`GLUTTER_BENCH_FRAMES` (`1` prints the time of each of the first 300 frames from the frame before, 50 on a line:
+`FRAMES <index of the first> <ms> ...`; step 73.7) or the same names without the prefix, so that it also runs
 where there are no arguments: on the web (`go run ./cmd/glutter-web serve ./benchmarks/ui/glutter`, then
 `?GLUTTER_BENCH_SCENE=scroll`), under Wine (`go run ./cmd/glutter-windows run ./benchmarks/ui/glutter`) and on Android
 (`go run ./cmd/glutter-android run ./benchmarks/ui/glutter`, with the variables given by the tool). It measures CPU time and memory

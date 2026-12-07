@@ -1484,3 +1484,29 @@ measure. Send back `bench-2d.txt`, the power mode, and whether the laptop was on
 
 Answers:
 - The power mode and the results: _(not yet recorded)_
+
+## 73.7 The first seconds of the benchmark on a real phone
+
+Step 72.7 found that the scene of 2,000 texts of the 2D comparison drew its first seconds slower on the Android emulator in 1.20, and
+step 73.7 found why (a bar that grows moved the groups of the picture's first rows, and the renderer drew a band across the window in one
+frame of seven) and fixed it. The emulator draws on the CPU (SwiftShader); a real phone was never measured. With a phone (Android 8 or
+later, USB debugging on) connected, and `ANDROID_HOME` set, from Glutter's module root, the build of 1.21 and then that of 1.20:
+
+```sh
+for v in v1.21.0 v1.20.0; do
+  rm -rf /tmp/glutter-$v && git worktree add --detach /tmp/glutter-$v $v &&
+    rm -rf /tmp/glutter-$v/benchmarks/ui/glutter && cp -r benchmarks/ui/glutter /tmp/glutter-$v/benchmarks/ui/ &&
+    (cd /tmp/glutter-$v && go run ./cmd/glutter-android run -env GLUTTER_BENCH_SCENE=static \
+      -env GLUTTER_BENCH_WARMUP=0 -env GLUTTER_BENCH_FRAMES=1 -env GLUTTER_RENDERER=vulkan ./benchmarks/ui/glutter) |
+    tee phone-$v.txt
+  git worktree remove --force /tmp/glutter-$v
+done
+```
+
+Each run builds the app, starts it on the phone, and ends after about 5 seconds of drawing (the app exits after its `RESULT` line).
+Keep the phone's screen on and unlocked while it runs. Send back `phone-v1.21.0.txt` and `phone-v1.20.0.txt` (their `FRAMES` lines are
+the time of each of the first frames, in milliseconds, and the `RESULT` line the frames a second of the first 5 seconds), and the model
+of the phone.
+
+Answers:
+- The phone and the results: _(not yet recorded)_

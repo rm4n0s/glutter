@@ -1,5 +1,7 @@
 package ui
 
+import "slices"
+
 // CanvasState is the state a canvas draws under at a point of its recording: the transform, the bounds of the clip,
 // the depth of the save stack and the number of layers open. A drawing made under two equal states records the same
 // operations and the same groups, which is what package rendering needs to keep the recording of a render object
@@ -90,6 +92,9 @@ func (c *Canvas) AppendRecorded(list *DisplayList, from, to CanvasMark, groups b
 	c.closeGroup(len(c.ops))
 	shift := len(c.ops) - from.Ops
 	c.ops = append(c.ops, list.ops[from.Ops:to.Ops]...)
+	// One allocation for the copied groups, not one for each doubling: a frame that copies the recordings of thousands of
+	// operations would otherwise make garbage twice their size (step 73.7).
+	c.groups = slices.Grow(c.groups, to.Groups-from.Groups)
 	for _, g := range all[from.Groups:to.Groups] {
 		g.Start += shift
 		g.End += shift

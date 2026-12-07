@@ -122,34 +122,112 @@ func TestFrameTimes(t *testing.T) {
 }
 
 // TestTheMeterReportsTheMeasuredPart runs a meter on a fake clock: the warm-up is not
-// measured, nor what was presented during it.
+// measured, nor what was presented during it; with no warm-up the first frames are.
 func TestTheMeterReportsTheMeasuredPart(t *testing.T) {
-	clock := time.Unix(1000, 0)
-	cpu := 0.0
-	var line string
-	mt := &meter{secs: 1, startNS: clock.Add(-50 * time.Millisecond).UnixNano(),
-		now: func() time.Time { return clock }, cpuMs: func() float64 { return cpu }, rssMB: func() float64 { return 99 },
-		splitMB: func() (float64, float64) { return 41.25, 57.5 },
-		done:    func(l string) { line = l }}
-	at := time.Duration(0)
-	for i := 0; line == "" && i < 1000; i++ {
-		mt.frame()
-		gap := 10 * time.Millisecond
-		if i == 200 {
-			gap = 30 * time.Millisecond // a late frame after the warm-up
-		}
-		if i == 20 {
-			gap = 500 * time.Millisecond // a pause during the warm-up, which does not count
-		}
-		at += gap
-		mt.present(at)
-		clock = clock.Add(gap)
-		cpu += 2
+	tests := []struct {
+		name   string
+		warmUp time.Duration
+		want   []string
+	}{
+		// The pause of frame 20 is in the warm-up; the late frame 200 is measured.
+		{"a warm-up of 2 seconds", 2 * time.Second,
+			[]string{"fps=", "cpu_ms=2.000", "rss_mb=99", "anon_mb=41.2", "file_mb=57.5", "first_ms=50", "p50_ms=10.00", "max_ms=30.00"}},
+		// The pause of frame 20 is measured, and the run ends at its second.
+		{"no warm-up", 0, []string{"fps=", "cpu_ms=2.000", "first_ms=50", "p50_ms=10.00", "max_ms=500.00"}},
 	}
-	for _, want := range []string{"fps=", "cpu_ms=2.000", "rss_mb=99", "anon_mb=41.2", "file_mb=57.5", "first_ms=50", "p50_ms=10.00", "max_ms=30.00"} {
-		if !strings.Contains(line, want) {
-			t.Errorf("the line %q does not have %q", line, want)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			clock := time.Unix(1000, 0)
+			cpu := 0.0
+			var line string
+			mt := &meter{secs: 1, warmUp: tt.warmUp, startNS: clock.Add(-50 * time.Millisecond).UnixNano(),
+				now: func() time.Time { return clock }, cpuMs: func() float64 { return cpu }, rssMB: func() float64 { return 99 },
+				splitMB: func() (float64, float64) { return 41.25, 57.5 },
+				done:    func(l string) { line = l }}
+			at := time.Duration(0)
+			for i := 0; line == "" && i < 1000; i++ {
+				mt.frame()
+				gap := 10 * time.Millisecond
+				if i == 200 {
+					gap = 30 * time.Millisecond // a late frame
+				}
+				if i == 20 {
+					gap = 500 * time.Millisecond // a pause
+				}
+				at += gap
+				mt.present(at)
+				clock = clock.Add(gap)
+				cpu += 2
+			}
+			for _, want := range tt.want {
+				if !strings.Contains(line, want) {
+					t.Errorf("the line %q does not have %q", line, want)
+				}
+			}
+		})
+	}
+}
+
+// TestTheMeterPrintsTheTimesOfTheFirstFrames: with GLUTTER_BENCH_FRAMES=1 the meter prints the time of each of the
+// first 300 frames from the frame before, 50 on a line, and what is left of them when the run ends; GLUTTER_BENCH_WARMUP
+// sets the warm-up.
+func TestTheMeterPrintsTheTimesOfTheFirstFrames(t *testing.T) {
+	tests := []struct {
+		name       string
+		env        map[string]string
+		frames     int
+		warmUp     time.Duration
+		lines      int    // FRAMES lines printed
+		first      string // the start of the first FRAMES line
+		last       string // the start of the last
+		lastFrames int    // the times on the last line
+	}{
+		{"no frames asked for", map[string]string{}, 400, defaultWarmUp, 0, "", "", 0},
+		{"more frames than are kept", map[string]string{"GLUTTER_BENCH_FRAMES": "1"}, 400, defaultWarmUp, 6, "FRAMES 0 50.0 135.0 135.0", "FRAMES 250 ", 50},
+		// 64 frames reach the end of the second: three of 135 ms and 61 of 10.
+		{"a run that ends first", map[string]string{"GLUTTER_BENCH_FRAMES": "1", "GLUTTER_BENCH_WARMUP": "0", "SECS": "1"}, 400, 0, 2, "FRAMES 0 50.0 135.0", "FRAMES 50 ", 14},
+		{"a warm-up of half a second", map[string]string{"GLUTTER_BENCH_WARMUP": "0.5"}, 10, 500 * time.Millisecond, 0, "", "", 0},
+		{"a warm-up that is no number", map[string]string{"GLUTTER_BENCH_WARMUP": "soon"}, 10, defaultWarmUp, 0, "", "", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var lines []string
+			ended := false
+			mt := newMeter(func(k string) string { return tt.env[k] }, func(string) { ended = true })
+			if mt.warmUp != tt.warmUp {
+				t.Errorf("the warm-up is %v, want %v", mt.warmUp, tt.warmUp)
+			}
+			clock := time.Unix(1000, 0)
+			mt.startNS = clock.Add(-50 * time.Millisecond).UnixNano()
+			mt.now = func() time.Time { return clock }
+			mt.cpuMs, mt.rssMB = func() float64 { return 0 }, func() float64 { return 0 }
+			mt.splitMB = func() (float64, float64) { return 0, 0 }
+			mt.log = func(l string) { lines = append(lines, l) }
+			for i := 0; i < tt.frames && !ended; i++ {
+				mt.frame()
+				gap := 10 * time.Millisecond
+				if i < 3 {
+					gap = 135 * time.Millisecond // the slow first frames
+				}
+				clock = clock.Add(gap)
+			}
+			if len(lines) != tt.lines {
+				t.Fatalf("%d FRAMES lines, want %d: %q", len(lines), tt.lines, lines)
+			}
+			if tt.lines == 0 {
+				return
+			}
+			if !strings.HasPrefix(lines[0], tt.first) {
+				t.Errorf("the first line %q does not start with %q", lines[0], tt.first)
+			}
+			last := lines[len(lines)-1]
+			if !strings.HasPrefix(last, tt.last) {
+				t.Errorf("the last line %q does not start with %q", last, tt.last)
+			}
+			if n := len(strings.Fields(last)) - 2; n != tt.lastFrames {
+				t.Errorf("the last line has %d times, want %d", n, tt.lastFrames)
+			}
+		})
 	}
 }
 

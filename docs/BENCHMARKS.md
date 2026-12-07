@@ -223,3 +223,26 @@ Flutter's web build 185) and 196 → 518 with WebGL 2. The scene with a `Repaint
 12.57 → 11.10 ms of CPU a frame with `vulkan` (the goal was 10.5; egui 8.5, iced 7.2) and 20.22 → 18.70 with `gles`; in Chromium
 39.2 → 48.6 frames a second with WebGPU (the goal was 46) and 25.1 → 28.3 with WebGL 2. The other scenes are unchanged or faster
 (`docs/PERFORMANCE.md`, "Texts that all change, once more").
+
+**The first seconds on the emulator** (step 73.7, 2026-12-07, one session). The 2,000 texts with Vulkan, measured from the first
+frame (`GLUTTER_BENCH_WARMUP=0`) for 5 seconds, three runs; the frames a second of those 5 seconds, and the frames over 90 ms after the
+first two:
+
+| Build | Frames a second | Frames over 90 ms | The longest of them | The median frame |
+|---|---|---|---|---|
+| Step 72.3 | 7.8 to 9.6 | 0 | 69 to 84 ms | 47 to 51 ms |
+| Step 72.4 (1.20) | 6.9 to 9.8 | 2 to 4 | 120 to 165 ms | 34 to 35 ms |
+| Step 73.6 | 10.0 to 16.0 | 0 | 52 to 69 ms | 33 ms |
+| Step 73.7 | 11.7 to 14.5 | 0 | 51 to 66 ms | 33 to 34 ms |
+| Step 73.6, `GLUTTER_PAINT_REUSE=0` | 7.6 to 9.0 | 3 to 4 | 138 to 169 ms | 34 to 39 ms |
+| Step 73.7, `GLUTTER_PAINT_REUSE=0` | 10.4 to 11.7 | 0 | 62 to 67 ms | 34 ms |
+
+The slow frames of 72.4 were not the masks of the glyphs: they come on the same frames of every run (the 29th, 31st, 37th, 44th, 50th
+and 56th), where the bar, which grows by 3 pixels a frame, let one more text into its group of the picture and the groups of the whole
+row after it moved; the renderer then drew a band of three rows of tiles across the screen. Step 73.3 hid it (it closes the groups at
+the recordings it copies); step 73.7 fixes it in the groups themselves, so it no longer comes back where nothing is copied. Measured
+warm, as step 72.7 did (the warm-up of 2 seconds, 4 seconds): 1.19 12.6 to 19.9 frames a second, step 73.6 16.9 to 27.1, step 73.7
+23.5 to 27.4. The first two frames take about 2 and 1 seconds in every build (the first makes three pipelines in SwiftShader, 1.5 s).
+Linux (Vulkan on the Radeon) and Wine show no slow frame after the first two in any build, and the CPU time of a frame on Linux did not
+move beyond its runs (1.770 → 1.811 ms, seven runs each). `docs/MANUAL-CHECKS.md` § 73.7 asks for a run on a phone
+(`docs/PERFORMANCE.md`, "The first seconds of an app on Android").

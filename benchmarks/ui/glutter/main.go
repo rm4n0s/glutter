@@ -13,8 +13,8 @@
 //   - staticrb: the same with the bar in a RepaintBoundary
 //   - empty: the bar alone, for the memory of a window with next to nothing in it
 //
-// After a warm-up of 2 seconds it measures for SECS seconds (GLUTTER_BENCH_SECS; 5 by
-// default), prints a line such as
+// After a warm-up of 2 seconds (GLUTTER_BENCH_WARMUP, in seconds; 0 measures from the first frame) it measures
+// for SECS seconds (GLUTTER_BENCH_SECS; 5 by default), prints a line such as
 //
 //	RESULT fps=59.8 cpu_ms=3.678 rss_mb=131 anon_mb=32.4 file_mb=98.6 first_ms=79 p50_ms=16.67 p99_ms=17.40 max_ms=18.02
 //
@@ -26,7 +26,9 @@
 // GLUTTER_BENCH_MEMPROF one for a heap profile of its end. GLUTTER_BENCH_MEMREPORT, set to
 // anything, prints where the memory of the process goes at the end (lines that start with MEM:
 // the Go runtime's account and the resident memory of the largest mappings, or of every mapping
-// when it is "all"). benchmarks/README.md says how
+// when it is "all"). GLUTTER_BENCH_FRAMES=1 prints the time of each of the first 300 frames from the frame
+// before, 50 on a line ("FRAMES <index of the first> <ms> ..."; the first frame's from START_NS), for the first
+// seconds of an app (step 73.7). benchmarks/README.md says how
 // to run the comparison.
 package main
 

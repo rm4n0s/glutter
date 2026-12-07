@@ -1620,3 +1620,70 @@ benchmarks/ui/run.sh 4 3 "glutter@step-73.5 glutter" "empty cells scroll static"
 benchmarks/ui/summary.py mem.txt
 go build -ldflags=-dumpdep -o /dev/null ./examples/counter 2>&1 | grep ReflectMethod
 ```
+
+## The first seconds of an app on Android (step 73.7)
+
+Step 72.7 found one number that 1.20 made worse: the scene of 2,000 texts with Vulkan on the Android emulator, 25.6 → 23.5 frames a
+second, bisected to step 72.4, whose first frames were slower than 72.3's. Setup: the emulator of the device tests (the AVD `glutter-37`,
+1080x2400 at 420 dpi, Vulkan on SwiftShader, which draws on the CPU), the laptop in its low-power mode, 2026-12-07.
+
+**The meter.** The benchmark app takes `GLUTTER_BENCH_WARMUP` (the warm-up in seconds, 2 by default; 0 measures from the first frame)
+and, with `GLUTTER_BENCH_FRAMES=1`, prints the time of each of its first 300 frames from the frame before, 50 on a line (`FRAMES <index
+of the first> <ms> ...`). `benchmarks/ui/android.sh` passes them with `EXTRAS`, and with `LOGDIR` keeps the app's log of each run, where
+`GLUTTER_FRAME_STATS=1` adds each slow frame's build and raster times.
+
+**Where the first seconds go.** In every build, 72.3 to 73.7, the first frame takes about 1.8 s (1.5 s of it making three pipelines,
+which SwiftShader compiles and a new install has no cache of) and the second about 1.0 s, in raster; this step did not look into the
+second. After them, step 72.4 drew frames of 33 ms where 72.3 drew 50 (what 72.4 gained), but with 2 to 4 frames of 100 to 165 ms in
+the next 5 seconds, always the same frames: the 29th, 31st, 37th, 44th, 50th and 56th. The engine's log put them in raster; the same
+frames drawn on the fake device make no mask of a glyph. The bisection found them in 72.4, 72.6 and 73.2, and not from step 73.3 on.
+
+**The cause.** Step 72.4 divides what a canvas records into groups (`ui.OpGroup`), which the damage tracker compares between two frames
+instead of each operation. A group was closed at 32 operations or before an operation that made its bounds more than 8 times the area
+of its smallest operation, so where a group ended depended on what came before it in the group. The scene draws the bar and then the
+texts into one picture: the bar, which grows by 3 pixels a frame, decided how many texts of the first row joined its group, and every
+few frames one more did, so that every group after it in the row moved by one text. The tracker found all of them changed and the renderer
+drew the band of three rows of tiles across the screen (207,360 pixels, 162 commands, where the frames around it drew 14 to 82), and in
+the frames between, the bar's group, wide with the texts it had taken in, damaged them all. On the emulator, which rasterizes on the
+CPU, such a frame takes 100 to 165 ms; on Linux it is lost in a frame of 16.7. Step 73.3 hid it by chance: it closes the groups at the
+recordings of render objects that it copies, so the texts no longer share a group with the bar. With the copies turned off
+(`GLUTTER_PAINT_REUSE=0`), or with a drawing that changes among others that one render object paints, it came back.
+
+**The fix.** A group is also closed before a drawing whose top left corner is in another square of a grid of 128 units than the group's
+drawings (`ui.groupCell`, SPEC §9.3). A square ends the groups of what came before it wherever they ended, so a drawing that changes
+its size moves the groups of its own square only. `internal/gpu/explicit.TestAGrowingBarDamagesWhatItCovers` draws the first 80 frames
+of the scene on the emulator's screen with the fake device, with and without the copies of step 73.3: every frame damages the bar's tiles
+and one more in two rows at most, and makes no mask again (before, frame 28 damaged 207,360 pixels); `ui.TestADrawingThatChangesSizeMovesTheGroupsOfItsSquareOnly`
+compares the groups of a bar of four widths over a grid.
+
+The squares make more groups: the picture of the 2,000 texts has 402 where it had 122 (242 with squares of 256 units, 162 with 512).
+Their cost on Linux was in the collector, not in the tracker (which measures the groups faster: 75 µs a frame against 105 to 158) or
+the flattener (28.5 → 30.6 µs): a canvas that copies a recording grew its groups by doubling, and the tracker its items. Both now grow
+once to the size they need (`slices.Grow`), and a frame of the scene allocates 62.7 KB (53.8 before the step, 102.9 with the squares
+alone). The CPU time of a frame on Linux, seven runs each, 4 seconds after the warm-up: step 73.6 1.73 to 1.82 ms (median 1.770), step
+73.7 1.73 to 1.93 (median 1.811); squares of 512 would cost nothing but leave a phone's screen (411 units wide) in one square.
+
+**The result**, from the first frame, three runs of 5 seconds each, one session:
+
+| Build | Frames a second, first 5 s | Frames over 90 ms | The longest of them |
+|---|---|---|---|
+| Step 72.3 | 7.8 to 9.6 | 0 | 69 to 84 ms |
+| Step 72.4 | 6.9 to 9.8 | 2 to 4 | 120 to 165 ms |
+| Step 73.6 | 10.0 to 16.0 | 0 | 52 to 69 ms |
+| Step 73.7 | 11.7 to 14.5 | 0 | 51 to 66 ms |
+| Step 73.6, no copies of recordings | 7.6 to 9.0 | 3 to 4 | 138 to 169 ms |
+| Step 73.7, no copies of recordings | 10.4 to 11.7 | 0 | 62 to 67 ms |
+
+Warm, as step 72.7 measured (the warm-up of 2 seconds, 4 seconds, three runs): 1.19 12.6 to 19.9 frames a second, step 73.6 16.9 to
+27.1, step 73.7 23.5 to 27.4; the emulator's speed moves by a factor of three within a run, so only what comes back in every run
+counts. Linux (a headless sway at 60 Hz, Vulkan on the Radeon 680M) and Wine (Direct3D 12 on vkd3d and lavapipe), from the first frame:
+no frame over 90 ms after the first two in any of the four builds, the longest 17 to 21 ms. A real phone is `docs/MANUAL-CHECKS.md`
+§ 73.7.
+
+How to measure:
+
+```
+RENDERERS=vulkan SCENES=static LOGDIR=logs EXTRAS=GLUTTER_BENCH_WARMUP=0,GLUTTER_BENCH_FRAMES=1,GLUTTER_FRAME_STATS=1 \
+  benchmarks/ui/android.sh 5 3 "glutter@step-72.3 glutter@step-72.4 glutter"
+grep -h FRAMES logs/*
+```

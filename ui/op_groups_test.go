@@ -55,6 +55,18 @@ func TestACanvasDividesItsOperationsIntoGroups(t *testing.T) {
 				t.Errorf("the first cells are in %+v, want them moved down by the transform", g)
 			}
 		}},
+		{"the drawings of a group start in one square", func(c *Canvas) { cells(c, 400) }, func(t *testing.T, ops []DisplayOp, groups []OpGroup) {
+			for _, g := range groups {
+				x, y := cellOf(g.Bounds)
+				for _, op := range ops[g.Start:g.End] {
+					if b, ok := OpBounds(op); ok {
+						if bx, by := cellOf(b); bx != x || by != y {
+							t.Fatalf("group %+v: an operation at %v starts in the square (%d, %d), the group in (%d, %d)", g, b, bx, by, x, y)
+						}
+					}
+				}
+			}
+		}},
 		{"a layer", func(c *Canvas) {
 			cells(c, 20)
 			c.SaveLayer(nil, fill(0x80000000))
@@ -119,5 +131,53 @@ func TestACanvasDividesItsOperationsIntoGroups(t *testing.T) {
 	}
 	if NewPictureFromOps(RectLargest, make([]DisplayOp, 100)).DisplayList().Groups() != nil {
 		t.Error("a picture made from operations has groups")
+	}
+}
+
+// TestADrawingThatChangesSizeMovesTheGroupsOfItsSquareOnly records a bar that grows above a grid of small cells, as the
+// benchmark's scene of 2,000 texts draws it, and compares the groups of each width with those of the narrowest bar
+// (step 73.7): a group that changed, other than the bar's, starts in the bar's square of groupCell. Before, the groups
+// of the bar's whole row moved whenever the bar's width let one more cell into its group, and a renderer that
+// compares the groups of two frames damaged all of them.
+func TestADrawingThatChangesSizeMovesTheGroupsOfItsSquareOnly(t *testing.T) {
+	record := func(bar float64) []OpGroup {
+		rec := NewPictureRecorder()
+		c := NewCanvas(rec)
+		c.DrawRect(NewRectFromLTWH(0, 0, 1200, 800), fill(0xFFFFFFFF))
+		c.DrawRect(NewRectFromLTWH(0, 0, bar, 10), fill(0xFF3060D0))
+		for r := 0; r < 40; r++ {
+			for col := 0; col < 50; col++ {
+				c.DrawRect(NewRectFromLTWH(float64(col*24)+2, float64(10+r*19)+4, 14, 11), fill(0xFF202020))
+			}
+		}
+		return rec.EndRecording().DisplayList().Groups()
+	}
+	key := func(g OpGroup) [6]float64 {
+		return [6]float64{float64(g.Start), float64(g.End), g.Bounds.Left, g.Bounds.Top, g.Bounds.Right, g.Bounds.Bottom}
+	}
+	before := map[[6]float64]bool{}
+	for _, g := range record(10) {
+		before[key(g)] = true
+	}
+	tests := []struct {
+		name string
+		bar  float64
+	}{
+		{"one cell wider", 34},
+		{"three cells wider", 82},
+		{"past the square", 200},
+		{"across the window", 1200},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, g := range record(tt.bar) {
+				if before[key(g)] || (g.Start <= 1 && g.End > 1) {
+					continue
+				}
+				if x, y := cellOf(g.Bounds); x != 0 || y != 0 {
+					t.Errorf("the group %+v of cells changed with the bar, in the square (%d, %d)", g, x, y)
+				}
+			}
+		})
 	}
 }

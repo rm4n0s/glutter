@@ -10,9 +10,16 @@ import (
 	"time"
 )
 
-// warmUp is how long a run draws before it is measured: the first frames load fonts,
-// compile shaders and fill caches. The apps of the other toolkits wait as long.
-const warmUp = 2 * time.Second
+// defaultWarmUp is how long a run draws before it is measured, unless GLUTTER_BENCH_WARMUP says otherwise: the
+// first frames load fonts, compile shaders and fill caches. The apps of the other toolkits wait as long.
+const defaultWarmUp = 2 * time.Second
+
+// frameTimesKept is how many of the first frames GLUTTER_BENCH_FRAMES=1 prints the times of, and framesPerLine
+// how many of them go on one FRAMES line (a line of Android's log holds about 4,000 bytes).
+const (
+	frameTimesKept = 300
+	framesPerLine  = 50
+)
 
 // meter counts the frames of a run and measures its CPU time and its frame times; the
 // apps of the other toolkits have the same one (../meter.rs, ../flutter/lib/main.dart,
@@ -20,6 +27,15 @@ const warmUp = 2 * time.Second
 type meter struct {
 	// secs is how long the measurement lasts after the warm-up; 0 never ends it (tests).
 	secs float64
+	// warmUp is how long the run draws before it is measured; 0 measures from the first frame.
+	warmUp time.Duration
+	// logFrames prints the times of the first frameTimesKept frames with log, framesPerLine on a line:
+	//
+	//	FRAMES <index of the first> <ms> <ms> ...
+	//
+	// each the time from the frame before (the first frame's, from START_NS when it is known, else 0).
+	logFrames bool
+	log       func(line string)
 	// startNS is the wall-clock time at which the process was started, in nanoseconds
 	// since 1970, from the script that starts it; 0 when unknown.
 	startNS int64
@@ -42,6 +58,11 @@ type meter struct {
 	first      float64
 	// presented holds the times at which frames were presented during the measurement.
 	presented []time.Duration
+	// last is the time of the frame before; gaps holds the times between the first frames that logFrames keeps,
+	// and logged how many of them were printed.
+	last   time.Time
+	gaps   []float64
+	logged int
 }
 
 // newMeter returns a meter that reads the process's clocks and the environment.
@@ -51,7 +72,12 @@ func newMeter(getenv func(string) string, done func(line string)) *meter {
 		secs = 5
 	}
 	startNS, _ := strconv.ParseInt(env(getenv, "START_NS"), 10, 64)
-	return &meter{secs: secs, startNS: startNS, now: time.Now, cpuMs: processCPUMs, rssMB: processRSSMB, splitMB: processSplitMB, done: done}
+	warmUp := defaultWarmUp
+	if w, err := strconv.ParseFloat(env(getenv, "WARMUP"), 64); err == nil && w >= 0 {
+		warmUp = time.Duration(w * float64(time.Second))
+	}
+	return &meter{secs: secs, warmUp: warmUp, logFrames: env(getenv, "FRAMES") == "1", log: func(l string) { fmt.Println(l) },
+		startNS: startNS, now: time.Now, cpuMs: processCPUMs, rssMB: processRSSMB, splitMB: processSplitMB, done: done}
 }
 
 // env reads GLUTTER_BENCH_<name> (which a page's query can set on the web), or else
@@ -73,8 +99,11 @@ func (t *meter) frame() {
 		}
 	}
 	t.frames++
+	if t.logFrames {
+		t.keepFrameTime(now)
+	}
 	if t.start.IsZero() {
-		if now.Sub(t.began) > warmUp {
+		if d := now.Sub(t.began); d > t.warmUp || t.warmUp == 0 {
 			t.start, t.startCPU, t.startFrame = now, t.cpuMs(), t.frames
 			t.presented = t.presented[:0]
 			if t.onStart != nil {
@@ -87,10 +116,44 @@ func (t *meter) frame() {
 		n := float64(t.frames - t.startFrame)
 		ft := frameTimes(t.presented)
 		anon, file := t.splitMB()
+		t.flushFrames()
 		t.done(fmt.Sprintf("RESULT fps=%.1f cpu_ms=%.3f rss_mb=%.0f anon_mb=%.1f file_mb=%.1f first_ms=%.0f p50_ms=%.2f p99_ms=%.2f max_ms=%.2f",
 			n/el, (t.cpuMs()-t.startCPU)/n, t.rssMB(), anon, file, t.first, ft.median, ft.p99, ft.longest))
 		t.done = nil
 	}
+}
+
+// keepFrameTime keeps the time between the frame at now and the one before, for the first frameTimesKept frames,
+// and prints each line of them that is full.
+func (t *meter) keepFrameTime(now time.Time) {
+	if len(t.gaps) < frameTimesKept {
+		gap := 0.0
+		switch {
+		case !t.last.IsZero():
+			gap = float64(now.Sub(t.last)) / float64(time.Millisecond)
+		case t.startNS > 0:
+			gap = t.first
+		}
+		t.gaps = append(t.gaps, gap)
+	}
+	t.last = now
+	if len(t.gaps)-t.logged >= framesPerLine {
+		t.flushFrames()
+	}
+}
+
+// flushFrames prints the times of the frames kept that were not printed yet.
+func (t *meter) flushFrames() {
+	if t.logged == len(t.gaps) || t.log == nil {
+		return
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "FRAMES %d", t.logged)
+	for _, g := range t.gaps[t.logged:] {
+		fmt.Fprintf(&b, " %.1f", g)
+	}
+	t.log(b.String())
+	t.logged = len(t.gaps)
 }
 
 // present records that a frame was presented at the time at, on any fixed clock.

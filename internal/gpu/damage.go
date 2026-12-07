@@ -4,6 +4,7 @@ import (
 	"image"
 	"math"
 	"reflect"
+	"slices"
 
 	"github.com/rm4n0s/glutter/internal/gpu/opsig"
 	"github.com/rm4n0s/glutter/internal/gpu/textdraw"
@@ -283,6 +284,7 @@ type opMeasurer struct {
 // its operations, in order, under the transforms, clips and layers around them.
 func (m *opMeasurer) groups(ops []ui.DisplayOp, groups []ui.OpGroup) {
 	m.inGroup = true
+	m.i.items = slices.Grow(m.i.items, len(groups))
 	for _, g := range groups {
 		m.sig = uint64(g.End - g.Start)
 		for n := g.Start; n < g.End; n++ {
