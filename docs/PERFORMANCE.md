@@ -1687,3 +1687,25 @@ RENDERERS=vulkan SCENES=static LOGDIR=logs EXTRAS=GLUTTER_BENCH_WARMUP=0,GLUTTER
   benchmarks/ui/android.sh 5 3 "glutter@step-72.3 glutter@step-72.4 glutter"
 grep -h FRAMES logs/*
 ```
+
+## 1.21 against 1.20 on every platform (step 73.8)
+
+Steps 73.1 to 73.7 each measured their own scene against the build before them. Step 73.8 measured every comparison of
+`docs/BENCHMARKS.md` again with the released 1.20 and the tip in one session, 2026-12-07, so that a gain in one place that costs another
+would show before the release: the 2D scenes on Linux with every toolkit, twice, with `vulkan` and once more with `gles`; the web
+beside Flutter's web build; Wine; the Android emulator with Vulkan and OpenGL ES; and the 3D scenes beside three.js. The numbers are in
+`docs/BENCHMARKS.md`, and the steps' own sections above say where each gain comes from.
+
+No number of 1.21 is worse than 1.20's beyond the spread of its runs. The CPU time of a frame on Linux: one bar among 2,000 texts 2.7 to
+2.9 → 1.8 to 1.9 ms with `vulkan` and 14.5 → 2.3 with `gles`, 480 changing texts 12.6 to 12.9 → 11.0 to 11.4 and 20.5 → 18.6, the list
+3.9 → 1.9 with `gles` and the same 1.6 to 1.8 with `vulkan`; the memory of the process 86 to 109 → 79 to 101 MB (anonymous 21.8 to 45.0 →
+19.2 to 41.4). In Chromium, frames a second: WebGL 2 41 → 509 for the 2,000 texts and 254 → 923 for the list, WebGPU 40 → 48 for the
+changing texts and 91 → 139 for the 2,000 texts. On the emulator with Vulkan the 2,000 texts 23.2 → 36.8 frames a second, with OpenGL ES
+0.4 → 6.7. Under Wine every scene stays at Wine's 60 frames a second. In 3D, the moving objects 1,306 → 2,171 frames a second on WebGL
+2 and 1,022 → 1,586 on WebGPU. Two numbers moved the other way within their spread: the CPU time of the changing texts on the emulator
+(433 → 468 ms, two runs whose frames a second are the same; 1.19 → 1.20 moved as much), and the scene with a `RepaintBoundary` on Linux,
+1.4 to 1.6 ms in both.
+
+Left for later: WebGPU draws the scene of 2,000 texts at a quarter of WebGL 2's frames a second (139 against 509), where on Linux
+`vulkan` is ahead of `gles`; this step did not look into why. The 3D comparison of 1.20 used 1.20's own `benchmarks/threejs`,
+because the tip's app builds with an option that 1.20 does not have.
