@@ -4,8 +4,8 @@ import (
 	"sort"
 	"unicode/utf8"
 
-	ot "github.com/go-text/typesetting/font/opentype"
 	"github.com/rm4n0s/glutter/internal/opts"
+	ot "github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype"
 	"github.com/rm4n0s/glutter/ui"
 )
 

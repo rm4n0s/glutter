@@ -8,8 +8,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/go-text/typesetting/font"
-	ot "github.com/go-text/typesetting/font/opentype"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
+	ot "github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype"
 )
 
 // outlineOf is the outline of a glyph of a face, as text.

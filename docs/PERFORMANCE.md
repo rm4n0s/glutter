@@ -958,7 +958,7 @@ The first row's wall time of 1.6 s is the first launch of an app on a Simulator 
 
 ## macOS memory (step 37.1)
 
-`vmmap -summary`, `footprint` and a heap profile of the counter (release build, 2026-11-10, the Mac of the macOS section). The counter's footprint was 121 to 148 MB (the Go heap about 100 MB dirty, the rest the system's frameworks, Metal and the window). A heap profile of the live heap after a collection (41 MB) said that 90 % of it was `go-text`'s `newGvar`: the system font `/System/Library/Fonts/SFNS.ttf`, a variable font of 7.8 MB, is parsed for the first text, and `font.NewFont` unpacked the deltas of the 'gvar' table of every glyph. `third_party/typesetting` now unpacks a glyph's data the first time the glyph is drawn with variations (SPEC D39); the same outlines come out.
+`vmmap -summary`, `footprint` and a heap profile of the counter (release build, 2026-11-10, the Mac of the macOS section). The counter's footprint was 121 to 148 MB (the Go heap about 100 MB dirty, the rest the system's frameworks, Metal and the window). A heap profile of the live heap after a collection (41 MB) said that 90 % of it was `go-text`'s `newGvar`: the system font `/System/Library/Fonts/SFNS.ttf`, a variable font of 7.8 MB, is parsed for the first text, and `font.NewFont` unpacked the deltas of the 'gvar' table of every glyph. `third_party/typesetting` (since 1.21.2 `internal/third_party/typesetting`) now unpacks a glyph's data the first time the glyph is drawn with variations (SPEC D39); the same outlines come out.
 
 | | Before | After |
 |---|---|---|
@@ -1709,3 +1709,39 @@ changing texts and 91 → 139 for the 2,000 texts. On the emulator with Vulkan t
 Left for later: WebGPU draws the scene of 2,000 texts at a quarter of WebGL 2's frames a second (139 against 509), where on Linux
 `vulkan` is ahead of `gles`; this step did not look into why. The 3D comparison of 1.20 used 1.20's own `benchmarks/threejs`,
 because the tip's app builds with an option that 1.20 does not have.
+
+## The memory of D39 in another module (step 75.1)
+
+Until 1.21.1 Glutter's changed copy of go-text/typesetting (SPEC D39) was used through a `replace` line of `go.mod`, which Go reads
+only when Glutter is the main module. Every number of D39 and of this file was measured inside Glutter's repository, where the copy
+was used; an app, in a module of its own, got the unchanged go-text, and from 1.20 it did not build at all. From 1.21.2 the copy is a
+part of Glutter's module. The app of `benchmarks/ui/glutter`, built three ways on 2026-12-07 and run in one session (one headless
+sway, `vulkan`, the four scenes, three runs of 4 seconds each; the Go heap's live objects after two collections, from
+`GLUTTER_BENCH_MEMREPORT`):
+
+- **in the repository**, at step 75.1, as `docs/BENCHMARKS.md` builds it;
+- **in another module, plain go-text**: 1.21.1 with only `var _ ot.BytesResource = memFont{}` removed, so that it builds, which
+  gives go-text v0.3.4 unchanged: what an app got;
+- **in another module, step 75.1**: the copy comes with Glutter.
+
+| Scene | | In the repository | Another module, plain go-text | Another module, step 75.1 |
+|---|---|---|---|---|
+| 480 changing texts | resident, MB | 90 | 97 to 98 | 89 to 91 |
+| | anonymous, MB | 30.4 to 30.8 | 34.1 to 35.5 | 29.1 to 30.9 |
+| | live Go heap, MB | 8.0 | 9.3 to 9.4 | 8.0 |
+| A list that scrolls | resident, MB | 79 | 86 | 79 to 80 |
+| | anonymous, MB | 19.5 to 19.6 | 23.1 to 23.3 | 19.3 to 19.7 |
+| | live Go heap, MB | 3.6 | 4.9 | 3.5 to 3.6 |
+| 2,000 texts, one bar | resident, MB | 100 to 102 | 107 | 100 to 101 |
+| | anonymous, MB | 40.2 to 42.1 | 43.9 to 44.6 | 40.5 to 41.4 |
+| | live Go heap, MB | 14.3 | 15.7 | 14.3 |
+| The same, `RepaintBoundary` | resident, MB | 99 to 100 | 104 to 106 | 99 to 100 |
+| | anonymous, MB | 39.1 to 40.1 | 41.1 to 42.9 | 40.0 to 40.3 |
+| | live Go heap, MB | 14.3 to 14.4 | 15.7 | 14.3 |
+
+The files and shared memory were 59.3 to 60.0 MB for both builds of step 75.1 and 62.6 to 63.1 MB with plain go-text. So an app of
+1.20 and 1.21.x, once it built, held 6 to 8 MB more of resident memory (the medians of the scenes) than the numbers of `docs/BENCHMARKS.md` say and 1.3 to 1.4 MB
+more of live Go heap (the tables of the bundled Roboto copied out of its bytes, and the outlines of its glyphs parsed when it is
+opened); with 1.21.2 an app built in its own module holds what the repository's build holds, within the spread of the runs. On
+macOS, where the system font is a variable font of 7.8 MB, the difference was larger (31 MB of the 'gvar' table, step 37.1); it was
+not measured again here.

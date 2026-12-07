@@ -102,6 +102,10 @@ commands and the scroll of the kept frame of step 72.5 (the build of `step-72.4`
 step's): 109 to 110 → 97 MB for the changing texts, 88 to 89 → 87 MB for the list, 130 to 133 → 108 to 109 MB for the 2,000 texts, of
 which a short text keeps 5.9 KB where it kept 10.6. Where the rest goes is in `docs/PERFORMANCE.md` ("The memory of an app").
 
+**Built in another module** (step 75.1). Every Glutter number here is of the app built in Glutter's repository. Until 1.21.1 an
+app in a module of its own got go-text without Glutter's changes (SPEC D39) and held 6 to 8 MB more, once it built; from 1.21.2 it
+holds the same (`docs/PERFORMANCE.md`, "The memory of D39 in another module").
+
 **The memory in two parts** (step 73.6, 2026-12-07). The RESULT line of every app now has the anonymous memory (`anon_mb`: the heaps,
 the stacks, what the drivers allocate) and the pages of mapped files and shared memory (`file_mb`: the program, its libraries, fonts)
 beside the resident memory, from `/proc/self/smaps_rollup` (`benchmarks/README.md`). The second moves between two builds of one source,

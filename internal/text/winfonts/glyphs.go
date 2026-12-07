@@ -4,8 +4,8 @@ import (
 	"os"
 	"sync"
 
-	"github.com/go-text/typesetting/font"
-	ot "github.com/go-text/typesetting/font/opentype"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
+	ot "github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype"
 )
 
 // glyphChecker is the default Options.HasGlyph: it reads the cmap of a font once, with go-text, and

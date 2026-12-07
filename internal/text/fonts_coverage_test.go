@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/go-text/typesetting/fontscan"
 	"github.com/rm4n0s/glutter/internal/text/fonttest"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/fontscan"
 	"golang.org/x/image/font/gofont/goregular"
 )
 

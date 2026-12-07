@@ -68,6 +68,32 @@ func TestGoBlocksCompile(t *testing.T) {
 		}
 	})
 	var dirs []string
+	for name, src := range docPrograms(t, root) {
+		dir := filepath.Join(tmp, name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		dirs = append(dirs, "./docs/_guidecheck/"+name)
+	}
+	if len(dirs) < 10 {
+		t.Fatalf("found %d Go blocks, want the 10 of the guide and the quick start", len(dirs))
+	}
+	cmd := exec.Command("go", append([]string{"vet"}, dirs...)...)
+	cmd.Dir = root
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("go vet on the documentation's Go blocks failed: %v\n%s", err, out)
+	}
+}
+
+// docPrograms returns every Go block of the README and of the guide as a program, by a name made
+// of the document and the block's number: a block that starts with "package" is a program of its
+// own, any other is wrapped by header.
+func docPrograms(t *testing.T, root string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
 	for _, doc := range []string{"README.md", filepath.Join("docs", "GUIDE.md")} {
 		data, err := os.ReadFile(filepath.Join(root, doc))
 		if err != nil {
@@ -81,23 +107,8 @@ func TestGoBlocksCompile(t *testing.T) {
 			if !strings.HasPrefix(src, "package ") {
 				src = header + src
 			}
-			name := fmt.Sprintf("%s_%d", strings.TrimSuffix(strings.ToLower(filepath.Base(doc)), ".md"), i+1)
-			dir := filepath.Join(tmp, name)
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			dirs = append(dirs, "./docs/_guidecheck/"+name)
+			out[fmt.Sprintf("%s_%d", strings.TrimSuffix(strings.ToLower(filepath.Base(doc)), ".md"), i+1)] = src
 		}
 	}
-	if len(dirs) < 10 {
-		t.Fatalf("found %d Go blocks, want the 10 of the guide and the quick start", len(dirs))
-	}
-	cmd := exec.Command("go", append([]string{"vet"}, dirs...)...)
-	cmd.Dir = root
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Errorf("go vet on the documentation's Go blocks failed: %v\n%s", err, out)
-	}
+	return out
 }

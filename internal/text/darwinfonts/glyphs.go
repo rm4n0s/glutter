@@ -5,8 +5,8 @@ import (
 	"slices"
 	"sync"
 
-	"github.com/go-text/typesetting/font"
-	ot "github.com/go-text/typesetting/font/opentype"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
+	ot "github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype"
 )
 
 // hasDrawableTable says that the face has a table that holds glyphs the layout can draw.

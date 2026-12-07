@@ -3,11 +3,11 @@ package layout
 import (
 	"unicode/utf8"
 
-	"github.com/go-text/typesetting/di"
-	"github.com/go-text/typesetting/language"
-	"github.com/go-text/typesetting/segmenter"
-	"github.com/go-text/typesetting/shaping"
 	"github.com/rm4n0s/glutter/foundation"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/di"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/language"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/segmenter"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/shaping"
 )
 
 // What the engine finds out about a text before it shapes it does not depend on the fonts or the

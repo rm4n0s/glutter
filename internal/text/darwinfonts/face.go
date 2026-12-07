@@ -8,9 +8,9 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/go-text/typesetting/font"
-	ot "github.com/go-text/typesetting/font/opentype"
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
+	ot "github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype"
 )
 
 // Face is one face of a font file that is installed: the family it belongs to, as its name table

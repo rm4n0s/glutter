@@ -6422,3 +6422,40 @@ This milestone was made on the owner's Mac (the roles of rule 8 turned around: t
 **Tests:** none new: `vecmath.TestABoxUnderATransformIsTheBoxOfItsCorners` is the reproduction, and it runs in the unit tests of every platform (Linux, Windows under Wine, the web under Node, macOS). It fails on arm64 without the fix and passes with it, on arm64 and with `GOARCH=amd64`.
 **Proof:** none (nothing drawn changes). **Manual checks:** none.
 **Done when:** the default "Done when" with the checks "On a Mac". Release **1.21.1** (`v1.21.1` on the commit of `step-74.1`), and M74 is published.
+
+## M75: Fixes found by the owner: Glutter in another module (1.21.2)
+
+This milestone is for the Linux machine. On 2026-12-07 the owner tried Glutter as a visitor of the site would, in a new, empty folder: `go mod init example.com/try`, `go get github.com/rm4n0s/glutter/examples/counter@latest`, `go build github.com/rm4n0s/glutter/examples/counter`. The build failed: `internal/text/fonts.go:826:10: undefined: ot.BytesResource`. Glutter's changed copy of go-text/typesetting (SPEC D39) was used through a `replace` line of `go.mod`, which Go obeys only when Glutter is the main module; from 1.20, `internal/text` uses `BytesResource`, which only the copy has. The owner also asked that every example, the README and the guide be checked with the new version. A second report of the same issue (an agent that updates the owner's 20 apps) added: for the same reason no app ever used the copy, so the memory savings of D39 (steps 37.1, 72.6, 73.6), measured inside Glutter's repository, never reached an app; done when a test builds Glutter from another module with no `replace` of go-text and the memory numbers of D39 are measured from such a module. iOS and macOS are step 76.1, the Mac's.
+
+### 75.1 Another module builds with Glutter
+
+**Goal:** a program in another module builds every package of Glutter (the examples and the tools too) and every Go block of the README and of the guide, for every system, with `go get` and nothing else, and gets the same text code as a build in the repository.
+**Why:** the owner's issue: 1.20, 1.21.0 and 1.21.1 cannot be used by another Go program.
+**Read:** SPEC D39, §17 (reported issues on every platform); `go.mod`; `third_party/typesetting/GLUTTER.md`; `docs/docs_test.go`; `cmd/glutter-gen/internal/errcheck/errcheck.go`.
+**Tasks:** (done in the step)
+1. The copy becomes packages of Glutter's module: `third_party/typesetting` moves to `internal/third_party/typesetting` (its license stays in `third_party/typesetting/LICENSE`), its `go.mod`, `go.sum` and `CODEOWNERS` go, every import of `github.com/go-text/typesetting` becomes `github.com/rm4n0s/glutter/internal/third_party/typesetting`, its three `go:generate` lines become comments (their generator is in `typesetting-utils`), and `go.mod` loses the `replace` and the requirement of go-text.
+2. The checks leave the copy out: `golangci-lint` (`exclusions.paths`), `glutter-gen apicheck` (it skips `third_party` already), and `glutter-gen errcheck`, which also counts an error that the copy returns as one from outside (`ownPackage`), so the code that calls it keeps wrapping it.
+3. `docs.TestAnotherModuleBuildsWithGlutter`: a module `example.com/try` in a temporary directory that requires Glutter through a `replace` to the tree (Go ignores the replace lines of Glutter's own `go.mod` there, as for a visitor), with every Go block of the README and of the guide and the counter example with its tests and golden; it builds `github.com/rm4n0s/glutter/...` and its own packages and vets them for linux, windows (amd64 and arm64), js/wasm, darwin (amd64 and arm64) and android (arm64 and amd64, with the NDK), then runs the counter's tests in a debug build. Nothing is downloaded (`GOPROXY=off`). It fails on the code of `step-73.8` and of `step-74.1` (1.21.1) with the owner's error.
+4. The memory of D39 measured from another module: the app of `benchmarks/ui/glutter` built in the repository, in another module against 1.21.1 with only `var _ ot.BytesResource = memFont{}` removed (the unchanged go-text, what every app got), and in another module against the fix; the four scenes, three runs of 4 seconds, with the Go heap's live objects; the numbers in `docs/PERFORMANCE.md` and SPEC D39.
+5. SPEC D39 and the license table, NOTICE, `GLUTTER.md`, `README.md` (a "Fixed (1.21.2)" line under 1.21), `docs/MANUAL-CHECKS.md` § 75.1.
+**Tests:** `docs`: `TestAnotherModuleBuildsWithGlutter` (every system that this machine builds for; one pattern: `-run AnotherModuleBuildsWithGlutter`), `TestGoBlocksCompile`. `errcheck`: the case "a copy of another module is not checked, and its errors come from outside" of `TestRules`. The text tests of `internal/text` (`TestOpeningAVariableFontKeepsLittle` and the others) unchanged. **Display, browser, Wine and emulator tests:** the whole suites of rule 8, since every text of every platform goes through the moved packages: `examples.TestEveryExampleDrawsItsFirstFrameUnderWine`, the browser tests of `./examples`, and the Android suite run the examples on each platform.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` section 75.1.
+**Done when:** the default "Done when". Release **1.21.2** (`v1.21.2` on the commit of `step-75.1`), and M75 is published.
+
+## M76: The issue of M75 on the Mac
+
+This milestone is for the agent on the owner's Mac (Apple silicon; rule 8 has the list "On a Mac"): the Linux machine cannot do it, and its agent stops before it. It has the tests of a fixed issue for the platforms that only a Mac runs (SPEC §17). M75 is published first, so the Mac has the fix and the test.
+
+### 76.1 Another module builds with Glutter, on macOS and for iOS
+
+**Goal:** a program in another module builds and runs Glutter on macOS and in the iOS Simulator, as `docs.TestAnotherModuleBuildsWithGlutter` showed for the other systems.
+**Why:** the fix is a change of the module that every system builds; the Linux machine built the module of another program for linux, windows, js/wasm, android and darwin (built, not run), and ran the counter's tests there, but iOS builds only with the clang of Xcode, and only a Mac runs the apps.
+**Read:** step 75.1 and its entry in `docs/IMPLEMENTED.md`; `docs/consumer_test.go`; `internal/iostool` (`CheckXcode`, `Env`), as `cmd/glutter-gen/internal/errcheck` uses them for its iOS pass; `cmd/glutter-ios` and `cmd/glutter-macos`.
+**Tasks:**
+1. In `docs/consumer_test.go`, a subtest `ios-arm64` of `TestAnotherModuleBuildsWithGlutter` that builds and vets the module of another program for iOS with the environment of `iostool.Env` (skipped when `iostool.CheckXcode` finds no Xcode), as errcheck's iOS pass does.
+2. `TestMacOSAnotherModuleBuildsWithGlutter` and `iostest.TestIOSAnotherModuleBuildsWithGlutter` (`glutter_ios`): in the module of another program (the helper of `docs/consumer_test.go`, moved where both can use it if needed), `go run github.com/rm4n0s/glutter/cmd/glutter-macos build` and `glutter-ios build` of its counter, then start each (the macOS app, and the app in the Simulator) and wait for its first frame, as the runners of step 61.1 do.
+3. Run `go test -run AnotherModuleBuildsWithGlutter -v -count=1 ./docs` and the two runners, and the checks "On a Mac". Fix the test if the test is wrong; if the module does not build or run there, it is the issue there: fix it in the library, with a version.
+4. Record the answers of the Mac in section 75.1 of `docs/MANUAL-CHECKS.md`; SPEC §17 names the issue's macOS and iOS runners.
+**Tests:** `docs.TestAnotherModuleBuildsWithGlutter` with `ios-arm64`. **macOS:** `TestMacOSAnotherModuleBuildsWithGlutter`. **Simulator tests:** `iostest.TestIOSAnotherModuleBuildsWithGlutter`. The checks "On a Mac" of rule 8.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" with the checks "On a Mac", and the tests pass there. No version unless the library changes.

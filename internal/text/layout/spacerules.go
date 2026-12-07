@@ -1,8 +1,8 @@
 package layout
 
 import (
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/font/opentype/tables"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype/tables"
 )
 
 // The check that the cache of shaped words relies on (SPEC §10, "Shaped word cache"). A run is

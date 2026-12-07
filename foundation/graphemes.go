@@ -3,7 +3,7 @@ package foundation
 import (
 	"strings"
 
-	"github.com/go-text/typesetting/segmenter"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/segmenter"
 )
 
 // zeroWidthJoiner is U+200D, which joins the emoji of a sequence.

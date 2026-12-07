@@ -3,7 +3,7 @@ package layout
 import (
 	"testing"
 
-	"github.com/go-text/typesetting/font/opentype/tables"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype/tables"
 	"github.com/rm4n0s/glutter/ui"
 )
 

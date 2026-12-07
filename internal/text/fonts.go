@@ -13,11 +13,11 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/go-text/typesetting/font"
-	ot "github.com/go-text/typesetting/font/opentype"
-	"github.com/go-text/typesetting/font/opentype/tables"
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/opts"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
+	ot "github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype/tables"
 )
 
 // BundledPrefix starts the Path of a FontFile that is a bundled font (AddBundled)

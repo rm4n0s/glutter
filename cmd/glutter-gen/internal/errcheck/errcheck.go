@@ -37,6 +37,16 @@ const errorsPath = "github.com/rm4n0s/errors"
 // modulePath is the import path of the module that is checked.
 const modulePath = "github.com/rm4n0s/glutter"
 
+// thirdPartyPath holds the copies of other modules that are part of this one (go-text/typesetting,
+// SPEC D39): their code is not checked, and an error they return is an error from outside.
+const thirdPartyPath = modulePath + "/internal/third_party/"
+
+// ownPackage reports whether the package of an import path is code of this module, not a copy of
+// another module's under thirdPartyPath.
+func ownPackage(path string) bool {
+	return strings.HasPrefix(path, modulePath) && !strings.HasPrefix(path, thirdPartyPath)
+}
+
 // The rules, as they are named in a report and in an allow file.
 const (
 	// RuleStdErrors says that the standard library's errors package is not imported under
@@ -422,7 +432,7 @@ func checkPass(ctx context.Context, root string, pass Pass) ([]Violation, error)
 		if p.Export != "" {
 			exports[p.ImportPath] = p.Export
 		}
-		if !p.DepOnly && strings.HasPrefix(p.ImportPath, modulePath) {
+		if !p.DepOnly && ownPackage(p.ImportPath) {
 			pkgs = append(pkgs, p)
 		}
 	}
@@ -844,7 +854,7 @@ func (c *checker) isOwnFunc(call *ast.CallExpr) (bool, string) {
 	if !ok || sig.Results().Len() == 0 || sig.Results().At(sig.Results().Len()-1).Type().String() != "error" {
 		return false, ""
 	}
-	return strings.HasPrefix(fn.Pkg().Path(), modulePath), fn.FullName()
+	return ownPackage(fn.Pkg().Path()), fn.FullName()
 }
 
 // checkHelper reports a function that only builds an error and returns it (or panics with
@@ -951,7 +961,7 @@ func (c *checker) isForeignFunc(call *ast.CallExpr) (bool, string) {
 		return false, ""
 	}
 	path := fn.Pkg().Path()
-	if strings.HasPrefix(path, modulePath) || path == errorsPath {
+	if ownPackage(path) || path == errorsPath {
 		return false, ""
 	}
 	return true, fn.FullName()

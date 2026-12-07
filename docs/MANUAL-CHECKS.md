@@ -1510,3 +1510,26 @@ of the phone.
 
 Answers:
 - The phone and the results: _(not yet recorded)_
+
+## 75.1 Glutter in another module
+
+1.20, 1.21.0 and 1.21.1 did not build in any module but Glutter's own (`undefined: ot.BytesResource`): Glutter's changed copy of
+go-text/typesetting was used through a `replace` line, which Go reads only in the main module. In 1.21.2 the copy is a part of
+Glutter's module (`internal/third_party/typesetting`). On the Linux machine `docs.TestAnotherModuleBuildsWithGlutter` built every
+package of Glutter and every Go block of the README and the guide from a module of another program, for Linux, Windows, the web,
+macOS and Android, and ran the counter's tests there; the examples ran on every platform in the suites of the step. The Mac's
+builds and apps are step 76.1.
+
+1. On any machine with Go 1.27, once 1.21.2 is published, the commands of the issue in a new, empty folder outside Glutter:
+
+   ```sh
+   mkdir try && cd try && go mod init example.com/try &&
+     go get github.com/rm4n0s/glutter/examples/counter@v1.21.2 &&
+     go build github.com/rm4n0s/glutter/examples/counter && ./counter
+   ```
+
+   A pass: the build ends without an error and the counter's window opens (on Windows, `.\counter.exe`). When it fails, send
+   back the output of the commands and of `go version` and `go env GOOS GOARCH`.
+
+Answers:
+- The machine and the result: _(not yet recorded)_

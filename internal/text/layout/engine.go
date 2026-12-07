@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"unicode"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/harfbuzz"
-	"github.com/go-text/typesetting/shaping"
 	"github.com/rm4n0s/glutter/internal/text"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/harfbuzz"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/shaping"
 	"github.com/rm4n0s/glutter/ui"
 )
 

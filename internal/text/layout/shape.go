@@ -3,10 +3,10 @@ package layout
 import (
 	"unicode"
 
-	"github.com/go-text/typesetting/di"
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/language"
-	"github.com/go-text/typesetting/shaping"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/di"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/language"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/shaping"
 	"github.com/rm4n0s/glutter/ui"
 	"golang.org/x/image/math/fixed"
 )

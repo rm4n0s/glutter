@@ -255,6 +255,35 @@ func TestRules(t *testing.T) {
 			files: map[string]string{"fix/fix.go": clean},
 		},
 		{
+			name: "a copy of another module is not checked, and its errors come from outside",
+			files: map[string]string{
+				"internal/third_party/lib/lib.go": `package lib
+
+import "fmt"
+
+func Open() error { return fmt.Errorf("bad") }
+`,
+				"fix/fix.go": `package fix
+
+import (
+	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/internal/third_party/lib"
+)
+
+func wrapped() error {
+	if err := lib.Open(); err != nil {
+		return errors.NewErr(tagOpen, err)
+	}
+	return nil
+}
+
+func untagged() error { return lib.Open() }
+
+const tagOpen = "Open"
+`},
+			want: []string{"error-untagged untagged"},
+		},
+		{
 			name: "the standard errors package needs an alias",
 			files: map[string]string{"fix/fix.go": `package fix
 

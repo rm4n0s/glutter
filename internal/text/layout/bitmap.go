@@ -8,9 +8,9 @@ import (
 	_ "image/jpeg" // registers the JPEG decoder (sbix strikes may be JPEG)
 	"image/png"
 
-	"github.com/go-text/typesetting/font"
-	"github.com/go-text/typesetting/font/opentype/tables"
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype/tables"
 	"github.com/rm4n0s/glutter/ui"
 )
 

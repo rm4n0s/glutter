@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/go-text/typesetting/font"
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/text"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
 )
 
 var (
