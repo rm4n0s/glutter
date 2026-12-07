@@ -249,10 +249,12 @@ func (a Mat4) MulVec4(v Vec4) Vec4 {
 //
 // Flutter: package:vector_math Matrix4.transform3
 func (a Mat4) TransformPoint(p Vec3) Vec3 {
+	// The conversions round each product, so that arm64 does not fuse a product with the sum (Go does there, not on amd64): the
+	// point is the same on every machine, and the same as a corner of Box3.Transform's box, which rounds its products too.
 	return Vec3{
-		a[0]*p.X + a[4]*p.Y + a[8]*p.Z + a[12],
-		a[1]*p.X + a[5]*p.Y + a[9]*p.Z + a[13],
-		a[2]*p.X + a[6]*p.Y + a[10]*p.Z + a[14],
+		float64(a[0]*p.X) + float64(a[4]*p.Y) + float64(a[8]*p.Z) + a[12],
+		float64(a[1]*p.X) + float64(a[5]*p.Y) + float64(a[9]*p.Z) + a[13],
+		float64(a[2]*p.X) + float64(a[6]*p.Y) + float64(a[10]*p.Z) + a[14],
 	}
 }
 

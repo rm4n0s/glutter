@@ -6409,3 +6409,16 @@ Every step measures with `benchmarks/` before and after, in one session and in t
 **Tests:** none new; every suite of rule 8 for the platforms touched in 73.1 to 73.7, once more on the final code: the display tests, the browser tests, the Wine tests of `d3d12` and `viewport3d`, the Android tests.
 **Proof:** none. **Manual checks:** none new.
 **Done when:** the default "Done when". Release **1.21** (`v1.21.0` on the commit of `step-73.8`), and M73 is published.
+
+## M74: Fixes found on the Mac: a point under a transform on arm64 (1.21.1)
+
+This milestone was made on the owner's Mac (the roles of rule 8 turned around: the fix is the Mac's). On 2026-12-07 the checks "On a Mac" of 1.21.0 were run on the Mac (Apple silicon, arm64), and one unit test failed: `vecmath.TestABoxUnderATransformIsTheBoxOfItsCorners` (added with 1.19) found box 1 one unit in the last place away from the box of its transformed corners (35.52405461879043 against 35.52405461879044). Go fuses `a*b + c` into one fused multiply-add on arm64 and not on amd64, so `Mat4.TransformPoint` rounded once where `Box3.Transform` (whose products are compared before they are added, and so are not fused) rounds twice; on Linux and Windows (amd64) the two agree. M69 (step 69.1, the Mac's tests of the issue of M68) is still open, and stays for the Mac.
+
+### 74.1 A point under a transform on arm64
+**Goal:** `vecmath.Mat4.TransformPoint` gives the same point on every machine, the one that the corners of `Box3.Transform`'s box give.
+**Why:** the unit tests failed on every arm64 machine (the Mac, an arm64 Linux or Windows PC), and a point and the box around it could disagree by one unit in the last place there, so a box test (picking, culling) could miss a point that lies on its edge.
+**Read:** SPEC §27.7 (`vecmath`); `vecmath/mat.go`, `vecmath/geometry.go` (`Box3.Transform`), `vecmath/geometry_test.go`; `material/internal/mcu/utils.go` (the same cure, step 33.1).
+**Tasks:** (done in the step) `TransformPoint` converts each product with `float64()`, which rounds it and stops the fusion (the Go specification: an explicit conversion rounds to the type's precision), with a comment that says why.
+**Tests:** none new: `vecmath.TestABoxUnderATransformIsTheBoxOfItsCorners` is the reproduction, and it runs in the unit tests of every platform (Linux, Windows under Wine, the web under Node, macOS). It fails on arm64 without the fix and passes with it, on arm64 and with `GOARCH=amd64`.
+**Proof:** none (nothing drawn changes). **Manual checks:** none.
+**Done when:** the default "Done when" with the checks "On a Mac". Release **1.21.1** (`v1.21.1` on the commit of `step-74.1`), and M74 is published.

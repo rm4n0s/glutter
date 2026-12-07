@@ -205,6 +205,7 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
 ```
 
 **What is new in 1.21.** OpenGL ES and WebGL 2 draw only what changed, a frame that changes little costs less, the 3D view makes fewer calls, and programs are smaller ([docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the numbers, measured against 1.20 in one session on Linux, the web, Windows under Wine and the Android emulator).
+- **Fixed** (1.21.1): on arm64 (a Mac with Apple silicon, an arm64 Linux or Windows PC) `vecmath.Mat4.TransformPoint` gave a point one unit in the last place away from the box that `Box3.Transform` gives around it, since Go fuses a product and a sum there; it now rounds the same way on every machine.
 - **OpenGL ES and WebGL 2** draw only the part of the window that changed and scroll the pixels of the last frame, as Vulkan and WebGPU do. When one bar moves among 2,000 texts, a frame with `gles` on Linux takes 2.3 ms of CPU time where 1.20 took 14.5, and WebGL 2 draws 509 frames a second where 1.20 drew 41; a list scrolls 3.6 times as fast on WebGL 2.
 - **A render object whose paint did not change keeps its recording**: the same frame takes 1.8 to 1.9 ms with Vulkan where 1.20 took 2.7 to 2.9, about half of egui's and iced's time and a tenth of Flutter's.
 - **Text that changes** at every frame costs a little less again: 480 changing texts take 11.0 to 11.4 ms a frame (1.20: 12.6 to 12.9), and draw 48 frames a second in a browser with WebGPU (1.20: 40).
