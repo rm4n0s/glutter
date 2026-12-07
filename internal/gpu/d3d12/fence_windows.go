@@ -6,6 +6,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/platform/windows/win32"
 )
 
@@ -212,3 +213,23 @@ func (d *Device) inCommands(fn func(list win32.Object)) {
 	}
 	d.pending = append(d.pending, fn)
 }
+
+// Reclaim implements explicit.Reclaimer: when no frame is being recorded, it waits for the frames in flight (seconds
+// after the last one, they are done) and makes their slots ready, which releases what was destroyed while they were
+// in flight.
+func (d *Device) Reclaim() error {
+	if d.open != nil {
+		return nil
+	}
+	for i := range d.slots {
+		if d.slots[i].state != slotInflight {
+			continue
+		}
+		if err := d.prepare(i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var _ explicit.Reclaimer = (*Device)(nil)

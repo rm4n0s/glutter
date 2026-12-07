@@ -54,7 +54,8 @@ class Meter {
       final n = frames - startFrame;
       final ft = frameTimes([for (var i = 1; i < presented.length; i++) (presented[i] - presented[i - 1]) / 1000.0]);
       finish('RESULT fps=${(n / el).toStringAsFixed(1)} cpu_ms=${((cpuMs() - startCpu) / n).toStringAsFixed(3)} '
-          'rss_mb=${rssMb().toStringAsFixed(0)} first_ms=${first.toStringAsFixed(0)} p50_ms=${ft[0].toStringAsFixed(2)} '
+          'rss_mb=${rssMb().toStringAsFixed(0)} anon_mb=${splitMb()[0].toStringAsFixed(1)} '
+          'file_mb=${splitMb()[1].toStringAsFixed(1)} first_ms=${first.toStringAsFixed(0)} p50_ms=${ft[0].toStringAsFixed(2)} '
           'p99_ms=${ft[1].toStringAsFixed(2)} max_ms=${ft[2].toStringAsFixed(2)}');
     }
   }

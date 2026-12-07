@@ -148,7 +148,7 @@ type Font struct {
 	post post         // optional
 	svg  svg          // optional
 
-	glyf   tables.Glyf
+	glyf   tables.LazyGlyf
 	hmtx   tables.Hmtx
 	vmtx   tables.Vmtx
 	bitmap bitmap
@@ -251,8 +251,8 @@ func NewFont(ld *ot.Loader) (*Font, error) {
 	raw, _ = ld.RawTable(ot.MustNewTag("glyf"))
 	locaRaw, _ := ld.RawTable(ot.MustNewTag("loca"))
 	loca, err := tables.ParseLoca(locaRaw, out.nGlyphs, out.head.IndexToLocFormat == 1)
-	if err == nil { // ParseGlyf panics if len(loca) == 0
-		out.glyf, _ = tables.ParseGlyf(raw, loca)
+	if err == nil { // Glutter (step 73.6): the glyphs are parsed when they are asked for
+		out.glyf = tables.NewLazyGlyf(raw, loca)
 	}
 
 	out.bitmap = selectBitmapTable(ld)

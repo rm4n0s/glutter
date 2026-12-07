@@ -71,6 +71,18 @@ static double rss_mb(void) {
 	if (f) fclose(f);
 	return kb / 1024;
 }
+/* The anonymous part of the resident memory and the rest (files and shared memory), in MB, from /proc/self/smaps_rollup,
+   as the Glutter app reads them; zeros when a field is missing. */
+static void split_mb(double *anon, double *file) {
+	char l[256]; double rss = -1, an = -1; FILE *f = fopen("/proc/self/smaps_rollup", "r");
+	while (f && fgets(l, sizeof l, f)) {
+		if (!strncmp(l, "Rss:", 4)) rss = atof(l + 4);
+		else if (!strncmp(l, "Anonymous:", 10)) an = atof(l + 10);
+	}
+	if (f) fclose(f);
+	*anon = *file = 0;
+	if (rss >= 0 && an >= 0) { *anon = an / 1024; *file = (rss - an) / 1024; }
+}
 static void frame(long long frame_us) {
 	double t = now_s();
 	if (!frames) {
@@ -90,7 +102,8 @@ static void frame(long long frame_us) {
 		double k = frames - start_frame;
 		double p50 = 0, p99 = 0, mx = 0;
 		if (ngaps) { qsort(gaps, ngaps, sizeof *gaps, cmp); p50 = rank(0.5); p99 = rank(0.99); mx = gaps[ngaps - 1]; }
-		printf("RESULT fps=%.1f cpu_ms=%.3f rss_mb=%.0f first_ms=%.0f p50_ms=%.2f p99_ms=%.2f max_ms=%.2f\n", k / el, (cpu_ms() - start_cpu) / k, rss_mb(), first, p50, p99, mx);
+		double anon, file; split_mb(&anon, &file);
+		printf("RESULT fps=%.1f cpu_ms=%.3f rss_mb=%.0f anon_mb=%.1f file_mb=%.1f first_ms=%.0f p50_ms=%.2f p99_ms=%.2f max_ms=%.2f\n", k / el, (cpu_ms() - start_cpu) / k, rss_mb(), anon, file, first, p50, p99, mx);
 		fflush(stdout);
 		_Exit(0);
 	}

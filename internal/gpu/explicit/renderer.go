@@ -113,6 +113,10 @@ type Renderer struct {
 	// lost is whether the device was lost before, and lostAt when.
 	lost   bool
 	lostAt time.Time
+	// lastDraw is when the last frame was drawn, and givenBack whether GiveBackIfIdle gave back what
+	// the frames needed since then.
+	lastDraw  time.Time
+	givenBack bool
 }
 
 // window is what the renderer keeps for one window.
@@ -196,6 +200,7 @@ func (r *Renderer) Draw(h gpu.SurfaceHandle, width, height int, scene *ui.Scene,
 	}
 	if err == nil {
 		r.savePipelineCache()
+		r.lastDraw, r.givenBack = r.now(), false
 	}
 	if err == nil || r.dev == nil || !isDeviceLost(err) {
 		return img, err

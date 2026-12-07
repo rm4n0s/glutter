@@ -584,3 +584,45 @@ func (e editableObject) PasteText(position int32) (bool, *godbus.Error) {
 	}
 	return e.selectThen(n, cur, position, position, ui.SemanticsActionPaste), nil
 }
+
+// DBusMethods are the methods of the receiver that the bus serves (dbus.Object).
+func (t textObject) DBusMethods() map[string]any {
+	return map[string]any{
+		"AddSelection":           t.AddSelection,
+		"GetAttributeRun":        t.GetAttributeRun,
+		"GetAttributeValue":      t.GetAttributeValue,
+		"GetAttributes":          t.GetAttributes,
+		"GetBoundedRanges":       t.GetBoundedRanges,
+		"GetCaretOffset":         t.GetCaretOffset,
+		"GetCharacterAtOffset":   t.GetCharacterAtOffset,
+		"GetCharacterCount":      t.GetCharacterCount,
+		"GetCharacterExtents":    t.GetCharacterExtents,
+		"GetDefaultAttributes":   t.GetDefaultAttributes,
+		"GetNSelections":         t.GetNSelections,
+		"GetOffsetAtPoint":       t.GetOffsetAtPoint,
+		"GetRangeExtents":        t.GetRangeExtents,
+		"GetSelection":           t.GetSelection,
+		"GetStringAtOffset":      t.GetStringAtOffset,
+		"GetText":                t.GetText,
+		"GetTextAfterOffset":     t.GetTextAfterOffset,
+		"GetTextAtOffset":        t.GetTextAtOffset,
+		"GetTextBeforeOffset":    t.GetTextBeforeOffset,
+		"RemoveSelection":        t.RemoveSelection,
+		"ScrollSubstringTo":      t.ScrollSubstringTo,
+		"ScrollSubstringToPoint": t.ScrollSubstringToPoint,
+		"SetCaretOffset":         t.SetCaretOffset,
+		"SetSelection":           t.SetSelection,
+	}
+}
+
+// DBusMethods are the methods of the receiver that the bus serves (dbus.Object).
+func (e editableObject) DBusMethods() map[string]any {
+	return map[string]any{
+		"CopyText":        e.CopyText,
+		"CutText":         e.CutText,
+		"DeleteText":      e.DeleteText,
+		"InsertText":      e.InsertText,
+		"PasteText":       e.PasteText,
+		"SetTextContents": e.SetTextContents,
+	}
+}

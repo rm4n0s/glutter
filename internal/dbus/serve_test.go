@@ -16,6 +16,8 @@ import (
 type echo struct{}
 
 func (echo) Echo(s string) (string, *godbus.Error) { return s + s, nil }
+
+func (e echo) DBusMethods() map[string]any { return map[string]any{"Echo": e.Echo, "Fail": e.Fail} }
 func (echo) Fail() *godbus.Error {
 	return &godbus.Error{Name: "dev.glutter.Error.Nope", Body: []any{"no"}}
 }

@@ -3,6 +3,7 @@ package explicit
 import (
 	"encoding/binary"
 	"math"
+	"time"
 )
 
 // minDynamicBuffer is the size a frame's instance and uniform buffers start with.
@@ -185,4 +186,64 @@ func floatBytes(f []float32) []byte {
 	b := make([]byte, 4*len(f))
 	putFloats(b, f)
 	return b
+}
+
+// IdleGiveBack is how long after its last frame a renderer gives back the memory that its frames needed
+// (Renderer.GiveBackIfIdle, step 73.6).
+//
+// Flutter: no counterpart
+const IdleGiveBack = 3 * time.Second
+
+// GiveBackIfIdle gives back what the frames of a renderer that has stopped drawing needed, when its last frame is
+// IdleGiveBack old or older, and returns 0; before that it gives back nothing and returns how long is left, so that
+// the caller asks again then. It gives back the buffers of the frames in flight with their staging bytes and uniform
+// rings, the frame builder's arrays, the windows' scroll textures and the free textures of layers, and has the device
+// release what it kept for the GPU (Reclaimer); the next frame takes them again. It keeps what the next frame needs
+// as it is, or has limits of its own: the pipelines, the windows' swapchains and their textures of the last frame
+// (a frame that changes little draws only that part), the atlases of masks and images (gpu.IdleFrames) and the
+// texture of the shader's blends. A renderer that has drawn no frame, or has given back since its last frame,
+// does nothing and returns 0. Only the goroutine that draws calls it.
+//
+// Flutter: no counterpart
+func (r *Renderer) GiveBackIfIdle() time.Duration {
+	if r.closed || r.dev == nil || r.lastDraw.IsZero() || r.givenBack {
+		return 0
+	}
+	if left := IdleGiveBack - r.now().Sub(r.lastDraw); left > 0 {
+		return left
+	}
+	r.givenBack = true
+	for i := range r.slots {
+		r.slots[i].destroy() // the device keeps a buffer until the GPU is done with the frames that use it
+	}
+	r.builder.giveBack()
+	for _, w := range r.windows {
+		if w.scratch != nil {
+			w.scratch.Destroy()
+			w.scratch = nil
+		}
+		w.sinceScroll = 0
+	}
+	for _, p := range r.layerPool {
+		p.tex.Destroy()
+	}
+	r.layerPool = nil
+	if rc, ok := r.dev.(Reclaimer); ok {
+		if err := rc.Reclaim(); err != nil {
+			r.logInfo("releasing what the GPU kept after the frames failed", "err", err)
+		}
+	}
+	return 0
+}
+
+// Reclaimer is implemented by a Device that keeps what was destroyed until the GPU is done with the frames that may
+// use it, and releases it when a later frame starts (Vulkan's and Direct3D 12's): Reclaim releases what the frames
+// that the GPU has finished held, with no frame. A renderer that gave back its buffers calls it (GiveBackIfIdle),
+// seconds after its last frame, when the GPU is done.
+//
+// Flutter: no counterpart
+type Reclaimer interface {
+	// Reclaim releases what was destroyed while frames that are now finished were in flight. It waits for the
+	// frames in flight to finish, and does nothing while a frame is being recorded.
+	Reclaim() error
 }

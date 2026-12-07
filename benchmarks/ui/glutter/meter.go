@@ -23,10 +23,12 @@ type meter struct {
 	// startNS is the wall-clock time at which the process was started, in nanoseconds
 	// since 1970, from the script that starts it; 0 when unknown.
 	startNS int64
-	// now, cpuMs and rssMB read the clocks and the memory; tests replace them.
+	// now, cpuMs, rssMB and splitMB read the clocks and the memory; tests replace them.
 	now   func() time.Time
 	cpuMs func() float64
 	rssMB func() float64
+	// splitMB returns the anonymous and the file-backed parts of the resident memory.
+	splitMB func() (anon, file float64)
 	// done is called with the RESULT line when the measurement ends.
 	done func(line string)
 	// onStart, if set, is called when the measurement begins (the CPU profile).
@@ -49,7 +51,7 @@ func newMeter(getenv func(string) string, done func(line string)) *meter {
 		secs = 5
 	}
 	startNS, _ := strconv.ParseInt(env(getenv, "START_NS"), 10, 64)
-	return &meter{secs: secs, startNS: startNS, now: time.Now, cpuMs: processCPUMs, rssMB: processRSSMB, done: done}
+	return &meter{secs: secs, startNS: startNS, now: time.Now, cpuMs: processCPUMs, rssMB: processRSSMB, splitMB: processSplitMB, done: done}
 }
 
 // env reads GLUTTER_BENCH_<name> (which a page's query can set on the web), or else
@@ -84,8 +86,9 @@ func (t *meter) frame() {
 	if el := now.Sub(t.start).Seconds(); t.secs > 0 && el >= t.secs && t.done != nil {
 		n := float64(t.frames - t.startFrame)
 		ft := frameTimes(t.presented)
-		t.done(fmt.Sprintf("RESULT fps=%.1f cpu_ms=%.3f rss_mb=%.0f first_ms=%.0f p50_ms=%.2f p99_ms=%.2f max_ms=%.2f",
-			n/el, (t.cpuMs()-t.startCPU)/n, t.rssMB(), t.first, ft.median, ft.p99, ft.longest))
+		anon, file := t.splitMB()
+		t.done(fmt.Sprintf("RESULT fps=%.1f cpu_ms=%.3f rss_mb=%.0f anon_mb=%.1f file_mb=%.1f first_ms=%.0f p50_ms=%.2f p99_ms=%.2f max_ms=%.2f",
+			n/el, (t.cpuMs()-t.startCPU)/n, t.rssMB(), anon, file, t.first, ft.median, ft.p99, ft.longest))
 		t.done = nil
 	}
 }
@@ -170,4 +173,44 @@ func processRSSMB() float64 {
 		}
 	}
 	return 0
+}
+
+// processSplitMB returns the anonymous and the file-backed parts of the resident memory of the process in MB, from
+// /proc/self/smaps_rollup; zeros where there is none.
+func processSplitMB() (anon, file float64) {
+	b, err := os.ReadFile("/proc/self/smaps_rollup")
+	if err != nil {
+		return 0, 0
+	}
+	return parseSmapsRollup(string(b))
+}
+
+// parseSmapsRollup reads the resident memory of a process in two parts, in MB: the anonymous memory ("Anonymous":
+// the heaps, the stacks, what the drivers allocate) and the rest of "Rss", the pages of files that are mapped
+// (the program, the libraries, the fonts) and of shared memory (a window's wl_shm buffer). The second moves
+// between two builds of one source, as the kernel maps the pages of the program that a run touches; the first
+// is what the app allocates. Both are zero when the text lacks either field.
+func parseSmapsRollup(text string) (anon, file float64) {
+	var rss, an float64
+	var haveRSS, haveAnon bool
+	for l := range strings.SplitSeq(text, "\n") {
+		f := strings.Fields(l)
+		if len(f) < 2 {
+			continue
+		}
+		kb, err := strconv.ParseFloat(f[1], 64)
+		if err != nil {
+			continue
+		}
+		switch f[0] {
+		case "Rss:":
+			rss, haveRSS = kb, true
+		case "Anonymous:":
+			an, haveAnon = kb, true
+		}
+	}
+	if !haveRSS || !haveAnon {
+		return 0, 0
+	}
+	return an / 1024, (rss - an) / 1024
 }

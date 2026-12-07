@@ -11,7 +11,8 @@ import (
 
 // TestBuildsHaveTheirOwnBackends lists what an app imports on each target (SPEC §24 and §25,
 // "Build tags"): Linux has the Wayland and X11 backends, Android has none of the desktop backends
-// (only the purego loader dl, which the gles and vulkan renderers share), the web has neither, and
+// (only the purego loader dl, which the gles and vulkan renderers share, and filemap, which maps the
+// system font files; step 73.6), the web has neither, and
 // Windows has none of the Linux, Android or web backends, and macOS has none of the Linux, Windows,
 // Android or web ones (SPEC §6.3 rules 2 and 7, §29). It needs no NDK
 // and no Wine: go list does not compile. The tests run go on the host, so they are not built for
@@ -26,7 +27,7 @@ func TestBuildsHaveTheirOwnBackends(t *testing.T) {
 		goos, goarch string
 		want         []string // import paths below internal/platform/ that must be there
 		none         []string // prefixes below internal/platform/ that must not be there
-		onlyDL       bool     // internal/platform/linux/ may only hold dl
+		onlyDL       bool     // internal/platform/linux/ may only hold dl and filemap
 	}{
 		{name: "linux", goos: "linux", goarch: "amd64", want: []string{"linux", "linux/wayland", "linux/x11", "linux/fontconfig"}, none: []string{"web", "android", "darwin", "macos"}},
 		{name: "js", goos: "js", goarch: "wasm", want: []string{"web"}, none: []string{"linux/", "android", "darwin", "macos"}},
@@ -69,8 +70,8 @@ func TestBuildsHaveTheirOwnBackends(t *testing.T) {
 						t.Errorf("%s: internal/platform/%s is imported", tt.name, p)
 					}
 				}
-				if tt.onlyDL && strings.HasPrefix(p, "linux") && p != "linux/dl" {
-					t.Errorf("%s: internal/platform/%s is imported; only linux/dl is shared", tt.name, p)
+				if tt.onlyDL && strings.HasPrefix(p, "linux") && p != "linux/dl" && p != "linux/filemap" {
+					t.Errorf("%s: internal/platform/%s is imported; only linux/dl and linux/filemap are shared", tt.name, p)
 				}
 			}
 		})

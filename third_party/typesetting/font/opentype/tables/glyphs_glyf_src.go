@@ -36,6 +36,73 @@ func ParseLoca(src []byte, numGlyphs int, isLong bool) (out []uint32, err error)
 // Glyph Data
 type Glyf []Glyph
 
+// LazyGlyf is the 'glyf' table read one glyph at a time, when the glyph is asked for, where ParseGlyf parses
+// every glyph when the font is opened (Glutter, step 73.6: the points of every glyph of Roboto-Variable.ttf took
+// 0.8 MB). It keeps the bytes of the table and the offsets of 'loca', and nothing that changes: it is safe for
+// concurrent use.
+type LazyGlyf struct {
+	src  []byte
+	loca []uint32
+}
+
+// NewLazyGlyf returns the 'glyf' table src, whose glyphs start at the offsets locaOffsets of length numGlyphs + 1
+// (ParseLoca).
+func NewLazyGlyf(src []byte, locaOffsets []uint32) LazyGlyf {
+	return LazyGlyf{src: src, loca: locaOffsets}
+}
+
+// Len is the number of glyphs of the table; 0 when there is no table.
+func (g LazyGlyf) Len() int {
+	if len(g.loca) == 0 {
+		return 0
+	}
+	return len(g.loca) - 1
+}
+
+// raw returns the bytes of glyph i, empty for a glyph with no outline and for one whose offsets are outside the
+// table.
+func (g LazyGlyf) raw(i int) []byte {
+	if i < 0 || i >= g.Len() {
+		return nil
+	}
+	start, end := g.loca[i], g.loca[i+1]
+	if start >= end || int(end) > len(g.src) {
+		return nil
+	}
+	return g.src[start:end]
+}
+
+// Glyph parses glyph i. A glyph with no outline, out of range or invalid is the zero Glyph (ParseGlyf failed the
+// whole table for an invalid glyph).
+func (g LazyGlyf) Glyph(i int) Glyph {
+	raw := g.raw(i)
+	if len(raw) == 0 {
+		return Glyph{}
+	}
+	out, _, err := ParseGlyph(raw)
+	if err != nil {
+		return Glyph{}
+	}
+	return out
+}
+
+// Bounds returns the header of glyph i: its number of contours and its bounding box, without its Data, which
+// it does not parse (the extents of a glyph of a font without variations need no more). It is the zero Glyph for a
+// glyph with no outline or out of range; for an invalid glyph it gives the header where Glyph gives the zero Glyph.
+func (g LazyGlyf) Bounds(i int) Glyph {
+	raw := g.raw(i)
+	if len(raw) < 10 {
+		return Glyph{}
+	}
+	return Glyph{
+		numberOfContours: int16(binary.BigEndian.Uint16(raw[0:])),
+		XMin:             int16(binary.BigEndian.Uint16(raw[2:])),
+		YMin:             int16(binary.BigEndian.Uint16(raw[4:])),
+		XMax:             int16(binary.BigEndian.Uint16(raw[6:])),
+		YMax:             int16(binary.BigEndian.Uint16(raw[8:])),
+	}
+}
+
 // ParseGlyf parses the 'glyf' table.
 // locaOffsets has length numGlyphs + 1, and is returned by ParseLoca
 func ParseGlyf(src []byte, locaOffsets []uint32) (Glyf, error) {

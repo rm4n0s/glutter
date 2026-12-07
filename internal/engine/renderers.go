@@ -288,6 +288,14 @@ func (c *chooser) Suspend() bool {
 	return false
 }
 
+// GiveBackIfIdle asks the renderer that was chosen to give back what its frames needed (giver); 0 when it cannot.
+func (c *chooser) GiveBackIfIdle() time.Duration {
+	if g, ok := c.cur.(giver); ok {
+		return g.GiveBackIfIdle()
+	}
+	return 0
+}
+
 // Close implements renderer.
 func (c *chooser) Close() {
 	if c.cur != nil {

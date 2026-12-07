@@ -736,3 +736,23 @@ const (
 	tagVulkanFrameOpen       = "VulkanFrameOpen"
 	tagVulkanPassNotEnded    = "VulkanPassNotEnded"
 )
+
+// Reclaim implements explicit.Reclaimer: when no frame is being recorded, it waits for the frames in flight (seconds
+// after the last one, they are done) and makes their slots ready, which releases what was destroyed while they were
+// in flight.
+func (d *Device) Reclaim() error {
+	if d.open != nil {
+		return nil
+	}
+	for i := range d.slots {
+		if d.slots[i].state != slotInflight {
+			continue
+		}
+		if err := d.prepare(i); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var _ explicit.Reclaimer = (*Device)(nil)

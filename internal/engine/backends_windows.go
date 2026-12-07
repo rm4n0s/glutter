@@ -141,3 +141,9 @@ const (
 func defaultShaderCacheDir(getenv func(string) string) string {
 	return shadercache.DirUnder(getenv, getenv("LocalAppData"))
 }
+
+// SystemFontMapper returns nil: the text.Collection reads the system font files (step 73.6 maps them on
+// Linux and Android).
+//
+// Flutter: no counterpart
+func SystemFontMapper() text.FileMapper { return nil }

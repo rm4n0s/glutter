@@ -679,3 +679,50 @@ func (p propertiesObject) setValue(value godbus.Variant) *godbus.Error {
 	b.perform(ui.SemanticsActionEvent{ViewID: n.View, NodeID: n.ID, Type: act})
 	return nil
 }
+
+// DBusMethods are the methods of the receiver that the bus serves (dbus.Object).
+func (o *object) DBusMethods() map[string]any {
+	return map[string]any{
+		"Contains":             o.Contains,
+		"DoAction":             o.DoAction,
+		"GetAccessibleAtPoint": o.GetAccessibleAtPoint,
+		"GetActions":           o.GetActions,
+		"GetAlpha":             o.GetAlpha,
+		"GetApplication":       o.GetApplication,
+		"GetAttributes":        o.GetAttributes,
+		"GetChildAtIndex":      o.GetChildAtIndex,
+		"GetChildren":          o.GetChildren,
+		"GetDescription":       o.GetDescription,
+		"GetExtents":           o.GetExtents,
+		"GetIndexInParent":     o.GetIndexInParent,
+		"GetInterfaces":        o.GetInterfaces,
+		"GetKeyBinding":        o.GetKeyBinding,
+		"GetLayer":             o.GetLayer,
+		"GetLocale":            o.GetLocale,
+		"GetLocalizedName":     o.GetLocalizedName,
+		"GetLocalizedRoleName": o.GetLocalizedRoleName,
+		"GetMDIZOrder":         o.GetMDIZOrder,
+		"GetName":              o.GetName,
+		"GetPosition":          o.GetPosition,
+		"GetRelationSet":       o.GetRelationSet,
+		"GetRole":              o.GetRole,
+		"GetRoleName":          o.GetRoleName,
+		"GetSize":              o.GetSize,
+		"GetState":             o.GetState,
+		"GrabFocus":            o.GrabFocus,
+		"ScrollTo":             o.ScrollTo,
+		"ScrollToPoint":        o.ScrollToPoint,
+		"SetExtents":           o.SetExtents,
+		"SetPosition":          o.SetPosition,
+		"SetSize":              o.SetSize,
+	}
+}
+
+// DBusMethods are the methods of the receiver that the bus serves (dbus.Object).
+func (p propertiesObject) DBusMethods() map[string]any {
+	return map[string]any{
+		"Get":    p.Get,
+		"GetAll": p.GetAll,
+		"Set":    p.Set,
+	}
+}

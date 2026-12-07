@@ -49,7 +49,7 @@ type Bus struct {
 	subs     map[*subscription]struct{}
 	closed   bool
 
-	exported map[exportKey]any
+	exported map[exportKey]dbus.Object
 	signals  []godbus.Signal
 	names    map[string]bool
 	// taken are the names that RequestName finds owned by another connection.
@@ -72,7 +72,7 @@ type subscription struct {
 // Flutter: no counterpart
 func New(unique string) *Bus {
 	return &Bus{unique: unique, handlers: map[string]Handler{}, subs: map[*subscription]struct{}{},
-		exported: map[exportKey]any{}, names: map[string]bool{}, taken: map[string]bool{}}
+		exported: map[exportKey]dbus.Object{}, names: map[string]bool{}, taken: map[string]bool{}}
 }
 
 func handlerKey(dest string, path godbus.ObjectPath, method string) string {
@@ -233,15 +233,48 @@ func (b *Bus) Close() error {
 	return nil
 }
 
-// Export records the receiver; Invoke calls its methods.
-func (b *Bus) Export(receiver any, path godbus.ObjectPath, iface string) error {
+// Export records the object; Invoke calls its methods. It fails with FakeBusMethodsMissing when
+// the table of the object leaves out a method that godbus would serve if it were given the object
+// itself (an exported method whose last result is a *godbus.Error), or has an entry that is not a
+// function, so that every test that exports an object through the fake bus checks its table.
+func (b *Bus) Export(obj dbus.Object, path godbus.ObjectPath, iface string) error {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
 		return errors.New(tagFakeBusClosed, "the fake bus is closed")
 	}
-	b.exported[exportKey{path, iface}] = receiver
+	if missing := missingMethods(obj); len(missing) > 0 {
+		return errors.New(tagFakeBusMethodsMissing, "the method table of the object is not its methods",
+			"path", string(path), "interface", iface, "methods", strings.Join(missing, " "))
+	}
+	b.exported[exportKey{path, iface}] = obj
 	return nil
+}
+
+// missingMethods returns, sorted, the methods that godbus serves of the object's own value and its
+// table lacks, and the entries of the table that are not functions.
+func missingMethods(obj dbus.Object) []string {
+	table := obj.DBusMethods()
+	errType := reflect.TypeOf((*godbus.Error)(nil))
+	var missing []string
+	v := reflect.ValueOf(obj)
+	for i := range v.NumMethod() {
+		m := v.Type().Method(i)
+		t := m.Type
+		if !m.IsExported() || t.NumOut() == 0 || t.Out(t.NumOut()-1) != errType {
+			continue
+		}
+		if _, ok := table[m.Name]; !ok {
+			missing = append(missing, m.Name)
+		}
+	}
+	for name, fn := range table {
+		if reflect.ValueOf(fn).Kind() != reflect.Func {
+			missing = append(missing, name+" (not a function)")
+		}
+	}
+	sort.Strings(missing)
+	return missing
 }
 
 // Unexport forgets the receiver.
@@ -342,8 +375,8 @@ func (b *Bus) Invoke(path godbus.ObjectPath, iface, method string, args ...any) 
 	if !ok {
 		return nil, &godbus.Error{Name: "org.freedesktop.DBus.Error.UnknownObject", Body: []any{string(path) + " " + iface}}
 	}
-	m := reflect.ValueOf(recv).MethodByName(method)
-	if !m.IsValid() {
+	m := reflect.ValueOf(recv.DBusMethods()[method])
+	if m.Kind() != reflect.Func {
 		return nil, &godbus.Error{Name: "org.freedesktop.DBus.Error.UnknownMethod", Body: []any{method}}
 	}
 	mt := m.Type()
@@ -411,7 +444,8 @@ func convert(v reflect.Value, want reflect.Type) (reflect.Value, bool) {
 
 // The tags of the errors that this file makes (rm4n0s/errors, R5).
 const (
-	tagDBusCallFailed = "DBusCallFailed"
-	tagDBusNameTaken  = "DBusNameTaken"
-	tagFakeBusClosed  = "FakeBusClosed"
+	tagDBusCallFailed        = "DBusCallFailed"
+	tagDBusNameTaken         = "DBusNameTaken"
+	tagFakeBusClosed         = "FakeBusClosed"
+	tagFakeBusMethodsMissing = "FakeBusMethodsMissing"
 )

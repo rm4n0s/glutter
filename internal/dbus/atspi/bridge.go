@@ -343,12 +343,12 @@ func (b *Bridge) disconnect() {
 // wantedExports are the interfaces that the object of the node is served under, with the
 // receivers. Action is there for every node, with no actions for most (GetInterfaces
 // tells the truth); Value has no methods, only the properties that Properties serves.
-func (b *Bridge) wantedExports(ref NodeRef) map[string]any {
+func (b *Bridge) wantedExports(ref NodeRef) map[string]dbus.Object {
 	o := &object{b: b, ref: ref}
 	if ref.IsApp() {
-		return map[string]any{ifaceAccessible: o, ifaceApplication: o, ifaceProperties: propertiesObject{o}}
+		return map[string]dbus.Object{ifaceAccessible: o, ifaceApplication: o, ifaceProperties: propertiesObject{o}}
 	}
-	want := map[string]any{ifaceAccessible: o, ifaceComponent: o, ifaceAction: o, ifaceProperties: propertiesObject{o}}
+	want := map[string]dbus.Object{ifaceAccessible: o, ifaceComponent: o, ifaceAction: o, ifaceProperties: propertiesObject{o}}
 	n := b.model.Node(ref)
 	if n == nil {
 		return want

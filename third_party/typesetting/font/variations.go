@@ -59,7 +59,7 @@ type gvar struct {
 // gvarGlyphs unpacks the glyph variation data of a 'gvar' table on demand.
 type gvarGlyphs struct {
 	table tables.Gvar
-	glyf  tables.Glyf
+	glyf  tables.LazyGlyf
 
 	mu    sync.Mutex
 	cache [][]tupleVariation // with length glyphCount; nil until the glyph is asked for
@@ -83,7 +83,7 @@ func (g *gvarGlyphs) glyphVariations(glyph gID) []tupleVariation {
 	for j, header := range vs.TupleVariationHeaders {
 		tvs[j].TupleVariationHeader = header
 	}
-	pointsNumberCountAll := pointNumbersCount(g.glyf[glyph]) + phantomCount
+	pointsNumberCountAll := pointNumbersCount(g.glyf.Glyph(int(glyph))) + phantomCount
 	if err := parseGlyphVariationSerializedData(vs.SerializedData, vs.HasSharedPointNumbers(), pointsNumberCountAll, false, tvs); err != nil {
 		return nil
 	}
@@ -91,8 +91,8 @@ func (g *gvarGlyphs) glyphVariations(glyph gID) []tupleVariation {
 	return tvs
 }
 
-func newGvar(table tables.Gvar, glyf tables.Glyf) (gvar, error) {
-	if table.GlyphCount() != len(glyf) {
+func newGvar(table tables.Gvar, glyf tables.LazyGlyf) (gvar, error) {
+	if table.GlyphCount() != glyf.Len() {
 		return gvar{}, fmt.Errorf("invalid 'gvar' table: mismatch in glyphs count")
 	}
 

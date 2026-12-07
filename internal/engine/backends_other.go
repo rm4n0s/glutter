@@ -41,3 +41,9 @@ const (
 // defaultShaderCacheDir is the directory of the shader cache when Config names none: the environment's
 // (SPEC §9.7).
 func defaultShaderCacheDir(getenv func(string) string) string { return shadercache.Dir(getenv) }
+
+// SystemFontMapper returns nil: the text.Collection reads the system font files (step 73.6 maps them on
+// Linux and Android).
+//
+// Flutter: no counterpart
+func SystemFontMapper() text.FileMapper { return nil }

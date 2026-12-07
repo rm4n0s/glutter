@@ -10,7 +10,7 @@
 // (a name that starts with "flutter"). SCENES chooses the scenes (cells,scroll,static by default). The page is 1280x800 CSS
 // pixels at a device pixel ratio of 1. The browser draws as many frames as it can (--disable-frame-rate-limit,
 // --disable-gpu-vsync), so fps is the frames a second without a limit; a page has no CPU time or memory of a process, so
-// cpu_ms and rss_mb are 0.
+// cpu_ms, rss_mb, anon_mb and file_mb are 0.
 package main
 
 import (

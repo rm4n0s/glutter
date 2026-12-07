@@ -141,3 +141,12 @@ func (o propertiesObject) Set(iface, name string, _ godbus.Variant) *godbus.Erro
 	return &godbus.Error{Name: "org.freedesktop.DBus.Error.PropertyReadOnly",
 		Body: []any{name + " of " + iface + " is read-only"}}
 }
+
+// DBusMethods are the methods of the receiver that the bus serves (dbus.Object).
+func (o propertiesObject) DBusMethods() map[string]any {
+	return map[string]any{
+		"Get":    o.Get,
+		"GetAll": o.GetAll,
+		"Set":    o.Set,
+	}
+}

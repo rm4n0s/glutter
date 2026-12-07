@@ -571,7 +571,7 @@ func (t *tray) serve(ctx context.Context, bus dbus.Bus) error {
 		_ = bus.ReleaseName(t.name)
 	}()
 	for _, e := range []struct {
-		recv  any
+		recv  dbus.Object
 		path  godbus.ObjectPath
 		iface string
 	}{{&trayItem{t}, itemPath, itemIface}, {&trayMenu{t}, menuPath, menuIface}} {
@@ -868,3 +868,26 @@ const (
 //
 // Flutter: no counterpart
 const TagTrayUnavailable = "TrayUnavailable"
+
+// DBusMethods are the methods of the receiver that the bus serves (dbus.Object).
+func (i *trayItem) DBusMethods() map[string]any {
+	return map[string]any{
+		"Activate":          i.Activate,
+		"ContextMenu":       i.ContextMenu,
+		"Scroll":            i.Scroll,
+		"SecondaryActivate": i.SecondaryActivate,
+	}
+}
+
+// DBusMethods are the methods of the receiver that the bus serves (dbus.Object).
+func (m *trayMenu) DBusMethods() map[string]any {
+	return map[string]any{
+		"AboutToShow":        m.AboutToShow,
+		"AboutToShowGroup":   m.AboutToShowGroup,
+		"Event":              m.Event,
+		"EventGroup":         m.EventGroup,
+		"GetGroupProperties": m.GetGroupProperties,
+		"GetLayout":          m.GetLayout,
+		"GetProperty":        m.GetProperty,
+	}
+}

@@ -1527,3 +1527,96 @@ PHASES=1 SCENES=moving,shared KINDS=glutter,three-best benchmarks/threejs/run.sh
 go test ./viewport3d -run '^$' -bench 'BenchmarkMovingInstances$'
 go test ./viewport3d ./internal/gpu/gles -run 'TestAFrameOfTheComparisonScenes' -v
 ```
+
+## The memory of an app, once more (step 73.6)
+
+Step 72.6 left the app with 2,000 short texts at 108 to 112 MB, with the goal at 100, and named the program, a font read from a file
+and a renderer that gives memory back only while it draws. The run of 2026-12-06 showed that the resident memory of one version moved
+by 7 MB between two builds, all of it pages of the program's file. Setup: Linux, a headless sway at 60 Hz, 1280x800, Vulkan on the
+Radeon 680M, the laptop in its low-power mode, 2026-12-07.
+
+**The meter.** The RESULT line of every app of `benchmarks/ui` has `anon_mb` and `file_mb` beside `rss_mb`, from
+`/proc/self/smaps_rollup`: `Anonymous`, and the rest of `Rss` (the pages of mapped files and of shared memory). `summary.py` prints their
+ranges. Of the 2,000 texts' 100 MB, 41 are anonymous and 59 are files: the program, the Vulkan driver with the `libLLVM` it links,
+libc and the rest.
+
+**The program.** `examples/counter` built for Linux was 53.2 MB, the benchmark's app 46.9 MB. By section, MB (the counter, before → after):
+
+| Part | Before | After |
+|---|---|---|
+| Code (`.text`) | 13.5 | 9.9 |
+| The tables of functions and lines (`.gopclntab`) | 13.3 | 8.9 |
+| Types and their names (`.go.type`) | 4.0 | 3.3 |
+| Data of no pointers: the embedded fonts (Roboto 2.2, Material Icons 1.6) and tables | 4.6 | 4.5 |
+| Read-only data | 1.6 | 1.5 |
+| Debugging information (DWARF; never resident) | 8.2 | 6.2 |
+| Symbols and their names | 5.4 | 3.4 |
+| All of the file | 53.2 | 39.7 |
+
+The linker keeps every exported method of every type that can be put into an interface as soon as one function that looks methods up by
+reflection (`reflect.Value.Method`, `MethodByName`) is reachable, because any of them may be called. One was: godbus's `Conn.Export`,
+which finds the methods of the object it serves that way, and which the tray, the menu of the tray, AT-SPI and the properties of
+`internal/dbus` used. Even a program that never serves an object reached it, through `Bus.Export`, whose signature is godbus's.
+`go build -ldflags=-dumpdep` shows such a function as `<ReflectMethod>`; with it gone the program loses 13.5 MB (`net/http`, `crypto/tls`,
+the encoders of JSON and the methods of every widget that nothing calls). A D-Bus object now gives the bus a table of its methods
+(`internal/dbus.Object.DBusMethods`, served with godbus's `ExportMethodTable`), and the fake bus checks that the table has every method
+that `Export` would have served. `examples.TestTheProgramStaysSmall` builds the counter: at most 5% over 40,293,336 bytes (built without
+cgo), and no `<ReflectMethod>` function. In an app that uses few of them, the rest costs little: the wrappers of `material` that it does
+not call are not linked, the icons of `Icons` are a table of 0.1 MB (`material.init`), the gamepad tables 0.1 MB, the key tables less;
+the embedded fonts (3.8 MB) are the Material look. The debugging information and the symbols (9.6 MB) are never resident; an app that
+wants a smaller file builds with `-ldflags=-s -w`. The resident pages of the program, with the 2,000 texts:
+code 10.5 → 8.0 MB, read-only data 11.7 → 9.4, data 1.8 → 1.6 (24.0 → 19.0, `GLUTTER_BENCH_MEMREPORT`).
+
+**A font from a file.** The system font of the benchmark's texts (`NotoSans-Regular.ttf` here, which fontconfig chooses) is mapped, not
+read (`text.CollectionOpts.Mapper`; `engine.SystemFontMapper` is `internal/platform/linux/filemap` on Linux and Android, mmap read-only
+and private): its tables are parts of the file's pages, which the kernel shares with the other processes that map the file. The
+mapping lives as long as the font parsed from it (`runtime.AddCleanup`); a file that cannot be mapped is read. Besides, go-text parsed
+the points of every glyph of the `glyf` table when a font was opened; Glutter's copy now parses a glyph when it is asked for (D39). A
+face of `Roboto-Variable.ttf` (2.35 MB), opened from a file:
+
+| | Held in the Go heap |
+|---|---|
+| Read, as before | 3.87 MB |
+| Read, glyphs parsed when asked for | 3.06 MB |
+| Mapped, glyphs parsed when asked for | 0.79 to 0.84 MB |
+
+What is left is what go-text parses when it opens a font, most of it the anchors of `GPOS` (0.5 MB) and the variation store (0.2 MB).
+The goal of the step's test was a tenth of the file; it is a third (`internal/text.TestASystemFontFromAMappedFileHoldsLittle` holds it
+under half). The outlines, extents and vertical origins of every glyph of `Roboto-Variable.ttf` and `CupertinoIcons.ttf` at three
+settings of the axes hash to the same values as before, and the CPU time of the changing texts is the same (two CPU profiles of the
+scene: 51.1 and 51.3 ms of CPU a frame on `gles`, no function of the glyph table among the costs).
+
+**A renderer that stopped drawing.** The explicit renderer gives back what its frames needed 3 seconds after its last frame
+(`explicit.Renderer.GiveBackIfIdle`, `IdleGiveBack`): the buffers of the frames in flight with their staging bytes and uniform rings,
+the frame builder's arrays, the windows' scroll textures and the free textures of layers. The engine asks it on a timer that each frame
+arms, and a device that keeps what was destroyed until the frames in flight are done releases it then (`explicit.Reclaimer`: Vulkan and
+Direct3D 12). The next frame takes them again. A frame of 20,000 shapes leaves 7.8 MB of buffers, and 1 KB after the wait
+(`explicit.TestAnIdleRendererGivesBackWhatItsFramesNeeded`, which also checks that the next frame writes and draws what a renderer that
+kept everything does). What stays: the pipelines, the swapchains and the windows' textures of the last frame (a frame that changes little
+draws only that part), the atlases of masks and images (their own rule, `gpu.IdleFrames`) and the one texture of the shader's blends.
+The buffers are GPU memory, which the resident memory of the process does not count on this machine; the staging bytes and the builder's
+arrays (about 1 MB with 2,000 texts) are the Go heap's. The `gles` renderer keeps its own pool, which deletes what 120 frames did not use.
+
+**The result**, three runs of each scene, the build of `step-73.5` against the step's, MB:
+
+| Scene | Resident | Anonymous | Files and shared memory |
+|---|---|---|---|
+| The window with one bar | 77 → 72 | 13.8 to 14.1 → 13.3 to 14.0 | 63.1 to 63.2 → 58.3 to 58.4 |
+| 480 changing texts | 97 to 99 → 89 to 91 | 33.1 to 34.9 → 30.1 to 31.0 | 64.0 to 64.3 → 59.3 to 59.6 |
+| The list | 87 to 88 → 79 | 22.2 to 23.0 → 19.3 to 19.6 | 64.3 to 65.3 → 59.6 to 59.7 |
+| 2,000 short texts | 107 to 108 → 100 to 101 | 43.4 to 44.0 → 40.8 to 41.5 | 63.9 to 64.2 → 59.3 to 59.5 |
+
+The goal was 100 MB or less for the 2,000 texts: 100 to 101. What is left there, by the memory report: the Go heap's 17.5 MB of live
+objects (18.8 before) and 17.6 MB of room for the collector (`GOGC=100`, the app's choice), 59 MB of files of which the Vulkan driver
+with its `libLLVM` is 29 MB and the program 19, and the driver's own anonymous memory. The CPU time of a frame did not move beyond
+the noise of the runs (11.2 → 11.6 ms for the changing texts, whose runs overlap: 11.06 to 11.22 and 10.94 to 11.76; the others within
+0.05 ms).
+
+How to measure:
+
+```
+benchmarks/ui/build.sh "glutter glutter@step-73.5"
+benchmarks/ui/run.sh 4 3 "glutter@step-73.5 glutter" "empty cells scroll static" | tee mem.txt
+benchmarks/ui/summary.py mem.txt
+go build -ldflags=-dumpdep -o /dev/null ./examples/counter 2>&1 | grep ReflectMethod
+```

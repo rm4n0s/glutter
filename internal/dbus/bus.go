@@ -54,6 +54,18 @@ func (m SignalMatch) Matches(sig *godbus.Signal) bool {
 	return true
 }
 
+// Object is what a Bus serves on an object path: its methods, by the names that callers on the bus
+// use. Each is a function, usually a method value of the object, with godbus's rules (Bus.Export).
+// A table and not the object itself, because godbus's own Export finds the methods with
+// reflect.Value.Method, and a program that can reach that keeps every exported method of every
+// type in its binary: 13 of the 47 MB of the 2D benchmark's app (step 73.6).
+//
+// Flutter: no counterpart
+type Object interface {
+	// DBusMethods returns the methods that the bus serves, by name.
+	DBusMethods() map[string]any
+}
+
 // Bus is the part of a D-Bus connection that the services use. The real
 // implementation is Connect; the in-process fake of the tests is
 // fakebus.Bus.
@@ -69,11 +81,11 @@ type Bus interface {
 	// the channel. The subscription exists when Subscribe returns, so a signal
 	// sent after that is not missed.
 	Subscribe(ctx context.Context, match SignalMatch) (<-chan *godbus.Signal, error)
-	// Export serves the exported methods of receiver as the methods of iface on
-	// path, with the rules of godbus (a method may return a *godbus.Error as its
-	// last value, and take a godbus.Sender as its first argument). Exporting the
-	// same path and interface again replaces the receiver.
-	Export(receiver any, path godbus.ObjectPath, iface string) error
+	// Export serves the methods of obj (Object.DBusMethods) as the methods of iface on
+	// path, with the rules of godbus (a method returns a *godbus.Error as its last
+	// value, and may take a godbus.Sender as its first argument). Exporting the same
+	// path and interface again replaces the object.
+	Export(obj Object, path godbus.ObjectPath, iface string) error
 	// Unexport stops serving iface on path.
 	Unexport(path godbus.ObjectPath, iface string)
 	// EmitSignal sends the signal name (the full name, such as
@@ -187,8 +199,12 @@ func (c *sessionBus) Call(ctx context.Context, dest string, path godbus.ObjectPa
 	return call.Body, nil
 }
 
-func (c *sessionBus) Export(receiver any, path godbus.ObjectPath, iface string) error {
-	if err := c.conn.Export(receiver, path, iface); err != nil {
+func (c *sessionBus) Export(obj Object, path godbus.ObjectPath, iface string) error {
+	methods := obj.DBusMethods()
+	if methods == nil {
+		methods = map[string]any{} // nil would take the interface off the bus
+	}
+	if err := c.conn.ExportMethodTable(methods, path, iface); err != nil {
 		return errors.NewErr(tagDBusExportFailed, err).
 			SetMetadata("path", string(path), "interface", iface)
 	}
@@ -198,7 +214,7 @@ func (c *sessionBus) Export(receiver any, path godbus.ObjectPath, iface string) 
 func (c *sessionBus) Unexport(path godbus.ObjectPath, iface string) {
 	// Exporting nil removes the interface; the only error is for a bad path or name,
 	// which Export already refused.
-	_ = c.conn.Export(nil, path, iface)
+	_ = c.conn.ExportMethodTable(nil, path, iface)
 }
 
 func (c *sessionBus) EmitSignal(path godbus.ObjectPath, name string, values ...any) error {

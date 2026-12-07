@@ -1414,3 +1414,42 @@ func TestWineSecondDeviceInTheSameProcess(t *testing.T) {
 
 // gpuHandle is a surface handle for the call that is not implemented yet.
 func gpuHandle() gpu.SurfaceHandle { return gpu.SurfaceHandle{} }
+
+// TestWineReclaimReleasesWhatTheFramesInFlightKept: a buffer destroyed while a frame is in flight waits for that frame;
+// with no frame after it, Reclaim releases it (explicit.Reclaimer, step 73.6), and frames go on.
+func TestWineReclaimReleasesWhatTheFramesInFlightKept(t *testing.T) {
+	d, _ := openTestDevice(t, Options{})
+	buf, err := d.NewBuffer(4096, explicit.BufferVertex)
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame(t, d, func(e explicit.Encoder) {})
+	buf.Destroy()
+	waiting := func() int {
+		n := 0
+		for i := range d.slots {
+			n += len(d.slots[i].deferred)
+		}
+		return n
+	}
+	if waiting() == 0 {
+		t.Fatal("the destroyed buffer did not wait for the frame in flight")
+	}
+	tests := []struct{ name string }{{"the first Reclaim"}, {"a second one, with nothing in flight"}}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := d.Reclaim(); err != nil {
+				t.Fatal(err)
+			}
+			if n := waiting(); n != 0 {
+				t.Errorf("%d releases still wait after Reclaim", n)
+			}
+			for i := range d.slots {
+				if d.slots[i].state == slotInflight {
+					t.Errorf("slot %d is still in flight", i)
+				}
+			}
+		})
+	}
+	frame(t, d, func(e explicit.Encoder) {})
+}

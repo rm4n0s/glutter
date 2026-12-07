@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/gpu/nativewindow"
 	"github.com/rm4n0s/glutter/internal/gpu/vulkan"
 	"github.com/rm4n0s/glutter/internal/platform/android"
+	"github.com/rm4n0s/glutter/internal/platform/linux/filemap"
 	"github.com/rm4n0s/glutter/internal/text"
 	"github.com/rm4n0s/glutter/internal/text/androidfonts"
 	"github.com/rm4n0s/glutter/ui"
@@ -163,3 +164,9 @@ func SystemFontMatcher(_ context.Context, log *slog.Logger) text.Matcher {
 // defaultShaderCacheDir is the directory of the shader cache when Config names none: the environment's
 // (SPEC §9.7); an app on Android gives Config.ShaderCacheDir its cache directory.
 func defaultShaderCacheDir(getenv func(string) string) string { return shadercache.Dir(getenv) }
+
+// SystemFontMapper returns what maps the system font files into memory for the text.Collection, so that
+// the tables of their faces are not copies in the Go heap (step 73.6): mmap.
+//
+// Flutter: no counterpart
+func SystemFontMapper() text.FileMapper { return filemap.Mapper{} }

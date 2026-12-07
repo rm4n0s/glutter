@@ -809,3 +809,75 @@ func TestLevelsAreDrawnIntoAndSampled(t *testing.T) {
 		}
 	}
 }
+
+// TestReclaimReleasesWhatTheFramesInFlightKept: a buffer destroyed while a frame that may use it is in flight waits for
+// that frame; with no frame after it, Reclaim releases it (explicit.Reclaimer, step 73.6), and the next frame draws.
+func TestReclaimReleasesWhatTheFramesInFlightKept(t *testing.T) {
+	d := openLavapipe(t)
+	tex := target(t, d, 4, 4, explicit.TextureFormatRGBA8Unorm)
+	pipe := solidPipeline(t, d, explicit.TextureFormatRGBA8Unorm, explicit.BlendState{})
+	uniforms, _ := d.NewBuffer(256, explicit.BufferUniform)
+	d.WriteBuffer(uniforms, 0, floats(4, 4, 0, 0))
+	draw := func(instances explicit.Buffer, read bool) *image.RGBA {
+		group, err := d.NewBindGroup(pipe, 0, []explicit.Binding{{Binding: 0, Buffer: uniforms, Size: 16}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		enc, err := d.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		pass := enc.BeginPass(tex, explicit.LoadClear, colorOf(0, 0, 0, 1))
+		pass.SetPipeline(pipe)
+		pass.SetBindGroup(0, group, 0)
+		pass.SetVertexBuffer(0, instances, 0)
+		pass.Draw(6, 1, 0, 0)
+		pass.End()
+		if read {
+			return readBack(t, d, tex, enc)
+		}
+		if err := enc.Submit(); err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	}
+	instances, _ := d.NewBuffer(32, explicit.BufferVertex)
+	d.WriteBuffer(instances, 0, floats(0, 0, 4, 4, 1, 1, 1, 1))
+	draw(instances, false)
+	instances.Destroy()
+	waiting := func() int {
+		n := 0
+		for i := range d.slots {
+			n += len(d.slots[i].deferred)
+		}
+		return n
+	}
+	if waiting() == 0 {
+		t.Fatal("the destroyed buffer did not wait for the frame in flight")
+	}
+	tests := []struct {
+		name string
+		do   func() error
+	}{
+		{"the first Reclaim", d.Reclaim},
+		{"a second one, with nothing in flight", d.Reclaim},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.do(); err != nil {
+				t.Fatal(err)
+			}
+			if n := waiting(); n != 0 {
+				t.Errorf("%d releases still wait after Reclaim", n)
+			}
+			for i := range d.slots {
+				if d.slots[i].state == slotInflight {
+					t.Errorf("slot %d is still in flight", i)
+				}
+			}
+		})
+	}
+	again, _ := d.NewBuffer(32, explicit.BufferVertex)
+	d.WriteBuffer(again, 0, floats(0, 0, 4, 4, 1, 1, 1, 1))
+	wantPixel(t, draw(again, true), 2, 2, color.RGBA{255, 255, 255, 255})
+}

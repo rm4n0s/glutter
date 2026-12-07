@@ -350,7 +350,7 @@ func systemTextEngine(ctx context.Context, logger *slog.Logger) *layout.Engine {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	c := text.NewCollection(text.CollectionOpts{Matcher: engine.SystemFontMatcher(ctx, logger)})
+	c := text.NewCollection(text.CollectionOpts{Matcher: engine.SystemFontMatcher(ctx, logger), Mapper: engine.SystemFontMapper()})
 	if err := fonts.Register(c); err != nil {
 		logger.Error("the bundled fonts could not be registered", "err", err)
 	}

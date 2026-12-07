@@ -15,6 +15,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/gpu/gles"
 	"github.com/rm4n0s/glutter/internal/gpu/vulkan"
 	"github.com/rm4n0s/glutter/internal/platform/linux"
+	"github.com/rm4n0s/glutter/internal/platform/linux/filemap"
 	"github.com/rm4n0s/glutter/internal/platform/linux/fontconfig"
 	"github.com/rm4n0s/glutter/internal/platform/linux/wayland"
 	"github.com/rm4n0s/glutter/internal/platform/linux/x11"
@@ -213,3 +214,9 @@ const (
 // defaultShaderCacheDir is the directory of the shader cache when Config names none: $XDG_CACHE_HOME or
 // ~/.cache, then glutter/shaders (SPEC §9.7).
 func defaultShaderCacheDir(getenv func(string) string) string { return shadercache.Dir(getenv) }
+
+// SystemFontMapper returns what maps the system font files into memory for the text.Collection, so that
+// the tables of their faces are not copies in the Go heap (step 73.6): mmap.
+//
+// Flutter: no counterpart
+func SystemFontMapper() text.FileMapper { return filemap.Mapper{} }

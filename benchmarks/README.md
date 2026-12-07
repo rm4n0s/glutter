@@ -53,12 +53,17 @@ see how fast an app can go). Each app draws for 2 seconds of warm-up, then measu
 `run.sh` puts after its name and scene:
 
 ```
-glutter cells RESULT fps=59.8 cpu_ms=18.140 rss_mb=109 first_ms=77 p50_ms=16.67 p99_ms=17.52 max_ms=19.03
+glutter cells RESULT fps=59.8 cpu_ms=18.140 rss_mb=109 anon_mb=31.2 file_mb=77.6 first_ms=77 p50_ms=16.67 p99_ms=17.52 max_ms=19.03
 ```
 
 - `fps`: the frames a second it drew.
 - `cpu_ms`: the CPU time of the whole process (every thread, user and system) for a frame. This is the number of the tables.
 - `rss_mb`: the resident memory of the process at the end.
+- `anon_mb`, `file_mb`: the same memory in two parts, from `/proc/self/smaps_rollup`: the anonymous memory (`Anonymous`: the heaps,
+  the stacks, what the drivers allocate), and the rest of `Rss`, the pages of mapped files (the program, its libraries, fonts) and
+  of shared memory (a window's `wl_shm` buffer). The second moves by several MB between two builds of one source, as the kernel
+  maps the pages of the program that a run touches, so `anon_mb` is the number to compare what two versions of an app allocate.
+  Both are 0 where there is no `/proc` (the web).
 - `first_ms`: from the moment the script started the process (`START_NS`) to the app's first frame.
 - `p50_ms`, `p99_ms`, `max_ms`: the median, the 99th percentile (by the nearest rank) and the longest time between two frames.
   Glutter and Flutter take the times at which their frames were presented (`FrameTiming`'s raster finish), GTK those of its frame

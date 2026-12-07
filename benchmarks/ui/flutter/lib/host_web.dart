@@ -13,6 +13,8 @@ double cpuMs() => 0;
 
 double rssMb() => 0;
 
+List<double> splitMb() => [0, 0];
+
 String setting(String name) => Uri.base.queryParameters[name] ?? '';
 
 String scene(List<String> args) => setting('scene').isEmpty ? 'cells' : setting('scene');

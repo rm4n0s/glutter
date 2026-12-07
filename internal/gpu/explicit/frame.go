@@ -223,6 +223,17 @@ func (b *frameBuilder) shrink() {
 	b.frames, b.peakData, b.peakCalls = 0, [numPipes]int{}, 0
 }
 
+// giveBack drops the arrays that the frames needed, for a renderer that stopped drawing
+// (Renderer.GiveBackIfIdle); the next frame makes them again.
+func (b *frameBuilder) giveBack() {
+	for i := range b.data {
+		b.data[i] = nil
+	}
+	clear(b.calls)
+	b.calls = nil
+	b.frames, b.peakData, b.peakCalls = 0, [numPipes]int{}, 0
+}
+
 // reset makes the builder ready for a frame of w x h pixels, keeping the memory of the frame before
 // it: the data of the pipelines, the draw calls, the paint specs and the contexts. What a frame
 // holds on to is copied to the device by upload before the next frame starts building.

@@ -19,6 +19,18 @@ fn rss_mb() -> f64 {
         .and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0) / 1024.0
 }
 
+// The anonymous part of the resident memory and the rest (files and shared memory), in MB, from /proc/self/smaps_rollup,
+// as the Glutter app reads them; zeros when a field is missing.
+fn split_mb() -> (f64, f64) {
+    let text = std::fs::read_to_string("/proc/self/smaps_rollup").unwrap_or_default();
+    let field = |name: &str| text.lines().find(|l| l.starts_with(name))
+        .and_then(|l| l.split_whitespace().nth(1)).and_then(|v| v.parse::<f64>().ok());
+    match (field("Rss:"), field("Anonymous:")) {
+        (Some(rss), Some(anon)) => (anon / 1024.0, (rss - anon) / 1024.0),
+        _ => (0.0, 0.0),
+    }
+}
+
 // The median, the 99th percentile and the longest of the gaps, by the nearest rank, as the Glutter app computes them.
 fn frame_times(mut gaps: Vec<f64>) -> (f64, f64, f64) {
     if gaps.is_empty() { return (0.0, 0.0, 0.0); }
@@ -45,8 +57,9 @@ impl Meter {
                 if el >= secs {
                     let n = (self.frames - frame) as f64;
                     let (p50, p99, max) = frame_times(std::mem::take(&mut self.gaps));
-                    println!("RESULT fps={:.1} cpu_ms={:.3} rss_mb={:.0} first_ms={:.0} p50_ms={:.2} p99_ms={:.2} max_ms={:.2}",
-                        n / el, (cpu_ms() - cpu) / n, rss_mb(), self.first, p50, p99, max);
+                    let (anon, file) = split_mb();
+                    println!("RESULT fps={:.1} cpu_ms={:.3} rss_mb={:.0} anon_mb={:.1} file_mb={:.1} first_ms={:.0} p50_ms={:.2} p99_ms={:.2} max_ms={:.2}",
+                        n / el, (cpu_ms() - cpu) / n, rss_mb(), anon, file, self.first, p50, p99, max);
                     std::process::exit(0);
                 }
             }

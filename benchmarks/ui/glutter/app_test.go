@@ -129,7 +129,8 @@ func TestTheMeterReportsTheMeasuredPart(t *testing.T) {
 	var line string
 	mt := &meter{secs: 1, startNS: clock.Add(-50 * time.Millisecond).UnixNano(),
 		now: func() time.Time { return clock }, cpuMs: func() float64 { return cpu }, rssMB: func() float64 { return 99 },
-		done: func(l string) { line = l }}
+		splitMB: func() (float64, float64) { return 41.25, 57.5 },
+		done:    func(l string) { line = l }}
 	at := time.Duration(0)
 	for i := 0; line == "" && i < 1000; i++ {
 		mt.frame()
@@ -145,7 +146,7 @@ func TestTheMeterReportsTheMeasuredPart(t *testing.T) {
 		clock = clock.Add(gap)
 		cpu += 2
 	}
-	for _, want := range []string{"fps=", "cpu_ms=2.000", "rss_mb=99", "first_ms=50", "p50_ms=10.00", "max_ms=30.00"} {
+	for _, want := range []string{"fps=", "cpu_ms=2.000", "rss_mb=99", "anon_mb=41.2", "file_mb=57.5", "first_ms=50", "p50_ms=10.00", "max_ms=30.00"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("the line %q does not have %q", line, want)
 		}
@@ -239,6 +240,39 @@ func TestAFrameOfTheStaticScenePaintsFewRenderObjects(t *testing.T) {
 				t.Errorf("a frame painted %d render objects, want between %d and %d", paints, tt.least, tt.most)
 			}
 			ts.PumpWidget(m.NewSizedBox(nil))
+		})
+	}
+}
+
+// TestSmapsRollupSplitsTheResidentMemory: the anonymous part of the resident memory and the rest, from the texts of
+// /proc/<pid>/smaps_rollup.
+func TestSmapsRollupSplitsTheResidentMemory(t *testing.T) {
+	tests := []struct {
+		name       string
+		text       string
+		anon, file float64
+	}{
+		{"a process", `55a0c0000000-7ffd5a7fe000 ---p 00000000 00:00 0                          [rollup]
+Rss:              110592 kB
+Pss:              104857 kB
+Pss_Anon:          30720 kB
+Pss_File:          70000 kB
+Shared_Clean:       8192 kB
+Anonymous:         30720 kB
+Swap:                  0 kB
+`, 30, 78},
+		{"no anonymous memory", "Rss:   2048 kB\nAnonymous:   0 kB\n", 0, 2},
+		{"no Anonymous line", "Rss:   2048 kB\n", 0, 0},
+		{"no Rss line", "Anonymous:   2048 kB\n", 0, 0},
+		{"a value that is not a number", "Rss:   x kB\nAnonymous:   1024 kB\n", 0, 0},
+		{"empty", "", 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			anon, file := parseSmapsRollup(tt.text)
+			if anon != tt.anon || file != tt.file {
+				t.Errorf("parseSmapsRollup = %v, %v; want %v, %v", anon, file, tt.anon, tt.file)
+			}
 		})
 	}
 }

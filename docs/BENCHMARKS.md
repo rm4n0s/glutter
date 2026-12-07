@@ -93,6 +93,24 @@ commands and the scroll of the kept frame of step 72.5 (the build of `step-72.4`
 step's): 109 to 110 → 97 MB for the changing texts, 88 to 89 → 87 MB for the list, 130 to 133 → 108 to 109 MB for the 2,000 texts, of
 which a short text keeps 5.9 KB where it kept 10.6. Where the rest goes is in `docs/PERFORMANCE.md` ("The memory of an app").
 
+**The memory in two parts** (step 73.6, 2026-12-07). The RESULT line of every app now has the anonymous memory (`anon_mb`: the heaps,
+the stacks, what the drivers allocate) and the pages of mapped files and shared memory (`file_mb`: the program, its libraries, fonts)
+beside the resident memory, from `/proc/self/smaps_rollup` (`benchmarks/README.md`). The second moves between two builds of one source,
+so the first is what compares two versions. MB over the four scenes (the window with one bar, the changing texts, the list and the
+2,000 texts), three runs of 4 seconds each, one session, the build of `step-73.5` against the step's:
+
+| | Glutter, step 73.5 | Glutter, step 73.6 | Flutter | egui | iced | gpui | GTK |
+|---|---|---|---|---|---|---|---|
+| Resident memory | 77 to 108 | 72 to 101 | 125 to 182 | 86 to 90 | 76 to 81 | 57 to 89 | 86 to 93 |
+| Anonymous memory | 13.8 to 44.0 | 13.3 to 41.5 | 34.4 to 88.8 | 17.5 to 21.3 | 13.0 to 18.5 | 8.1 to 40.5 | 16.0 to 22.6 |
+| Files and shared memory | 63.1 to 65.3 | 58.3 to 59.7 | 91.0 to 95.8 | 68.9 to 69.3 | 62.7 to 63.0 | 48.7 to 49.0 | 69.8 to 70.9 |
+
+By scene, the step's build against the one before it: the window with one bar 77 → 72 MB, the changing texts 97 to 99 → 89 to 91, the
+list 87 to 88 → 79, the 2,000 texts 107 to 108 → 100 to 101 (anonymous 43.4 to 44.0 → 40.8 to 41.5). Glutter's files are lower than
+egui's and GTK's now; its anonymous memory is level with theirs for the window and the list, and twice theirs with 2,000 texts, where
+the Go heap holds 17.5 MB of live objects and as much again of room for the collector (`docs/PERFORMANCE.md`, "The memory of an app,
+once more").
+
 **The slowest frames** (step 72.1). The averages above hide a frame that comes late now and then, such as one that waits for the
 garbage collector. Each app also measures the time between two frames: Glutter and Flutter from the times at which their frames were
 presented (`FrameTiming`), GTK from its frame clock, egui, iced and gpui from the calls that build their frames. At 60 frames a second

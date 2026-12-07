@@ -16,10 +16,11 @@
 // After a warm-up of 2 seconds it measures for SECS seconds (GLUTTER_BENCH_SECS; 5 by
 // default), prints a line such as
 //
-//	RESULT fps=59.8 cpu_ms=3.678 rss_mb=131 first_ms=79 p50_ms=16.67 p99_ms=17.40 max_ms=18.02
+//	RESULT fps=59.8 cpu_ms=3.678 rss_mb=131 anon_mb=32.4 file_mb=98.6 first_ms=79 p50_ms=16.67 p99_ms=17.40 max_ms=18.02
 //
 // and exits: the frames a second, the CPU time of the process for a frame, its resident
-// memory, the time from START_NS (the script's clock when it started the process) to the
+// memory (in all, then its anonymous part and the pages of files and shared memory, from
+// /proc/self/smaps_rollup), the time from START_NS (the script's clock when it started the process) to the
 // first frame, and the median, 99th percentile and longest time between two presented
 // frames. GLUTTER_BENCH_CPUPROF names a file for a CPU profile of the measured part, and
 // GLUTTER_BENCH_MEMPROF one for a heap profile of its end. GLUTTER_BENCH_MEMREPORT, set to

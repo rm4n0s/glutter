@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -137,6 +138,18 @@ type Coverer interface {
 	Covers(ctx context.Context, f FontFile, r rune) (has, known bool)
 }
 
+// FileMapper maps a font file into memory, read-only: the platform layer gives the bytes (mmap on Linux
+// and Android, internal/platform/linux/filemap). The Collection keeps the mapping as long as the font
+// that is parsed from it, and unmaps it when nothing holds that font (runtime.AddCleanup): a face holds
+// its font, and a table of the font holds a part of the mapping.
+//
+// Flutter: no counterpart
+type FileMapper interface {
+	// MapFile returns the bytes of the file at path, which do not change while they are mapped, and the
+	// function that unmaps them, after which they are never read.
+	MapFile(path string) (data []byte, unmap func(), err error)
+}
+
 // CollectionOpts are the optional parameters of NewCollection.
 //
 // Flutter: no counterpart
@@ -147,6 +160,10 @@ type CollectionOpts struct {
 	// CacheDir is where the fontscan index is kept. It defaults to glutter/fonts in the user's cache
 	// directory (os.UserCacheDir: $XDG_CACHE_HOME or ~/.cache on Linux, ~/Library/Caches on macOS).
 	CacheDir string
+	// Mapper, when set, maps the system font files that a face is made of, so that the tables of the face
+	// are parts of the file's pages and not copies in the Go heap (step 73.6). When nil, or when a file
+	// cannot be mapped, the file is read.
+	Mapper FileMapper
 	// Logger receives the non-fatal problems fontscan finds (fonts it cannot read).
 	// It defaults to a logger that discards them.
 	Logger interface {
@@ -769,6 +786,18 @@ func (c *Collection) load(k fontKey) (*font.Font, error) {
 		}
 		return ft, nil
 	}
+	if m := c.opts.Mapper; m != nil {
+		// A file that cannot be mapped is read below, which reports what is wrong with it.
+		if data, unmap, err := m.MapFile(k.path); err == nil {
+			ft, err := parseFont(newMemFont(data), k.index, "FontLoadFailed", "path", k.path, "index", k.index)
+			if err != nil {
+				unmap()
+				return nil, err
+			}
+			runtime.AddCleanup(ft, func(unmap func()) { unmap() }, unmap)
+			return ft, nil
+		}
+	}
 	file, err := os.Open(k.path)
 	if err != nil {
 		return nil, errors.NewErr(tagFontLoadFailed, err).SetMetadata("path", k.path, "index", k.index)
@@ -781,8 +810,8 @@ func (c *Collection) load(k fontKey) (*font.Font, error) {
 	return ft, nil
 }
 
-// memFont is a font file in memory that never changes: the bundled fonts and the copies that AddFont
-// keeps. Its tables are parts of its bytes, not copies (opentype.BytesResource, step 72.6): a face
+// memFont is a font file in memory that never changes: the bundled fonts, the copies that AddFont
+// keeps and the system font files that a FileMapper maps. Its tables are parts of its bytes, not copies (opentype.BytesResource, step 72.6): a face
 // of the embedded Roboto held a copy of 2 MB of them.
 type memFont struct {
 	*bytes.Reader

@@ -180,3 +180,16 @@ func (s selectionObject) SelectAll() (bool, *godbus.Error) { return false, nil }
 
 // ClearSelection is Selection.ClearSelection: not supported.
 func (s selectionObject) ClearSelection() (bool, *godbus.Error) { return false, nil }
+
+// DBusMethods are the methods of the receiver that the bus serves (dbus.Object).
+func (s selectionObject) DBusMethods() map[string]any {
+	return map[string]any{
+		"ClearSelection":        s.ClearSelection,
+		"DeselectChild":         s.DeselectChild,
+		"DeselectSelectedChild": s.DeselectSelectedChild,
+		"GetSelectedChild":      s.GetSelectedChild,
+		"IsChildSelected":       s.IsChildSelected,
+		"SelectAll":             s.SelectAll,
+		"SelectChild":           s.SelectChild,
+	}
+}

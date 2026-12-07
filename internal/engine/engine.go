@@ -175,6 +175,11 @@ type renderer interface {
 // suspender is implemented by a renderer that must finish its GPU work before the app goes to the background (explicit.Renderer).
 type suspender interface{ Suspend() bool }
 
+// giver is implemented by a renderer that gives back what its frames needed when it has stopped drawing
+// (explicit.Renderer.GiveBackIfIdle, step 73.6): it returns how long is left before it does, 0 when it did or has
+// nothing to give.
+type giver interface{ GiveBackIfIdle() time.Duration }
+
 // DecorationsEnv is the environment variable that chooses how the title bar of
 // the first window is made: "auto" (the default), "app", or "libdecor" (libdecor
 // even where the compositor has title bars of its own, to try it).
@@ -456,6 +461,8 @@ type handler struct {
 	padMode     string
 	firstLogged bool
 	drewOnce    bool
+	// giveBackArmed says that a timer will ask the renderer to give back what its frames needed (armGiveBack).
+	giveBackArmed bool
 	// texturesLogged says that the log told about texture layers that this renderer cannot draw (SPEC §27.4).
 	texturesLogged bool
 	frameStats     bool
@@ -1425,6 +1432,7 @@ func (h *handler) draw(w *window, scene *ui.Scene) error {
 	}
 	if err == nil {
 		h.noteFrame()
+		h.armGiveBack()
 		if !h.texturesLogged && scene.HasTexture() && !h.gpu.hasDevice() {
 			h.texturesLogged = true
 			h.log.Info("a texture layer draws nothing: the renderer has no GPU textures; they need the Vulkan, WebGPU, Direct3D 12 or Metal renderer, or WebGL 2 with float color targets")
@@ -1659,3 +1667,35 @@ const (
 	tagGamepadsModeUnknown    = "GamepadsModeUnknown"
 	tagViewNotFound           = "ViewNotFound"
 )
+
+// armGiveBack asks the renderer, IdleGiveBack after this frame, to give back what its frames needed if no frame came
+// since (giver); a frame drawn while the timer runs moves the time on, which the renderer tells when asked.
+func (h *handler) armGiveBack() {
+	if h.giveBackArmed {
+		return
+	}
+	if _, ok := h.r.(giver); !ok {
+		return
+	}
+	h.giveBackArmed = true
+	h.afterGiveBack(explicit.IdleGiveBack)
+}
+
+// afterGiveBack runs giveBackIfIdle on the UI thread after d.
+func (h *handler) afterGiveBack(d time.Duration) {
+	time.AfterFunc(d, func() { h.conn.Post(h.giveBackIfIdle) })
+}
+
+// giveBackIfIdle asks the renderer to give back what its frames needed, and asks again later when its last frame
+// is too recent. A renderer that was closed in the meantime is not asked.
+func (h *handler) giveBackIfIdle() {
+	h.giveBackArmed = false
+	g, ok := h.r.(giver)
+	if !ok {
+		return
+	}
+	if left := g.GiveBackIfIdle(); left > 0 {
+		h.giveBackArmed = true
+		h.afterGiveBack(left)
+	}
+}

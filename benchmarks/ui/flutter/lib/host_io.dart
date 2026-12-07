@@ -35,6 +35,20 @@ double rssMb() {
   return 0;
 }
 
+// The anonymous part of the resident memory and the rest (files and shared memory), in MB, from /proc/self/smaps_rollup,
+// as the Glutter app reads them; zeros when a field is missing.
+List<double> splitMb() {
+  double? rss, anon;
+  for (final l in File('/proc/self/smaps_rollup').readAsLinesSync()) {
+    final f = l.split(RegExp(r'\s+'));
+    if (f.length < 2) continue;
+    if (f[0] == 'Rss:') rss = double.tryParse(f[1]);
+    if (f[0] == 'Anonymous:') anon = double.tryParse(f[1]);
+  }
+  if (rss == null || anon == null) return [0, 0];
+  return [anon / 1024, (rss - anon) / 1024];
+}
+
 String setting(String name) => Platform.environment[name] ?? '';
 
 String scene(List<String> args) => args.isEmpty ? 'cells' : args[0];
