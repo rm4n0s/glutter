@@ -76,6 +76,29 @@ func TestSceneFrom(t *testing.T) {
 	}
 }
 
+func TestStepFrom(t *testing.T) {
+	tests := []struct {
+		name string
+		env  map[string]string
+		want float64
+	}{
+		{"default", nil, 7},
+		{"whole at 2.625", map[string]string{"GLUTTER_BENCH_STEP": "8"}, 8},
+		{"a fraction", map[string]string{"GLUTTER_BENCH_STEP": "6.5"}, 6.5},
+		{"the short name of the web's query", map[string]string{"STEP": "8"}, 8},
+		{"not a number", map[string]string{"GLUTTER_BENCH_STEP": "fast"}, 7},
+		{"zero", map[string]string{"GLUTTER_BENCH_STEP": "0"}, 7},
+		{"negative", map[string]string{"GLUTTER_BENCH_STEP": "-3"}, 7},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := stepFrom(func(k string) string { return tt.env[k] }); got != tt.want {
+				t.Errorf("stepFrom = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestFrameTimes(t *testing.T) {
 	ms := func(v ...float64) []time.Duration {
 		var at time.Duration

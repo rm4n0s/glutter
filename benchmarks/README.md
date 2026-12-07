@@ -102,12 +102,13 @@ More scripts:
 ## The 2D scenes on the other platforms
 
 The Glutter app of the 2D comparison runs on every platform; three scripts build it and run its scenes there, and print the
-lines that `summary.py` reads (step 72.7):
+lines that `summary.py` reads (step 72.7; `androidweb.sh`, step 77.1):
 
 ```sh
 benchmarks/ui/web.sh 4 3 "glutter@v1.19.0 glutter flutter"   # headless Chromium: WebGPU and WebGL 2, and Flutter's web build
 benchmarks/ui/wine.sh 4 3 "glutter@v1.19.0 glutter"          # under Wine: Direct3D 12 on vkd3d and lavapipe
 benchmarks/ui/android.sh 4 3 "glutter@v1.19.0 glutter"       # the Android emulator: Vulkan and OpenGL ES on SwiftShader
+FIREFOX_APK=... benchmarks/ui/androidweb.sh 4 2                # the web in Chrome and Firefox on the Android emulator
 ```
 
 - `web.sh` builds each app's site into `BENCH_WORK/web` (`glutter-web build`, of that version for `glutter@<ref>`; Flutter's
@@ -122,7 +123,17 @@ benchmarks/ui/android.sh 4 3 "glutter@v1.19.0 glutter"       # the Android emula
   APK in turn and reads the RESULT line from the app's log. `RENDERERS` chooses the renderers (`vulkan,gles`). Needs
   `ANDROID_HOME`.
 
-`SCENES` chooses the scenes of all three.
+- `androidweb.sh` (step 77.1) builds the site and runs `ui/androidweb`, which opens the page in the browsers of the emulator of
+  the device tests: its Chrome, and Firefox for Android from the APK that `FIREFOX_APK` names (`fenix-<version>.multi.android-x86_64.apk`
+  from Mozilla's archive). The page is served on the host and reached as `http://localhost` through `adb reverse`, a secure
+  context; the browsers' first-run screens are answered with their data choices off (`ui/androidweb/firstrun.go`; Firefox's
+  Terms of Use are accepted in the test emulator). With `DESKTOP=1` it runs Chromium and Firefox on a headless sway whose output
+  is the phone's 1080x2400 at a pixel ratio of 2.625 (`DPR`), on this machine's GPU, with no limit on the frames.
+  `RENDERERS` is `webgl` (neither browser has WebGPU on the emulator). The benchmark app's `GLUTTER_BENCH_STEP` (7 by default)
+  is how far the list of the scene `scroll` moves at each frame: 7 is a whole number of device pixels at a pixel ratio of 1 or
+  2, 8 is one at 2.625.
+
+`SCENES` chooses the scenes of all four.
 
 ## The 3D comparison
 

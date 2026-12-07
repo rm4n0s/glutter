@@ -6459,3 +6459,51 @@ This milestone is for the agent on the owner's Mac (Apple silicon; rule 8 has th
 **Tests:** `docs.TestAnotherModuleBuildsWithGlutter` with `ios-arm64`. **macOS:** `TestMacOSAnotherModuleBuildsWithGlutter`. **Simulator tests:** `iostest.TestIOSAnotherModuleBuildsWithGlutter`. The checks "On a Mac" of rule 8.
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when" with the checks "On a Mac", and the tests pass there. No version unless the library changes.
+
+## M77: Web apps in Firefox on Android (1.22)
+
+This milestone is for the Linux machine. On 2026-12-07 the owner asked why wasm apps in Firefox on Android are slow, especially when they scroll. Measured first (step 77.1): in Chrome and Firefox on the emulator and in Chromium and Firefox on this machine's GPU at a phone's size and pixel ratio, Firefox draws as Chromium does with WebGL 2; what a phone does differently is its pixel ratio. At 2.625 a list that scrolls by 7 logical pixels moves 18.375 device pixels, and `gpu.FindScroll` moves the kept frame only by whole pixels, so every row is drawn again at every frame; that full redraw costs `gles` (and `webgl`, the renderer of a browser without WebGPU, such as Firefox for Android) twice what it costs the explicit renderer (WebGPU, which Chrome on Android has): 3.4 to 3.7 ms of CPU a frame against 1.7 to 1.8 natively, and several times that in WebAssembly on a phone. The owner's choices of 2026-12-07: the browsers' first-run screens are answered with their data choices off (Firefox's Terms of Use accepted in the test emulator), and a viewport paints its content at whole device pixels, as browsers do (a deviation from Flutter). M76, before it, is the Mac's and does not wait for it.
+
+### 77.1 The web measured as a phone runs it
+
+**Goal:** the 2D comparison runs in the browsers of the Android emulator, and on this machine's GPU at a phone's size and pixel ratio, and the scroll of the benchmark can move by a step that is or is not a whole number of device pixels; what makes Firefox on Android slow is written down.
+**Why:** the owner's report; `benchmarks/ui/web.sh` measures desktop Chromium at a pixel ratio of 1 only, where a scroll of 7 pixels is whole.
+**Read:** `benchmarks/README.md`; `benchmarks/ui/web/main.go`, `benchmarks/ui/android/main.go`; `internal/webtest` (`Server`), `internal/androidtest`; `internal/gpu/scroll.go`.
+**Tasks:** (done in the step) `benchmarks/ui/androidweb`: the emulator's browsers (Chrome, and Firefox from an APK that `APKS` names; their first-run screens answered as the owner chose, `firstrun.go`), the page served on the host and reached as `http://localhost` through `adb reverse`; `DESKTOP=1` runs Chromium and Firefox on a headless sway whose output is 1080x2400 at a pixel ratio of 2.625. `GLUTTER_BENCH_STEP` in `benchmarks/ui/glutter` (7 by default). The numbers and the two causes in `docs/PERFORMANCE.md` ("Firefox on Android", step 77.1), a paragraph in `docs/BENCHMARKS.md`, the driver in `benchmarks/README.md`.
+**Tests:** `benchmarks/ui/glutter`: `TestStepFrom`. `benchmarks/ui/androidweb`: `TestParseNodes` (the elements of a screen from uiautomator's dump).
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 77.2 `gles` and `webgl` draw a glyph from the glyph cache
+
+**Goal:** a frame that draws many glyphs costs `gles` and `webgl` about what it costs the explicit renderer: the list that scrolls by 7 logical pixels at a pixel ratio of 2.625 (natively, `GLUTTER_RENDERER=gles`) within 20% of `vulkan`'s CPU time a frame, from twice.
+**Why:** step 77.1: each glyph of `gles` is a path mask of its own, with a paint interned through a map whose key is a `gpu.PaintSpec` of floats (20% of the frame) and a draw call of its own (13%); the explicit renderer draws a glyph from `gpu.MaskCache.Glyph` with the plain spec and puts the glyphs of one page of the atlas into one call.
+**Read:** `internal/gpu/explicit/frame.go` (`drawGlyph`, `glyph`, `glyphClip`), `internal/gpu/gles` (`frameBuilder.command`, `shapeContext.pathMask`, `paintspec.go`, `scene.go`), `internal/gpu/maskcache.go`; SPEC §9.1.
+**Tasks:**
+1. `gles`: a command with a glyph (`gpu.Command.Ink`) under a rectangle clip is drawn from `MaskCache.Glyph` with the plain spec, as the explicit renderer does; the glyphs that follow each other on one page of the atlas, with one blend and one scissor, are one draw call.
+2. `intern` keeps the last spec it gave, so that a run of commands with one paint hashes nothing (both renderers).
+3. The pixels are the same: the goldens of `gles` and `webgl` unchanged, or changed only where the glyphs of a path mask and of the glyph cache differ, and those looked at.
+**Tests:** `gles`: the glyphs of a paragraph are one draw call (`drawStats`), the frame of a text the same as before (golden), a glyph under a clip that is not a rectangle still drawn as a path mask. The display tests of `gles` (Linux, Android) and the browser tests of `webgl`.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 77.3 A viewport paints its content at whole device pixels
+
+**Goal:** a list that scrolls by any amount, on a phone, moves the pixels of the kept frame and draws only what came into view.
+**Why:** step 77.1: `gpu.FindScroll` moves pixels by whole numbers only, and a phone almost never scrolls by one. The owner's choice of 2026-12-07: snap, as browsers do (Chrome snaps the offset of a scroller to device pixels), though Flutter does not.
+**Read:** SPEC §12.10 (deviations), §9.1; `rendering/viewport.go` (`RenderViewportBase.Paint`), `rendering` `RenderShrinkWrappingViewport`, `internal/gpu/scroll.go`.
+**Tasks:**
+1. `RenderViewportBase` paints its slivers at the scroll offset rounded to a whole number of device pixels of its view (the paint offset only: layout, hit testing and `ScrollPosition.Pixels` keep the exact offset), always, so that a list does not move when the scroll stops; a `// Deviation:` comment and a row in SPEC §12.10.
+2. The goldens of lists at an offset that is not a whole device pixel, looked at.
+3. The benchmark's list at a pixel ratio of 2.625 and a step of 7 costs what it costs at a step of 8.
+**Tests:** `rendering`: the paint offset of a viewport at offsets and pixel ratios (table: whole, half, 2.625 and 2.75); a hit test at a fractional offset finds the child that is drawn there within half a device pixel. `gpu`: `FindScroll` finds the scroll of two frames of a list at a pixel ratio of 2.625. The display tests (Wayland, X11), Wine, the browser tests, the emulator.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 77.3: a list in Firefox and Chrome on a real phone (the scroll of `examples/scrolling`).
+**Done when:** the default "Done when".
+
+### 77.4 Firefox on Android measured again, and 1.22
+
+**Goal:** the numbers of step 77.1 again on the final code; release 1.22.
+**Tasks:** `benchmarks/ui/androidweb` on the emulator (Chrome and Firefox) and `DESKTOP=1` (Chromium and Firefox at 2.625), the steps 7 and 8, natively `gles` and `vulkan` at 2.625; the 2D comparison of `docs/BENCHMARKS.md` on Linux for 1.21.2 and the tip (no regression); `docs/BENCHMARKS.md`, `docs/PERFORMANCE.md`, `README.md` ("What is new in 1.22").
+**Tests:** none new; every suite of rule 8.
+**Proof:** none. **Manual checks:** none new.
+**Done when:** the default "Done when". Release **1.22** (`v1.22.0` on the commit of `step-77.4`), and M77 is published.

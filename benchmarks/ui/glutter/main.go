@@ -62,7 +62,7 @@ func main() {
 	if p := env(os.Getenv, "CPUPROF"); p != "" {
 		m.onStart = func() { startProfile(p) }
 	}
-	if err := run(scene, m); err != nil {
+	if err := run(scene, m, stepFrom(os.Getenv)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

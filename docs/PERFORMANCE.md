@@ -1745,3 +1745,42 @@ more of live Go heap (the tables of the bundled Roboto copied out of its bytes, 
 opened); with 1.21.2 an app built in its own module holds what the repository's build holds, within the spread of the runs. On
 macOS, where the system font is a variable font of 7.8 MB, the difference was larger (31 MB of the 'gvar' table, step 37.1); it was
 not measured again here.
+
+## Firefox on Android (step 77.1)
+
+The owner found Glutter's web apps slow in Firefox on Android, the scroll above all (2026-12-07). `benchmarks/ui/androidweb.sh`
+opens the web build of the benchmark app in the browsers of the emulator (Chrome 149 of the image, Firefox 161 for Android from
+Mozilla's APK) and, with `DESKTOP=1`, in Chromium and Firefox on this machine's GPU at the phone's size and pixel ratio; all with
+WebGL 2, frames a second, one session:
+
+| Scene | Emulator, Chrome | Emulator, Firefox | GPU at 2.625, Chromium | GPU at 2.625, Firefox |
+|---|---|---|---|---|
+| 480 texts that all change | 0.5 | 0.8 | 21 to 39 | 36 |
+| A list that scrolls by 7 logical pixels | 0.4 | 0.4 | 201 to 203 | 186 |
+| 2,000 texts, of which one bar changes | 9.7 | 8.7 | 905 to 907 | 802 to 844 |
+
+The emulator draws on the CPU (SwiftShader), so its numbers are small, and its second pass did not finish (every page timed out
+after the first pass): it compares the two browsers, and they are level. On a GPU at a pixel ratio of 2.625 Firefox draws within
+10% of Chromium. Firefox is not slower at what Glutter asks of WebGL; what a phone does differently is its pixel ratio, and
+what Firefox for Android does differently from Chrome is that it has no WebGPU, so a page draws with `webgl`, the renderer of
+`internal/gpu/gles`.
+
+At a pixel ratio of 2.625 the list draws 200 frames a second on the GPU where it draws 923 at a pixel ratio of 1 on the desktop.
+The native app on a headless sway whose output is 1080x2400, CPU time of a frame in ms, at scale 1 (one run) and at 2.625 (three runs), and at
+2.625 with a step of 7 logical pixels (18.375 device pixels) and of 8 (21, `GLUTTER_BENCH_STEP=8`):
+
+| Renderer | Scale 1, step 7 | Scale 2.625, step 7 | Scale 2.625, step 8 |
+|---|---|---|---|
+| `gles` | 1.76 | 3.42 to 3.71 | 1.75 to 1.80 |
+| `vulkan` | 1.47 | 1.72 to 1.80 | 1.47 to 1.52 |
+
+Two causes. **The kept frame moves by whole pixels only**: `gpu.FindScroll` (steps 72.5 and 73.2) finds a scroll when the
+pictures of a clip moved by a whole number of device pixels; at 2.625 a step of 7 is 18.375, so every row of the list is drawn
+again at every frame, and on a phone almost every scroll is such a step (pixel ratios of 2.625, 2.75 or 3.5, and the fling's
+physics). **A full redraw costs `gles` twice what it costs the explicit renderer**: the profile of `gles` at 2.625 has each glyph
+drawn as a path mask of its own (`shapeContext.pathMask`), with its paint interned through a map keyed by the floats of a
+`gpu.PaintSpec` (`frameBuilder.intern`, 20% of the frame: `runtime.f32hash` and the comparison of its matrix) and a draw call of
+its own (`drawer.call`, 13%); the explicit renderer draws a glyph from `gpu.MaskCache.Glyph` with the plain spec and puts the glyphs
+of a page of the atlas into one call. Chrome on Android, which has WebGPU, takes the cheaper path; Firefox takes the dearer one,
+and WebAssembly on a phone's CPU multiplies both. Step 77.2 gives `gles` the glyph path of the explicit renderer; step 77.3 paints
+a viewport's content at whole device pixels (the owner's choice, as browsers do), so that the kept frame moves on a phone too.

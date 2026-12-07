@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,9 +30,21 @@ func sceneFrom(args []string, getenv func(string) string) string {
 	return scenes[0]
 }
 
-// run runs the app of the scene in a window of 1280x800 until the meter ends it.
-func run(scene string, meter *meter) error {
-	return w.RunApp(newApp(scene, meter), w.RunAppOpts{AppID: "bench.glutter", Window: w.WindowConfig{Title: "bench", Size: ui.Size{Width: 1280, Height: 800}}})
+// stepFrom returns how far the list of the scene scroll moves at each frame, in logical pixels: GLUTTER_BENCH_STEP, 7 by
+// default. 7 is a whole number of device pixels at a pixel ratio of 1 or 2 only; 8 is one at 2.625 (21), as a phone has.
+func stepFrom(getenv func(string) string) float64 {
+	if v, err := strconv.ParseFloat(env(getenv, "STEP"), 64); err == nil && v > 0 {
+		return v
+	}
+	return 7
+}
+
+// run runs the app of the scene in a window of 1280x800 until the meter ends it; the list of the scene scroll moves by step
+// logical pixels at each frame.
+func run(scene string, meter *meter, step float64) error {
+	a := newApp(scene, meter)
+	a.step = step
+	return w.RunApp(a, w.RunAppOpts{AppID: "bench.glutter", Window: w.WindowConfig{Title: "bench", Size: ui.Size{Width: 1280, Height: 800}}})
 }
 
 func style(size float64, c uint32) *painting.TextStyle {
@@ -52,10 +65,11 @@ type app struct {
 	w.StatefulWidget
 	scene string
 	meter *meter
+	step  float64
 }
 
 func newApp(scene string, meter *meter) *app {
-	return &app{StatefulWidget: w.NewStatefulWidgetBase(), scene: scene, meter: meter}
+	return &app{StatefulWidget: w.NewStatefulWidgetBase(), scene: scene, meter: meter, step: 7}
 }
 
 func (a *app) CreateState() w.State { return &state{} }
@@ -91,7 +105,7 @@ func (s *state) InitState() {
 			s.SetState(func() {})
 		case "scroll":
 			if s.n > 1 && s.scroll.HasClients() {
-				s.scroll.JumpTo(float64(s.n * 7 % 390000))
+				s.scroll.JumpTo(math.Mod(float64(s.n)*s.Widget().step, 390000))
 			}
 		case "static", "staticrb", "empty":
 			s.bar.SetValue(float64(s.n%400) / 400)

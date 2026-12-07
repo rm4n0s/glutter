@@ -202,6 +202,12 @@ draws only what changed (step 73.1). The CPU time of the changing texts with Vul
 are the same; it moved as much from 1.19 to 1.20 (439 → 473) in 1.20's session. In the sessions of 1.20's release 1.19 drew 1.4 to
 1.5, 1.5 to 1.6 and 25.1 to 25.6 frames a second with Vulkan, and 0.3 to 0.4 with OpenGL ES.
 
+**In the browsers of the Android emulator** (step 77.1, `benchmarks/ui/androidweb.sh`, WebGL 2, frames a second): Chrome 149 0.5,
+0.4 and 9.7 in the three scenes, Firefox 161 for Android 0.8, 0.4 and 8.7; on this machine's GPU at the phone's 1080x2400 and pixel
+ratio of 2.625, Chromium 21 to 39, 201 to 203 and 905 to 907, Firefox 36, 186 and 802 to 844. The list draws 200 frames a second at
+2.625 where it draws 923 at 1: a step of 7 logical pixels is 18.375 device pixels there, which the kept frame cannot move by
+(`docs/PERFORMANCE.md`, "Firefox on Android").
+
 **The steps of 1.21**, each measured against the build before it in one session:
 
 **OpenGL ES and WebGL 2 draw only what changed** (step 73.1, measured against 1.20 in one session). The scene of 2,000 texts with one
