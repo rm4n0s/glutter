@@ -12,10 +12,13 @@ import (
 	"github.com/rm4n0s/glutter/ui"
 )
 
-// encoder records the commands of one frame into a GPUCommandEncoder.
+// encoder records the commands of one frame into a GPUCommandEncoder, which stays in the helper's table: id is its handle,
+// and enc its object, asked for when a call of Go needs it (a copy).
 type encoder struct {
 	d     *Device
+	id    uint32
 	enc   js.Value
+	encOK bool
 	pass  *pass
 	cpass *computePass
 	reads []*readJob
@@ -34,15 +37,23 @@ func (d *Device) Begin() (explicit.Encoder, error) {
 	if err := d.usable(); err != nil {
 		return nil, err
 	}
-	v, err := tryCall("createCommandEncoder", func() js.Value { return d.dev.Call("createCommandEncoder") })
+	v, err := tryCall("createCommandEncoder", func() js.Value { return d.p.fn.begin.Invoke(d.dev) })
 	if err != nil {
 		return nil, err
 	}
-	e := &encoder{d: d, enc: v}
+	e := &encoder{d: d, id: uint32(v.Int())}
 	d.open = e
 	d.groups.nextFrame()
 	d.p.freeDead()
 	return e, nil
+}
+
+// value returns the GPUCommandEncoder.
+func (e *encoder) value() js.Value {
+	if !e.encOK {
+		e.enc, e.encOK = e.d.p.fn.obj.Invoke(e.id), true
+	}
+	return e.enc
 }
 
 // BeginPass implements explicit.Encoder. The target must be a texture of this device with
@@ -71,11 +82,7 @@ func (e *encoder) BeginRenderPass(desc explicit.PassDesc) explicit.Pass {
 	}
 	e.d.limits.CheckPass(desc)
 	e.d.limits.CheckTimestamps(e.d.features, desc.Timestamps)
-	first, args := e.d.beginPassArgs(e.enc, desc)
-	p := e.d.p.helper.Call("beginPass", args...)
-	clear(args) // the slice is kept for the next pass, not what it held
-	e.d.passArgs = args[:0]
-	e.pass = &pass{e: e, p: p, target: first}
+	e.pass = &pass{e: e, p: e.d.beginPass(e.id, desc), target: firstAttachment(desc)}
 	return e.pass
 }
 
@@ -85,20 +92,47 @@ func (d *Device) owns(tex explicit.Texture) bool {
 	return ok && t.d == d
 }
 
-// beginPassArgs returns the arguments of the helper's beginPass for the pass (script_js.go), in the device's reused
-// slice, and the first attachment, whose size clips the scissor: the encoder; the number of color attachments, then for
-// each its view, its resolve view or null, 1 to load, 1 to discard and the four floats of the clear color; the depth
+// firstAttachment is the first attachment of a pass, whose size clips the scissor.
+func firstAttachment(desc explicit.PassDesc) *texture {
+	if len(desc.Color) > 0 {
+		return desc.Color[0].Target.(*texture)
+	}
+	return desc.Depth.Target.(*texture)
+}
+
+// beginPass begins a render pass on the encoder of a handle and returns the handle of the pass: with the descriptor the
+// device keeps for the same attachments, or one made for it (passdesc_js.go).
+func (d *Device) beginPass(enc uint32, desc explicit.PassDesc) uint32 {
+	key, ok := makePassKey(desc)
+	if !ok {
+		args := append(d.beginPassArgs(desc, d.passArgs[:0]), nil)
+		copy(args[1:], args)
+		args[0] = enc
+		v := d.p.fn.beginPass.Invoke(args...)
+		clear(args) // the slice is kept for the next pass, not what it held
+		d.passArgs = args[:0]
+		return uint32(v.Int())
+	}
+	id, kept := d.passDescs[key]
+	if !kept {
+		args := d.beginPassArgs(desc, d.passArgs[:0])
+		id = uint32(d.p.fn.passDesc.Invoke(args...).Int())
+		clear(args)
+		d.passArgs = args[:0]
+		d.keepPassDesc(key, id)
+	}
+	return uint32(d.p.fn.beginPassD.Invoke(enc, id).Int())
+}
+
+// beginPassArgs appends the arguments of the descriptor of the pass for the helper's passDesc (script_js.go): the number
+// of color attachments, then for each its view, its resolve view or null, 1 to load, 1 to discard and the four floats of the clear color; the depth
 // view or null, then 1 to load, 1 to discard, the clear depth, 1 when the format has stencil, 1 to load the stencil,
 // 1 to discard it and the clear stencil; the query set of the timestamps or null, then the indices of the beginning
 // and the end (-1 for none).
-func (d *Device) beginPassArgs(enc js.Value, desc explicit.PassDesc) (*texture, []any) {
-	var first *texture
-	args := append(d.passArgs[:0], enc, len(desc.Color))
+func (d *Device) beginPassArgs(desc explicit.PassDesc, args []any) []any {
+	args = append(args, len(desc.Color))
 	for _, c := range desc.Color {
 		t := c.Target.(*texture)
-		if first == nil {
-			first = t
-		}
 		resolve := js.Null()
 		if c.Resolve != nil {
 			resolve = c.Resolve.(*texture).targetView()
@@ -108,9 +142,6 @@ func (d *Device) beginPassArgs(enc js.Value, desc explicit.PassDesc) (*texture, 
 	}
 	if dp := desc.Depth; dp != nil {
 		t := dp.Target.(*texture)
-		if first == nil {
-			first = t
-		}
 		args = append(args, t.targetView(), flag(dp.DepthLoad == explicit.LoadLoad), flag(dp.DepthStore == explicit.StoreDiscard), dp.ClearDepth,
 			flag(t.desc.Format.HasStencil()), flag(dp.StencilLoad == explicit.LoadLoad), flag(dp.StencilStore == explicit.StoreDiscard), float64(dp.ClearStencil))
 	} else {
@@ -125,7 +156,7 @@ func (d *Device) beginPassArgs(enc js.Value, desc explicit.PassDesc) (*texture, 
 	} else {
 		args = append(args, js.Null())
 	}
-	return first, args
+	return args
 }
 
 // flag is 1 for true and 0 for false, as the helper's beginPass takes its switches.
@@ -143,7 +174,7 @@ func (e *encoder) CopyTexture(src explicit.Texture, r image.Rectangle, dst expli
 	if !ok1 || !ok2 || s.d != e.d || t.d != e.d {
 		panic(errors.New(tagWebGPUForeignResource, "the resource was not made by this WebGPU device", "resource", "texture"))
 	}
-	e.enc.Call("copyTextureToTexture",
+	e.value().Call("copyTextureToTexture",
 		map[string]any{"texture": s.tex, "mipLevel": s.base, "origin": []any{r.Min.X, r.Min.Y, s.baseLayer}},
 		map[string]any{"texture": t.tex, "mipLevel": t.base, "origin": []any{at.X, at.Y, t.baseLayer}},
 		[]any{r.Dx(), r.Dy(), 1})
@@ -207,7 +238,7 @@ func (e *encoder) read(src explicit.Texture, r image.Rectangle, job *readJob) {
 		job.fail(err)
 		return
 	}
-	e.enc.Call("copyTextureToBuffer",
+	e.value().Call("copyTextureToBuffer",
 		map[string]any{"texture": s.tex, "mipLevel": s.base, "origin": []any{r.Min.X, r.Min.Y, s.baseLayer}, "aspect": s.aspect()},
 		map[string]any{"buffer": buf, "bytesPerRow": pitch, "rowsPerImage": r.Dy()},
 		[]any{r.Dx(), r.Dy(), 1})
@@ -226,11 +257,12 @@ func (e *encoder) Submit() error {
 	after := d.after
 	d.after = nil
 	if err := d.usable(); err != nil {
+		d.p.fn.drop.Invoke(e.id)
 		return err
 	}
 	_, err := tryCall("submit", func() js.Value {
-		cb := e.enc.Call("finish")
-		return d.queue.Call("submit", []any{cb})
+		d.p.fn.submit.Invoke(d.queue, e.id)
+		return js.Undefined()
 	})
 	if err != nil {
 		return err
@@ -247,8 +279,17 @@ func (e *encoder) Submit() error {
 		p.mu.Unlock()
 		p.helper.Call("map", job.buffer, job.id)
 	}
-	for _, fn := range e.completes {
-		p.waitForQueue(d, fn)
+	// One wait for the functions of the submission: each wait is a promise and a call into Go (step 73.5).
+	switch fns := e.completes; len(fns) {
+	case 0:
+	case 1:
+		p.waitForQueue(d, fns[0])
+	default:
+		p.waitForQueue(d, func() {
+			for _, fn := range fns {
+				fn()
+			}
+		})
 	}
 	return nil
 }
@@ -307,7 +348,7 @@ func (p *Provider) takeRead(id int) *readJob {
 // pass records the draws of one render pass.
 type pass struct {
 	e        *encoder
-	p        js.Value
+	p        uint32 // the handle of the GPURenderPassEncoder
 	target   *texture
 	pipeline *pipeline
 }

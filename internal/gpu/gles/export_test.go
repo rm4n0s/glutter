@@ -1,6 +1,9 @@
 package gles
 
 import (
+	"strings"
+	"testing"
+
 	"github.com/rm4n0s/glutter/ui"
 )
 
@@ -35,4 +38,21 @@ func NewLeakRig(opts ...RendererOpts) (draw func(s *ui.Scene, w, h int) error, l
 		},
 		func(kind string) int { return gl.liveCount(kind) },
 		func() { _ = r.Close() }, nil
+}
+
+// NewCountingGPUDevice makes WebGL 2's device over the fake GL, and returns it with the function that returns the GL calls
+// made since its last call, by name, without the reads of state (getError, getInteger). The tests of the 3D comparison of
+// package gles_test use it.
+func NewCountingGPUDevice(t testing.TB) (*GPUDevice, func() map[string]int) {
+	g := &fakeGL{}
+	d := newTestGPUDevice(t, g)
+	return d, func() map[string]int {
+		kinds := map[string]int{}
+		for _, c := range callsOf(g) {
+			// The log has the name and the arguments without a space between them: the name is the letters.
+			kinds[c[:strings.IndexFunc(c+" ", func(r rune) bool { return r == ' ' || r >= '0' && r <= '9' })]]++
+		}
+		g.resetCalls()
+		return kinds
+	}
 }

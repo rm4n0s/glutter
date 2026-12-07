@@ -16,13 +16,11 @@ import (
 	"encoding/json"
 	"image"
 	"image/png"
-	"math"
 	"strconv"
 	"sync"
 	"syscall/js"
 	"time"
 
-	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/gpu"
 	igpu "github.com/rm4n0s/glutter/internal/gpu"
 	"github.com/rm4n0s/glutter/internal/gpu/explicit"
@@ -32,7 +30,6 @@ import (
 	"github.com/rm4n0s/glutter/internal/platform/web"
 	"github.com/rm4n0s/glutter/internal/scenetest"
 	"github.com/rm4n0s/glutter/ui"
-	"github.com/rm4n0s/glutter/vecmath"
 	"github.com/rm4n0s/glutter/viewport3d"
 )
 
@@ -42,15 +39,20 @@ func (c *cleanups) Helper()           {}
 func (c *cleanups) Cleanup(fn func()) { *c = append(*c, fn) }
 
 type report struct {
-	FPS     float64   `json:"fps"`
-	CPUMs   float64   `json:"cpuMs"`
-	P99Ms   float64   `json:"p99Ms"`
-	Frames  int       `json:"frames"`
-	Draws   int       `json:"draws"`
-	Pose    []float64 `json:"pose"`
-	PNG     string    `json:"png"`
-	Adapter string    `json:"adapter"`
-	Error   string    `json:"error"`
+	FPS   float64 `json:"fps"`
+	CPUMs float64 `json:"cpuMs"`
+	// UpdateMs, DrawMs and SubmitMs are the means of the parts of the CPU time of a frame: the scene changed, the frame
+	// recorded (Renderer.Draw) and the frame submitted.
+	UpdateMs float64   `json:"updateMs"`
+	DrawMs   float64   `json:"drawMs"`
+	SubmitMs float64   `json:"submitMs"`
+	P99Ms    float64   `json:"p99Ms"`
+	Frames   int       `json:"frames"`
+	Draws    int       `json:"draws"`
+	Pose     []float64 `json:"pose"`
+	PNG      string    `json:"png"`
+	Adapter  string    `json:"adapter"`
+	Error    string    `json:"error"`
 }
 
 func post(r report) {
@@ -138,41 +140,13 @@ func main() {
 
 	// The scene.
 	name := param("scene")
-	var scene *viewport3d.Scene
-	var cam *viewport3d.Camera
-	switch name {
-	case "terrace":
-		scene, cam = scenetest.TerraceScene(W, H)
-	case "onebox":
-		scene = viewport3d.NewScene()
-		scene.Add(viewport3d.NewItem(scenetest.Box(0.8, 0.8, 0.8), viewport3d.NewPhongMaterial()))
-		cam = scenetest.Isometric(scene, W, H)
-	case "shared", "moving":
-		scene, cam = scenetest.InstancedScene(W, H)
-	case "separate":
-		scene, cam = scenetest.SeparateScene(W, H)
+	cmp := scenetest.NewComparison(name, W, H)
+	if cmp == nil {
+		post(report{Error: "no scene " + name})
 	}
-	scene.SetStyle(viewport3d.SceneStyle{DisplayMode: viewport3d.DisplayModeShaded, Background: foundation.Some(ui.NewColor(0xFF22272E))})
-	items := scene.Items()
-	var inst *viewport3d.Instances
-	if name == "moving" {
-		n := len(items)
-		inst = viewport3d.NewInstances(items[0].Mesh(), items[0].Material(), n, viewport3d.InstancesOpts{Bounds: foundation.Some(vecmath.NewBox3(vecmath.Vec3{X: -2, Y: -2, Z: -2}, vecmath.Vec3{X: 102, Y: 102, Z: 2}))})
-		scene.Clear()
-		items = nil
-		scene.AddInstances(inst)
-	}
-	start := cam.Pose()
-	update := func(t float64) {
-		p := start
-		p.Orientation = vecmath.NewQuatAxisAngle(vecmath.Vec3Y, 0.4*math.Sin(t)).Mul(start.Orientation)
-		cam.SetPose(p)
-		if name == "moving" {
-			for i := 0; i < inst.Count(); i++ {
-				inst.SetPosition(i, vecmath.Vec3{X: float64(i % 100), Y: float64(i / 100), Z: math.Sin(float64(i)*0.1 + t)})
-			}
-		}
-	}
+	scene, cam := cmp.Scene, cmp.Camera
+	start := cmp.Start()
+	update := cmp.Update
 
 	tex := func(samples int, f gpu.TextureFormat, u gpu.TextureUsage) *gpu.Texture {
 		t, err := d.NewTexture(gpu.TextureDesc{Size: gpu.Extent3D{Width: W, Height: H, DepthOrArrayLayers: 1}, Format: f, SampleCount: samples, Usage: u})
@@ -187,15 +161,31 @@ func main() {
 	r := viewport3d.NewRenderer(scene, cam)
 	r.Init(d)
 	inFlight := 0
+	// ?phases=1 times the parts of a frame, with two more readings of the clock in each.
+	var parts [3]time.Duration
+	measuring, phases := false, param("phases") == "1"
 	frame := func(t float64) time.Duration {
 		t0 := time.Now()
 		update(t)
+		var t1 time.Time
+		if phases {
+			t1 = time.Now()
+		}
 		f := gpu.ViewFrame{Device: d, Encoder: d.NewCommandEncoder(), Color: color, Resolve: resolve, Depth: depth, Width: W, Height: H, DevicePixelRatio: 1, Time: time.Second}
 		r.Draw(&f)
+		var t2 time.Time
+		if phases {
+			t2 = time.Now()
+		}
 		if err := d.Queue().Submit(f.Encoder.Finish()); err != nil {
 			fail("Submit", err)
 		}
 		spent := time.Since(t0)
+		if measuring && phases {
+			parts[0] += t1.Sub(t0)
+			parts[1] += t2.Sub(t1)
+			parts[2] += t0.Add(spent).Sub(t2)
+		}
 		inFlight++
 		d.Queue().OnSubmittedWorkDone(func() { inFlight-- })
 		return spent
@@ -213,6 +203,7 @@ func main() {
 	}
 	rep := report{Draws: r.Stats().Draws, Pose: []float64{start.Target.X, start.Target.Y, start.Target.Z, start.Distance, start.Orientation.X, start.Orientation.Y, start.Orientation.Z, start.Orientation.W, cam.FieldOfView()}}
 	var cpu []float64
+	measuring = true
 	begin := time.Now()
 	for time.Since(begin).Seconds() < secs {
 		for inFlight > depthQ {
@@ -227,6 +218,9 @@ func main() {
 	rep.Frames = len(cpu)
 	rep.FPS = float64(len(cpu)) / elapsed
 	rep.CPUMs, rep.P99Ms = stats(cpu)
+	ms := func(d time.Duration) float64 { return float64(d) / 1e6 / float64(len(cpu)) }
+	rep.UpdateMs, rep.DrawMs, rep.SubmitMs = ms(parts[0]), ms(parts[1]), ms(parts[2])
+	measuring = false
 
 	// One picture, at the start pose, to see that both draw the same.
 	update(0)

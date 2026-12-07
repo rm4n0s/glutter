@@ -175,6 +175,11 @@ type Features struct {
 	// reads: the driver keeps the old bytes for the submissions before it (WebGPU's queue.writeBuffer, glBufferSubData).
 	// Without it, package gpu writes such a buffer through a staging buffer.
 	OrderedWrites bool
+	// LastingBindGroups says that a bind group stays valid after the frame it was made in, for as long as the resources it
+	// names (WebGPU's GPUBindGroup, a group of WebGL 2's device): package gpu then keeps the groups of a bind group between
+	// submissions instead of making them again in each (step 73.5). Without it a group is valid for its frame (Vulkan
+	// resets its pool of descriptors with the frame).
+	LastingBindGroups bool
 }
 
 // WithCoreFeatures returns f with Compute, StorageBuffers, IndirectDraw and IndependentBlend set: the

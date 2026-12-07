@@ -782,37 +782,80 @@ func (e *gpuEncoder) Submit() error {
 	return e.err
 }
 
-// restore puts the context back as the 2D renderer expects it after a submission: no vertex array,
-// framebuffer or program, no sampler object or texture on the units the submission used, no buffer range,
-// every texture with its whole mip range, and GL's defaults for the state the 2D renderer does not set;
-// then the 2D device's ResetState sets the rest and forgets what it cached. With CheckErrors the GL
-// errors are logged.
+// owedState is what the submissions since the 2D renderer last used the context leave for it to have put
+// back (settle): the units, with the targets they bound, and the uniform binding points they used.
+type owedState struct {
+	dirty   bool
+	units   uint64
+	targets [maxGPUUnits]uint8 // the targets of texTargets that the unit bound
+	ranges  uint64
+}
+
+// texTargets are the texture targets a unit can bind, by their bit in owedState.targets.
+var texTargets = [...]uint32{glTexture2D, glTextureCubeMap, glTexture2DArray, glTexture3D}
+
+// restore ends a submission: every texture gets its whole mip range back and no vertex array stays
+// bound (a buffer bound outside a submission would change it), and what the 2D renderer needs put back is
+// owed until it next uses the context (settle), so that a view that draws at every frame, or a 3D view
+// drawn without a 2D frame between its frames, does not put back the 2D state after each (step 73.5: some
+// seventy calls, each a call from WebAssembly into WebGL). With CheckErrors the GL errors are logged.
 func (d *GPUDevice) restore() {
 	g, s := d.gl, &d.st
-	g.bindVertexArray(0)
-	g.bindFramebuffer(glFramebuffer, 0)
-	g.useProgram(0)
+	d.dev.BindVertexArray(0)
 	for id, lr := range s.levels {
 		if lr.base == 0 && lr.last == lr.levels-1 {
 			continue
 		}
-		g.activeTexture(glTexture0)
+		d.activeUnit(0)
 		g.bindTexture(lr.target, id)
 		g.texParameteri(lr.target, glTextureBaseLevel, 0)
 		g.texParameteri(lr.target, glTextureMaxLevel, int32(lr.levels-1))
 		g.bindTexture(lr.target, 0)
 	}
+	o := &d.owed
+	o.dirty = true
+	o.units |= s.usedUnits
+	o.ranges |= s.usedRanges
 	for unit := 0; unit < maxGPUUnits; unit++ {
-		if s.usedUnits&(1<<unit) == 0 {
+		if s.usedUnits&(1<<unit) != 0 {
+			for k, t := range texTargets {
+				if s.units[unit].target == t {
+					o.targets[unit] |= 1 << k
+				}
+			}
+		}
+	}
+	s.forget()
+	d.checkErrors()
+}
+
+// settle puts the context back as the 2D renderer expects it, when submissions left it otherwise: no
+// framebuffer or program, no sampler object or texture on the units they used, no buffer range, and GL's
+// defaults for the state the 2D renderer does not set; then the 2D device's ResetState sets the rest and
+// forgets what it cached. The 2D renderer calls it before it uses the context.
+func (d *GPUDevice) settle() {
+	o := &d.owed
+	if !o.dirty || d.gone() {
+		return
+	}
+	g := d.gl
+	g.bindFramebuffer(glFramebuffer, 0)
+	g.useProgram(0)
+	for unit := 0; unit < maxGPUUnits; unit++ {
+		if o.units&(1<<unit) == 0 {
 			continue
 		}
 		g.bindSampler(uint32(unit), 0)
 		g.activeTexture(glTexture0 + uint32(unit))
-		g.bindTexture(s.units[unit].target, 0)
+		for k, t := range texTargets {
+			if o.targets[unit]&(1<<k) != 0 {
+				g.bindTexture(t, 0)
+			}
+		}
 	}
 	g.activeTexture(glTexture0)
 	for point := 0; point < maxGPUBindings; point++ {
-		if s.usedRanges&(1<<point) != 0 {
+		if o.ranges&(1<<point) != 0 {
 			g.bindBufferBase(glUniformBuffer, uint32(point), 0)
 		}
 	}
@@ -824,10 +867,16 @@ func (d *GPUDevice) restore() {
 	g.frontFace(glCcw)
 	g.disable(glPolygonOffsetFill)
 	d.dev.ResetState()
-	s.forget()
+	d.st.forget()
+	*o = owedState{}
+	d.checkErrors()
+}
+
+// checkErrors logs the GL errors with CheckErrors.
+func (d *GPUDevice) checkErrors() {
 	if d.opts.CheckErrors {
 		for i := 0; i < 16; i++ {
-			code := g.getError()
+			code := d.gl.getError()
 			if code == glNoError {
 				break
 			}

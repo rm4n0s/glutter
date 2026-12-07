@@ -62,16 +62,27 @@ func checkBound(call string, pipe pipelineRef, bound []boundGroup) {
 	}
 }
 
-// group returns the explicit bind group of bg for the pipeline, made once for the submission.
+// group returns the explicit bind group of bg for the pipeline, made once for the submission, or once for as long as both
+// last on a device whose groups last.
 func (r *replay) group(bg *BindGroup, pipe pipelineRef, i int) (explicit.BindGroup, bool) {
 	k := groupKey{bg, pipe}
 	if g, ok := r.groups[k]; ok {
 		return g, true
 	}
-	g, err := pipe.newGroup(r.d.dev, i, bg.entries)
-	if err != nil {
-		r.fail(err)
-		return nil, false
+	lasting := r.d.feat.LastingBindGroups
+	var g explicit.BindGroup
+	if lasting {
+		g = bg.keptFor(pipe, i)
+	}
+	if g == nil {
+		var err error
+		if g, err = pipe.newGroup(r.d.dev, i, bg.entries); err != nil {
+			r.fail(err)
+			return nil, false
+		}
+		if lasting {
+			bg.keep(pipe, i, g)
+		}
 	}
 	r.groups[k] = g
 	for _, b := range bg.buffers {

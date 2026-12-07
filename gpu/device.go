@@ -206,6 +206,8 @@ type resource struct {
 	released bool
 }
 
+func (r *resource) isReleased() bool { return r.released }
+
 // liveInfo is what a device remembers of a resource that was not released.
 type liveInfo struct {
 	kind    resKind

@@ -58,7 +58,7 @@ func (p *Provider) freeDead() {
 	p.handles.dead = nil
 	p.handles.mu.Unlock()
 	if len(dead) > 0 {
-		p.helper.Call("unreg", dead...)
+		p.fn.unreg.Invoke(dead...)
 	}
 }
 
@@ -86,6 +86,16 @@ func (p *Provider) release(h *objHandle) {
 	h.id = 0
 }
 
+// helperFuncs are the helper's functions that a frame calls (script_js.go).
+type helperFuncs struct {
+	obj, begin, drop, beginPass, passDesc, beginPassD, end, submit, done, unreg js.Value
+}
+
+func helperFuncsOf(h js.Value) helperFuncs {
+	return helperFuncs{obj: h.Get("obj"), begin: h.Get("begin"), drop: h.Get("drop"), beginPass: h.Get("beginPass"), passDesc: h.Get("passDesc"),
+		beginPassD: h.Get("beginPassD"), end: h.Get("end"), submit: h.Get("submit"), done: h.Get("done"), unreg: h.Get("unreg")}
+}
+
 // put adds words to the command stream of the pass being recorded.
 func (d *Device) put(words ...uint32) {
 	for _, w := range words {
@@ -93,8 +103,8 @@ func (d *Device) put(words ...uint32) {
 	}
 }
 
-// flushAndEnd hands the command stream to the helper, which makes the calls and ends the pass.
-func (d *Device) flushAndEnd(pass js.Value) {
+// flushAndEnd hands the command stream to the helper, which makes the calls, ends the pass and frees its handle.
+func (d *Device) flushAndEnd(pass uint32) {
 	n := len(d.cmds)
 	if n > d.cmdLen {
 		size := max(n, 2*d.cmdLen, 16<<10)
@@ -105,6 +115,6 @@ func (d *Device) flushAndEnd(pass js.Value) {
 	if n > 0 {
 		js.CopyBytesToJS(d.cmdBuf, d.cmds)
 	}
-	d.p.helper.Call("end", pass, n/4)
+	d.p.fn.end.Invoke(pass, n/4)
 	d.cmds = d.cmds[:0]
 }

@@ -339,21 +339,61 @@ func TestSubmitReturnsTheErrorOfTheBackend(t *testing.T) {
 	wantTag(t, err, tagTestBackendFailed, "")
 }
 
+// TestOnSubmittedWorkDone: fn waits for the GPU to finish what was submitted, and for the writes made after the last
+// submission; with nothing in flight it runs from the event loop. It never runs inside the call, and waiting makes no
+// submission of its own when the last one can be waited for (step 73.5).
 func TestOnSubmittedWorkDone(t *testing.T) {
-	h := newHarness(t)
-	calls := 0
-	h.d.Queue().OnSubmittedWorkDone(func() { calls++ })
-	if calls != 0 {
-		t.Fatal("fn ran inside the call")
+	tests := []struct {
+		name string
+		// before is what is done before the call.
+		before func(h *harness)
+		// waits says that fn waits for the GPU; submits that the call makes a submission.
+		waits, submits bool
+	}{
+		{"nothing in flight", func(*harness) {}, false, false},
+		{"after a submission", func(h *harness) {
+			if err := h.d.Queue().Submit(h.d.NewCommandEncoder().Finish()); err != nil {
+				t.Fatal(err)
+			}
+		}, true, false},
+		{"after a submission and a write", func(h *harness) {
+			b := must(h.d.NewBuffer(gpu.BufferDesc{Size: 4, Usage: gpu.BufferUsageCopyDst}))
+			if err := h.d.Queue().Submit(h.d.NewCommandEncoder().Finish()); err != nil {
+				t.Fatal(err)
+			}
+			h.d.Queue().WriteBuffer(b, 0, []byte{1, 2, 3, 4})
+		}, true, true},
+		{"two calls after a submission", func(h *harness) {
+			if err := h.d.Queue().Submit(h.d.NewCommandEncoder().Finish()); err != nil {
+				t.Fatal(err)
+			}
+			h.d.Queue().OnSubmittedWorkDone(func() {})
+		}, true, false},
 	}
-	h.ts.Pump()
-	if calls != 0 {
-		t.Fatal("fn ran before the GPU finished")
-	}
-	h.rec.CompleteReads()
-	h.ts.Pump()
-	if calls != 1 {
-		t.Errorf("fn ran %d times", calls)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t)
+			tt.before(h)
+			submits := func() int { return countOps(h.rec.Ops(), "Submit") }
+			before := submits()
+			calls := 0
+			h.d.Queue().OnSubmittedWorkDone(func() { calls++ })
+			if calls != 0 {
+				t.Fatal("fn ran inside the call")
+			}
+			if got := submits() - before; (got > 0) != tt.submits {
+				t.Errorf("the call made %d submissions, want some: %v", got, tt.submits)
+			}
+			h.ts.Pump()
+			if ran := calls == 1; ran == tt.waits {
+				t.Fatalf("fn ran before the GPU finished: %v, want it to wait: %v", ran, tt.waits)
+			}
+			h.rec.CompleteReads()
+			h.ts.Pump()
+			if calls != 1 {
+				t.Errorf("fn ran %d times", calls)
+			}
+		})
 	}
 }
 

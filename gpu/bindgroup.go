@@ -32,6 +32,47 @@ type BindGroup struct {
 	// views are the views of the sampled texture bindings, for the rule of a compatibility device that a draw
 	// binds a texture with one range of mip levels.
 	views []*TextureView
+	// kept are the explicit groups made of it for pipelines, on a device whose groups last (explicit.Features.LastingBindGroups).
+	kept []keptGroup
+}
+
+// keptGroup is an explicit group made of a bind group for group i of a pipeline.
+type keptGroup struct {
+	pipe pipelineRef
+	i    int
+	g    explicit.BindGroup
+}
+
+// maxKeptGroups is the most explicit groups a bind group keeps; past it the oldest is forgotten.
+const maxKeptGroups = 8
+
+// keptFor returns the explicit group kept for group i of the pipeline, or nil; it forgets those of pipelines that were released.
+func (g *BindGroup) keptFor(pipe pipelineRef, i int) explicit.BindGroup {
+	var found explicit.BindGroup
+	n := 0
+	for _, k := range g.kept {
+		if k.pipe.isReleased() {
+			continue
+		}
+		if k.pipe == pipe && k.i == i {
+			found = k.g
+		}
+		g.kept[n] = k
+		n++
+	}
+	clear(g.kept[n:])
+	g.kept = g.kept[:n]
+	return found
+}
+
+// keep keeps the explicit group made for group i of the pipeline.
+func (g *BindGroup) keep(pipe pipelineRef, i int, eg explicit.BindGroup) {
+	if len(g.kept) >= maxKeptGroups {
+		copy(g.kept, g.kept[1:])
+		g.kept[len(g.kept)-1] = keptGroup{}
+		g.kept = g.kept[:len(g.kept)-1]
+	}
+	g.kept = append(g.kept, keptGroup{pipe, i, eg})
 }
 
 // NewBindGroup makes a bind group for a layout (WebGPU's GPUDevice.createBindGroup). Every binding of the layout
@@ -170,6 +211,7 @@ func (g *BindGroup) Layout() *BindGroupLayout { return g.layout }
 func (g *BindGroup) Release() {
 	g.d.assertThread("BindGroup.Release")
 	g.untrack()
+	g.kept = nil
 }
 
 // check panics in debug builds when the group cannot be bound at the dynamic offsets: the count, the alignment, and

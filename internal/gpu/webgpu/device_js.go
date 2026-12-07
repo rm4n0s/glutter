@@ -16,12 +16,14 @@ import (
 //
 // Flutter: no counterpart
 type Device struct {
-	p      *Provider
-	id     int
-	dev    js.Value
-	queue  js.Value
-	info   string
-	limits explicit.Limits
+	p     *Provider
+	id    int
+	dev   js.Value
+	queue js.Value
+	// writeBuffer is the queue's writeBuffer bound to it, called with Invoke (Call decodes the name at each call).
+	writeBuffer js.Value
+	info        string
+	limits      explicit.Limits
 	// features are the optional features the device was made with.
 	features explicit.Features
 	loss     lossState
@@ -37,6 +39,8 @@ type Device struct {
 	groups groupCache[*bindGroup]
 	// passArgs are the arguments of the helper's beginPass, reused.
 	passArgs []any
+	// passDescs are the handles of the descriptors of the render passes that came before, by their attachments (passdesc.go).
+	passDescs map[passKey]uint32
 	// cmds is the command stream of the render pass being recorded, and cmdBuf the Uint8Array of cmdLen bytes that it
 	// crosses into JavaScript in (handles_js.go).
 	cmds   []byte
@@ -49,7 +53,7 @@ var _ explicit.Device = (*Device)(nil)
 // newDevice makes the Device over what a request for a device gave.
 func (p *Provider) newDevice(a *acquired) *Device {
 	d := &Device{p: p, dev: a.device, queue: a.device.Get("queue"), info: a.description, limits: explicit.DefaultLimits(),
-		features: explicit.Features{Float32Filterable: a.float32Filterable, OrderedWrites: true},
+		features: explicit.Features{Float32Filterable: a.float32Filterable, OrderedWrites: true, LastingBindGroups: true},
 		modules:  map[string]js.Value{}, extra: map[*explicit.Shader]js.Value{}}
 	for _, s := range explicit.Shaders() {
 		d.modules[s.Name] = a.modules.Get(s.Name)
@@ -58,6 +62,7 @@ func (p *Provider) newDevice(a *acquired) *Device {
 		d.features.TimestampQuery, d.features.TimestampPeriod = true, 1 // WebGPU's timestamps are nanoseconds
 	}
 	d.dynamic = js.Global().Get("Uint32Array").New(16)
+	d.writeBuffer = d.queue.Get("writeBuffer").Call("bind", d.queue)
 	d.id = p.register(d)
 	p.helper.Call("watch", d.dev, d.id)
 	if SoftwareAdapter(a.description, a.fallback) {
@@ -210,7 +215,7 @@ func (d *Device) WriteBuffer(b explicit.Buffer, offset int, data []byte) {
 	n := alignUp(len(data), 4)
 	d.ensureScratch(n)
 	js.CopyBytesToJS(d.scratch, data)
-	d.queue.Call("writeBuffer", vb.buf, offset, d.scratch, 0, n)
+	d.writeBuffer.Invoke(vb.buf, offset, d.scratch, 0, n)
 }
 
 // texture is a GPUTexture, or a view of one level or one layer of a GPUTexture.
@@ -319,6 +324,7 @@ func (t *texture) Destroy() {
 		return
 	}
 	t.destroyed = true
+	t.d.dropPassDescs(t)
 	t.d.retire(func() { _, _ = tryCall("destroy", func() js.Value { return t.tex.Call("destroy") }) })
 }
 

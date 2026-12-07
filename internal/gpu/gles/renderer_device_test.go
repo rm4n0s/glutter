@@ -421,8 +421,9 @@ func TestADeviceSubmissionLeavesThe2DFrameAsAResetDoes(t *testing.T) {
 	}
 	dr.gl.resetCalls()
 	dr.frame(t, scene)
+	// The frame puts back what the submission owes the 2D state (settle, which ends with a reset), then draws as after a reset.
 	after := dr.gl.log
-	if !slices.Equal(reset, after) {
+	if len(after) <= len(reset) || !slices.Equal(after[len(after)-len(reset):], reset) || !slices.Contains(after[:len(after)-len(reset)], "disable3024") {
 		t.Errorf("the frame after a submission\n%s\nthe frame after a reset\n%s", strings.Join(after, "\n"), strings.Join(reset, "\n"))
 	}
 }

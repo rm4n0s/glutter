@@ -495,6 +495,9 @@ func TestAPassResolvesItsMultisampledAttachment(t *testing.T) {
 	}
 }
 
+// TestSubmitPutsTheContextBack: Submit puts back what the GPU device itself needs (no vertex array, every texture with its
+// whole mip range), and settle, which the 2D renderer calls before it uses the context, the rest; a second settle does
+// nothing (step 73.5: the 2D state was put back after each submission).
 func TestSubmitPutsTheContextBack(t *testing.T) {
 	s := newDrawScene(t)
 	s.pass.SetScissor(image.Rect(1, 2, 5, 7))
@@ -506,9 +509,27 @@ func TestSubmitPutsTheContextBack(t *testing.T) {
 	}
 	calls := callsAfter(s.g, n)
 	want := []string{
-		"bindVertexArray0", fmt.Sprintf("bindFramebuffer%d 0", glFramebuffer), "useProgram0",
+		"bindVertexArray0",
 		// The view of level 1 changed the mip range of its texture: it is set back.
-		"activeTexture33984", "bindTexture3553", "texParameteri3553 33084 0", "texParameteri3553 33085 2", "bindTexture3553 0",
+		"bindTexture3553", "texParameteri3553 33084 0", "texParameteri3553 33085 2", "bindTexture3553 0",
+	}
+	if !has(calls, want...) {
+		t.Errorf("the calls of Submit\n%s\nwant in this order\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+	}
+	if slices.Contains(calls, "disable3024") {
+		t.Errorf("Submit put back the 2D state:\n%s", strings.Join(calls, "\n"))
+	}
+	if s.d.dev.state.vao != 0 {
+		t.Errorf("the 2D device's cache after Submit: %+v", s.d.dev.state)
+	}
+	if s.d.st.fixedKnown || s.d.st.unitKnown[0] || s.d.st.rangeKnown[0] || len(s.d.st.levels) != 0 {
+		t.Errorf("the GPU device kept its cache after Submit")
+	}
+	n = len(s.g.log)
+	s.d.settle()
+	calls = callsAfter(s.g, n)
+	want = []string{
+		fmt.Sprintf("bindFramebuffer%d 0", glFramebuffer), "useProgram0",
 		"bindSampler0 0", "activeTexture33984", "bindTexture3553 0", "bindSampler1 0", "activeTexture33985", "bindTexture3553 0",
 		"activeTexture33984", fmt.Sprintf("bindBufferBase%d 0 0", glUniformBuffer), fmt.Sprintf("bindBuffer%d 0", glUniformBuffer),
 		"disable2929", "depthMasktrue", "depthFunc513", "disable2884", "frontFace2305", "disable32823",
@@ -516,13 +537,15 @@ func TestSubmitPutsTheContextBack(t *testing.T) {
 		"disable2929", "disable2884", "disable3024",
 	}
 	if !has(calls, want...) {
-		t.Errorf("calls\n%s\nwant in this order\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
+		t.Errorf("the calls of settle\n%s\nwant in this order\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
 	if s.d.dev.state.vao != 0 || s.d.dev.state.program != 0 || s.d.dev.state.framebuffer != 0 || s.d.dev.state.scissorOn {
-		t.Errorf("the 2D device's cache after Submit: %+v", s.d.dev.state)
+		t.Errorf("the 2D device's cache after settle: %+v", s.d.dev.state)
 	}
-	if s.d.st.fixedKnown || s.d.st.unitKnown[0] || s.d.st.rangeKnown[0] || len(s.d.st.levels) != 0 {
-		t.Errorf("the GPU device kept its cache after Submit")
+	n = len(s.g.log)
+	s.d.settle()
+	if calls := callsAfter(s.g, n); len(calls) != 0 {
+		t.Errorf("a second settle made calls: %v", calls)
 	}
 }
 

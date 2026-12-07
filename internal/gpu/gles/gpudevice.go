@@ -21,9 +21,11 @@ import (
 //
 // Flutter: no counterpart
 type GPUDevice struct {
-	gl       glAPI
-	dev      *Device // the 2D renderer's device, which caches GL state
-	opts     GPUDeviceOpts
+	gl   glAPI
+	dev  *Device // the 2D renderer's device, which caches GL state
+	opts GPUDeviceOpts
+	// owed is what the 2D renderer needs put back before it next uses the context (settle).
+	owed     owedState
 	limits   explicit.Limits
 	features explicit.Features
 
@@ -97,6 +99,7 @@ func NewGPUDevice(c *Context, opts GPUDeviceOpts) (*GPUDevice, error) {
 			IndependentBlend:  g.hasExtension(extDrawBuffersIndexed),
 			Compatibility:     true,
 			OrderedWrites:     true, // GL runs its commands in order, glBufferSubData among them
+			LastingBindGroups: true, // a group is the resources it names
 		},
 		buffers:   map[*gpuBuffer]struct{}{},
 		textures:  map[*gpuTexture]struct{}{},

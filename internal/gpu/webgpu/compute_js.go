@@ -153,7 +153,7 @@ func (e *encoder) ResolveQuerySet(set explicit.QuerySet, first, count int, dst e
 	if count == 0 {
 		return
 	}
-	e.enc.Call("resolveQuerySet", q.set, first, count, b.buf, dstOffset)
+	e.value().Call("resolveQuerySet", q.set, first, count, b.buf, dstOffset)
 }
 
 // computePass records the dispatches of one compute pass.
@@ -175,7 +175,7 @@ func (e *encoder) BeginComputePass(desc explicit.ComputePassDesc) explicit.Compu
 	if w := timestampWrites(desc.Timestamps); w != nil {
 		passDesc["timestampWrites"] = w
 	}
-	e.cpass = &computePass{e: e, p: e.enc.Call("beginComputePass", passDesc)}
+	e.cpass = &computePass{e: e, p: e.value().Call("beginComputePass", passDesc)}
 	return e.cpass
 }
 
@@ -240,7 +240,7 @@ func (e *encoder) CopyBuffer(src explicit.Buffer, srcOffset int, dst explicit.Bu
 	if size == 0 {
 		return
 	}
-	e.enc.Call("copyBufferToBuffer", s.buf, srcOffset, t.buf, dstOffset, size)
+	e.value().Call("copyBufferToBuffer", s.buf, srcOffset, t.buf, dstOffset, size)
 }
 
 // bufferLayout is the GPUTexelCopyBufferLayout of a layout.
@@ -268,7 +268,7 @@ func (e *encoder) CopyBufferToTexture(src explicit.Buffer, layout explicit.Buffe
 	info, size := textureCopy(t, region)
 	srcInfo := bufferLayout(layout)
 	srcInfo["buffer"] = b.buf
-	e.enc.Call("copyBufferToTexture", srcInfo, info, size)
+	e.value().Call("copyBufferToTexture", srcInfo, info, size)
 }
 
 // CopyTextureToBuffer implements explicit.Encoder.
@@ -282,7 +282,7 @@ func (e *encoder) CopyTextureToBuffer(src explicit.Texture, region explicit.Text
 	info, size := textureCopy(t, region)
 	dstInfo := bufferLayout(layout)
 	dstInfo["buffer"] = b.buf
-	e.enc.Call("copyTextureToBuffer", info, dstInfo, size)
+	e.value().Call("copyTextureToBuffer", info, dstInfo, size)
 }
 
 // ReadBuffer implements explicit.Encoder: the bytes are copied into a buffer that the CPU can map at
@@ -303,7 +303,7 @@ func (e *encoder) ReadBuffer(src explicit.Buffer, offset, size int, done func(da
 		return
 	}
 	if size > 0 {
-		e.enc.Call("copyBufferToBuffer", s.buf, offset, buf, 0, size)
+		e.value().Call("copyBufferToBuffer", s.buf, offset, buf, 0, size)
 	}
 	e.reads = append(e.reads, &readJob{d: d, buffer: buf, size: size, doneRaw: done})
 }
@@ -325,7 +325,7 @@ func (p *Provider) waitForQueue(d *Device, fn func()) {
 	id := p.nextID
 	p.completions[id] = &completion{d: d, fn: fn}
 	p.mu.Unlock()
-	p.helper.Call("done", d.queue, id)
+	p.fn.done.Invoke(d.queue, id)
 }
 
 // onWorkDone is the browser telling that the queue finished (or, with a message, that it could not

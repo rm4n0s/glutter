@@ -150,3 +150,88 @@ func TestInstancesOfATransparentMaterialAreDrawnAfterTheItems(t *testing.T) {
 		t.Errorf("the draws have %v instances, want the item and then the two copies", counts)
 	}
 }
+
+// TestSetPositionsIsSetPositionForMany: SetPositions moves the copies of a range as SetPosition moves each, with the origin of
+// the options and a mesh of an origin of its own (turned with the copy), and the next frame uploads the matrices of that range
+// only (step 73.5).
+func TestSetPositionsIsSetPositionForMany(t *testing.T) {
+	shifted := func() *viewport3d.Mesh {
+		data := viewport3d.MeshData{Positions: []float32{0, 0, 0, 1, 0, 0, 0, 1, 0}, Origin: vecmath.Vec3{X: 3, Y: -2, Z: 1}}
+		m, err := viewport3d.NewMesh(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	tests := []struct {
+		name   string
+		mesh   func() *viewport3d.Mesh
+		origin vecmath.Vec3
+		turned bool
+		first  int
+	}{
+		{"a mesh at the origin", func() *viewport3d.Mesh { return scenetest.Box(1, 1, 1) }, vecmath.Vec3{}, false, 0},
+		{"a range in the middle", func() *viewport3d.Mesh { return scenetest.Box(1, 1, 1) }, vecmath.Vec3{}, false, 3},
+		{"the origin of the options", func() *viewport3d.Mesh { return scenetest.Box(1, 1, 1) }, scenetest.FarOrigin, false, 2},
+		{"a mesh of an origin of its own, turned", shifted, vecmath.Vec3{X: 10}, true, 1},
+	}
+	const n = 10
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			positions := make([]vecmath.Vec3, 5)
+			for k := range positions {
+				positions[k] = tt.origin.Add(vecmath.Vec3{X: float64(k) * 0.5, Y: -float64(k), Z: 0.25})
+			}
+			make := func() *viewport3d.Instances {
+				in := viewport3d.NewInstances(tt.mesh(), viewport3d.NewPhongMaterial(), n, viewport3d.InstancesOpts{Origin: tt.origin})
+				if tt.turned {
+					for i := 0; i < n; i++ {
+						in.SetTransform(i, vecmath.NewMat4TRS(vecmath.Vec3{}, vecmath.NewQuatAxisAngle(vecmath.Vec3Z, float64(i)), vecmath.Vec3{X: 2, Y: 2, Z: 2}))
+					}
+				}
+				return in
+			}
+			one, many := make(), make()
+			for k, p := range positions {
+				one.SetPosition(tt.first+k, p)
+			}
+			many.SetPositions(tt.first, positions)
+			a, b := firstMatrices(t, one, n), firstMatrices(t, many, n)
+			for i := range a {
+				if a[i] != b[i] {
+					t.Fatalf("byte %d (copy %d) differs: %v and %v", i, i/64, a[i], b[i])
+				}
+			}
+			// A frame after the copies of the range moved again uploads that range.
+			rig := matricesRig(t, many)
+			rig.redraw()
+			still := rig.bytesWritten()
+			many.SetPositions(tt.first, positions)
+			rig.redraw()
+			if got := rig.bytesWritten(); got != still+len(positions)*64 {
+				t.Errorf("the frame after the moves wrote %d bytes, a still one %d: want the matrices of the %d copies more", got, still, len(positions))
+			}
+		})
+	}
+}
+
+// matricesRig draws the instances alone.
+func matricesRig(t *testing.T, in *viewport3d.Instances) *drawRig {
+	t.Helper()
+	scene := viewport3d.NewScene()
+	scene.AddInstances(in)
+	return newDrawRig(t, false, scene, frontCamera())
+}
+
+// firstMatrices draws the instances and returns the matrices of their first upload.
+func firstMatrices(t *testing.T, in *viewport3d.Instances, n int) []byte {
+	t.Helper()
+	rig := matricesRig(t, in)
+	for _, w := range rig.rec.Device().Writes {
+		if len(w.Data) == n*64 {
+			return w.Data
+		}
+	}
+	t.Fatal("the matrices were not written")
+	return nil
+}

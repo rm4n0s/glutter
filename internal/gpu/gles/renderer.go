@@ -353,6 +353,8 @@ func (r *Renderer) render(s gpu.Surface, scene *ui.Scene, size ui.Size, capture 
 		// The reads and OnComplete functions whose fences are signaled; what they do to GL is done
 		// before the frame sets its state.
 		r.gpuDev.Poll()
+		// What the GPU device's submissions owe the 2D state (step 73.5).
+		r.gpuDev.settle()
 	}
 	r.ctx.ResizeSurface(gs.surface, w, h)
 	d := r.ctx.dev
@@ -635,6 +637,9 @@ func (r *Renderer) Snapshot(scene *ui.Scene, size ui.Size) (*image.RGBA, error) 
 	if err != nil {
 		return nil, err
 	}
+	if r.gpuDev != nil {
+		r.gpuDev.settle()
+	}
 	d := r.ctx.dev
 	fb, err := d.AcquireFramebuffer(w, h, false)
 	if err != nil {
@@ -682,6 +687,9 @@ func (r *Renderer) Close() error {
 		return nil
 	}
 	r.closed = true
+	if r.gpuDev != nil {
+		r.gpuDev.settle()
+	}
 	r.releaseDevice(explicit.DeviceClosed, nil)
 	for s := range r.surfaces {
 		s.surface.Destroy()

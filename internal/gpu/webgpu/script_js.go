@@ -16,16 +16,25 @@ package webgpu
 //   - map(buffer, id): calls mapped(id) or mapFailed(id, message) when the buffer is mapped
 //   - done(queue, id): calls workDone(id) or workFailed(id, message) when the queue has finished
 //     everything submitted so far
+//   - submit(queue, encoder): finishes the encoder, submits its command buffer and frees the handle of
+//     the encoder, so that no value of the command buffer or of its array comes back to Go; drop(encoder)
+//     frees the handle of an encoder that is not submitted
 //   - preferredFormat(): the format of the canvas
+//   - begin(device): makes a command encoder and returns its handle; obj(handle) returns the object of
+//     a handle, for the few calls that Go makes on the encoder itself. A value that comes back to Go
+//     gets a finalizer, which costs more than the call in a frame of few draws (step 73.5)
 //   - beginPass(encoder, ...): begins a render pass whose descriptor is made here from numbers and
 //     views (encoder.go's beginPassArgs says the order), so that Go builds no object for it: a map
 //     that crosses into JavaScript is made property by property, each object with a finalizer.
-//     WebGPU has no "don't care": an attachment that is not loaded is cleared
+//     WebGPU has no "don't care": an attachment that is not loaded is cleared. It returns the
+//     handle of the pass. passDesc(...) makes the same descriptor, keeps it and returns its handle,
+//     and beginPassD(encoder, descriptor) begins a pass with a kept one (the device keeps those of
+//     the passes that come again)
 //   - reg(object): puts the object in the table of handles and returns its handle; unreg(handle...)
 //     frees handles (handles_js.go)
 //   - commands(arrayBuffer): the buffer that the command streams of the passes are copied into
 //   - end(pass, words): makes the calls of the command stream of a render pass (the op constants of
-//     handles_js.go say what each word is) and ends the pass
+//     handles_js.go say what each word is), ends the pass and frees its handle
 const helperScript = `
 var cb = null;
 var h = {};
@@ -44,8 +53,12 @@ h.unreg = function () {
 	}
 };
 h.commands = function (buf) { u32 = new Uint32Array(buf); i32 = new Int32Array(buf); };
-h.end = function (pass, n) {
-	var c = u32, o = objs, i = 0, k;
+h.obj = function (id) { return objs[id]; };
+h.begin = function (device) { return h.reg(device.createCommandEncoder()); };
+h.drop = function (id) { h.unreg(id); };
+h.end = function (id, n) {
+	var c = u32, o = objs, i = 0, k, pass = objs[id];
+	h.unreg(id);
 	while (i < n) {
 		switch (c[i++]) {
 		case 1: pass.setPipeline(o[c[i++]]); break;
@@ -67,8 +80,11 @@ h.end = function (pass, n) {
 	}
 	pass.end();
 };
-h.beginPass = function (enc) {
-	var a = arguments, i = 1, n = a[i++], colors = new Array(n);
+h.beginPass = function (enc) { return h.reg(objs[enc].beginRenderPass(passDesc(arguments, 1))); };
+h.passDesc = function () { return h.reg(passDesc(arguments, 0)); };
+h.beginPassD = function (enc, desc) { return h.reg(objs[enc].beginRenderPass(objs[desc])); };
+function passDesc(a, i) {
+	var n = a[i++], colors = new Array(n);
 	for (var c = 0; c < n; c++) {
 		var att = {view: a[i++]};
 		var resolve = a[i++];
@@ -100,8 +116,8 @@ h.beginPass = function (enc) {
 		if (te >= 0) { tw.endOfPassWriteIndex = te; }
 		desc.timestampWrites = tw;
 	}
-	return enc.beginRenderPass(desc);
-};
+	return desc;
+}
 h.request = function (codes, job) {
 	(async function () {
 		var gpu = (typeof navigator !== 'undefined') ? navigator.gpu : undefined;
@@ -146,6 +162,11 @@ h.watch = function (device, id) {
 };
 h.map = function (buffer, id) {
 	buffer.mapAsync(1).then(function () { cb.mapped(id); }, function (e) { cb.mapFailed(id, String(e)); });
+};
+h.submit = function (queue, id) {
+	var enc = objs[id];
+	h.unreg(id);
+	queue.submit([enc.finish()]);
 };
 h.done = function (queue, id) {
 	queue.onSubmittedWorkDone().then(function () { cb.workDone(id); }, function (e) { cb.workFailed(id, String(e)); });

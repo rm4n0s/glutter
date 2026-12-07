@@ -15,6 +15,8 @@ type pipelineRef interface {
 	groupCount() int
 	// newGroup makes the explicit bind group of group i from entries.
 	newGroup(dev explicit.Device, i int, entries []explicit.Binding) (explicit.BindGroup, error)
+	// isReleased says that the pipeline was released.
+	isReleased() bool
 }
 
 // BindGroupLayout says which resources a bind group of a pipeline holds: the bindings that the shaders of the

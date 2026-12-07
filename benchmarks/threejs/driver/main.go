@@ -9,7 +9,9 @@
 // draw the same; <three.js build> is the build folder of the three package
 // (benchmarks/threejs/fetch.sh). SCENES (terrace, shared, separate, moving, onebox),
 // KINDS (glutter, three, three-best) and APIS (webgl, webgpu) choose what runs, comma
-// separated; Q is how many frames may be in flight (5 by default, as docs/BENCHMARKS.md
+// separated; PHASES=1 times the parts of a frame (the scene changed, drawn, submitted), with
+// more readings of the clock in each; SYMBOLS=1 keeps the names of Go's functions in the app, for a CPU profile of the
+// page; Q is how many frames may be in flight (5 by default, as docs/BENCHMARKS.md
 // was measured; with 1 every frame waits for the one before it, and both pages are
 // capped by that round trip). It prints a line
 // for each run and then the median of the runs of each page.
@@ -35,10 +37,13 @@ import (
 // result is what a page posts.
 type result struct {
 	FPS, CPUMs, P99Ms float64
-	Frames, Draws     int
-	Pose              []float64
-	PNG, Adapter      string
-	Error             string
+	// UpdateMs, DrawMs and SubmitMs are the parts of the CPU time of a frame: the scene changed, the frame drawn (the whole
+	// renderer.render of three.js) and submitted (Glutter's alone).
+	UpdateMs, DrawMs, SubmitMs float64
+	Frames, Draws              int
+	Pose                       []float64
+	PNG, Adapter               string
+	Error                      string
 }
 
 func main() {
@@ -69,7 +74,8 @@ func drive(out, three, runsArg, secs string) {
 	runs, err := strconv.Atoi(runsArg)
 	check("the number of runs", err)
 	dir := filepath.Join(out, "site")
-	_, err = webtool.Build(context.Background(), webtool.BuildOptions{Package: "./benchmarks/threejs/app", OutDir: dir})
+	// SYMBOLS=1 keeps the names of Go's functions in the app, for a CPU profile of the page.
+	_, err = webtool.Build(context.Background(), webtool.BuildOptions{Package: "./benchmarks/threejs/app", OutDir: dir, Symbols: os.Getenv("SYMBOLS") == "1"})
 	check("the build of the Glutter app", err)
 	copies := map[string]string{"three.html": filepath.Join("benchmarks", "threejs", "page", "three.html")}
 	for _, f := range []string{"three.module.js", "three.core.js", "three.webgpu.js", "three.tsl.js", "three.webgpu.nodes.js"} {
@@ -116,7 +122,8 @@ func drive(out, three, runsArg, secs string) {
 					}
 					r.PNG = ""
 					all[key] = append(all[key], r)
-					fmt.Printf("%d %-28s fps %7.1f  cpu %6.2f ms  p99 %6.2f  draws %5d  %s\n", run, key, r.FPS, r.CPUMs, r.P99Ms, r.Draws, r.Adapter)
+					fmt.Printf("%d %-28s fps %7.1f  cpu %6.3f ms (update %.3f draw %.3f submit %.3f)  p99 %6.2f  draws %5d  %s\n", run, key, r.FPS, r.CPUMs,
+						r.UpdateMs, r.DrawMs, r.SubmitMs, r.P99Ms, r.Draws, r.Adapter)
 				}
 			}
 		}
@@ -150,6 +157,9 @@ func load(dir, api, scene, kind, secs, pose string) (result, string) {
 		frames = "5"
 	}
 	q := url.Values{"api": {api}, "scene": {scene}, "secs": {secs}, "q": {frames}}
+	if os.Getenv("PHASES") == "1" {
+		q.Set("phases", "1")
+	}
 	page := "/index.html"
 	if kind != "glutter" {
 		if pose == "" {

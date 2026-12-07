@@ -141,11 +141,60 @@ func (in *Instances) SetVisible(v bool) {
 	}
 }
 
-// SetPosition moves the copy i to a point of the world and leaves its turn and its scale: the fastest way to move many.
+// SetPosition moves the copy i to a point of the world and leaves its turn and its scale. SetPositions moves many in one call.
 //
 // Flutter: no counterpart
 func (in *Instances) SetPosition(i int, p vecmath.Vec3) {
 	in.check(i)
+	if in.shift != (vecmath.Vec3{}) {
+		in.place(i, p)
+	} else {
+		// The common case without a call: a call for each of many copies costs more than the move in WebAssembly (step 73.5).
+		b := in.data[i*matrixStride+48 : i*matrixStride+60 : i*matrixStride+60]
+		o := in.origin
+		binary.LittleEndian.PutUint32(b[0:], math.Float32bits(float32(p.X-o.X)))
+		binary.LittleEndian.PutUint32(b[4:], math.Float32bits(float32(p.Y-o.Y)))
+		binary.LittleEndian.PutUint32(b[8:], math.Float32bits(float32(p.Z-o.Z)))
+	}
+	if i < in.lo || i >= in.hi {
+		in.widen(i, i+1)
+	}
+	in.version++
+	if !in.told || !in.boxStale {
+		in.changed()
+	}
+}
+
+// SetPositions moves the copies from first on to the points of the world of positions, one for each, and leaves their turns and
+// their scales: the fastest way to move many, with one call for all of them (step 73.5: in WebAssembly a call for each of 10,000
+// copies cost more than the moves). The copies are first to first+len(positions)-1, all of the capacity.
+//
+// Flutter: no counterpart
+func (in *Instances) SetPositions(first int, positions []vecmath.Vec3) {
+	if len(positions) == 0 {
+		return
+	}
+	in.check(first)
+	in.check(first + len(positions) - 1)
+	if in.shift == (vecmath.Vec3{}) {
+		o := in.origin
+		data := in.data[first*matrixStride : (first+len(positions))*matrixStride]
+		for k, p := range positions {
+			b := data[k*matrixStride+48 : k*matrixStride+60 : k*matrixStride+60]
+			binary.LittleEndian.PutUint32(b[0:], math.Float32bits(float32(p.X-o.X)))
+			binary.LittleEndian.PutUint32(b[4:], math.Float32bits(float32(p.Y-o.Y)))
+			binary.LittleEndian.PutUint32(b[8:], math.Float32bits(float32(p.Z-o.Z)))
+		}
+	} else {
+		for k, p := range positions {
+			in.place(first+k, p)
+		}
+	}
+	in.touchedRange(first, first+len(positions))
+}
+
+// place writes the position of the copy i into its matrix.
+func (in *Instances) place(i int, p vecmath.Vec3) {
 	b := in.data[i*matrixStride : i*matrixStride+matrixStride : i*matrixStride+matrixStride]
 	x, y, z := p.X-in.origin.X, p.Y-in.origin.Y, p.Z-in.origin.Z
 	if in.shift != (vecmath.Vec3{}) {
@@ -159,7 +208,6 @@ func (in *Instances) SetPosition(i int, p vecmath.Vec3) {
 	binary.LittleEndian.PutUint32(b[48:], math.Float32bits(float32(x)))
 	binary.LittleEndian.PutUint32(b[52:], math.Float32bits(float32(y)))
 	binary.LittleEndian.PutUint32(b[56:], math.Float32bits(float32(z)))
-	in.touched(i)
 }
 
 // SetTransform gives the copy i a transform in the world.
@@ -245,17 +293,23 @@ func (in *Instances) write(i int, m vecmath.Mat4) {
 }
 
 // touched is told that the matrix of a copy changed.
-func (in *Instances) touched(i int) {
-	if in.lo >= in.hi {
-		in.lo, in.hi = i, i+1
-	} else if i < in.lo {
-		in.lo = i
-	} else if i >= in.hi {
-		in.hi = i + 1
-	}
+func (in *Instances) touched(i int) { in.touchedRange(i, i+1) }
+
+// touchedRange is told that the matrices of the copies lo to hi-1 changed.
+func (in *Instances) touchedRange(lo, hi int) {
+	in.widen(lo, hi)
 	in.version++
 	if !in.told || !in.boxStale {
 		in.changed()
+	}
+}
+
+// widen adds the copies lo to hi-1 to those that changed since the last upload.
+func (in *Instances) widen(lo, hi int) {
+	if in.lo >= in.hi {
+		in.lo, in.hi = lo, hi
+	} else {
+		in.lo, in.hi = min(in.lo, lo), max(in.hi, hi)
 	}
 }
 

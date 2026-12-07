@@ -22,9 +22,11 @@ type Provider struct {
 	o      Options
 	log    *slog.Logger
 	helper js.Value
-	funcs  []js.Func
-	sup    *supply
-	codes  js.Value // the WGSL of every shader, by name
+	// fn are the helper's functions that a frame calls, called with Invoke: Call decodes the name of the method at each call.
+	fn    helperFuncs
+	funcs []js.Func
+	sup   *supply
+	codes js.Value // the WGSL of every shader, by name
 	// handles are the handles of the helper's table that wait to be freed (handles_js.go).
 	handles handles
 
@@ -82,6 +84,7 @@ func Acquire(ctx context.Context, o Options) (*Provider, error) {
 	callbacks.Set("workDone", p.keep(func(args []js.Value) { p.onWorkDone(args[0].Int(), "") }))
 	callbacks.Set("workFailed", p.keep(func(args []js.Value) { p.onWorkDone(args[0].Int(), args[1].String()) }))
 	p.helper.Call("init", callbacks)
+	p.fn = helperFuncsOf(p.helper)
 	p.codes = js.Global().Get("Object").New()
 	for _, s := range explicit.Shaders() {
 		p.codes.Set(s.Name, s.WGSL)

@@ -63,7 +63,7 @@ func TestTheGPUDeviceSaysWhatItHas(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			d := newTestGPUDevice(t, &fakeGL{extensionList: tt.extensions})
 			f := d.Features()
-			want := explicit.Features{Float32Filterable: tt.filterable, IndependentBlend: tt.independentBld, Compatibility: true, OrderedWrites: true}
+			want := explicit.Features{Float32Filterable: tt.filterable, IndependentBlend: tt.independentBld, Compatibility: true, OrderedWrites: true, LastingBindGroups: true}
 			if f != want {
 				t.Errorf("Features() = %+v, want %+v", f, want)
 			}

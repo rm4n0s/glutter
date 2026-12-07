@@ -5,21 +5,21 @@ measurements over time are in [PERFORMANCE.md](PERFORMANCE.md).
 
 ## 3D in the browser: Glutter and three.js
 
-Frames a second, more is better. Glutter 1.18.1, 1.18.2, 1.19 and 1.20 beside three.js 0.187.0, in headless Chromium on a Radeon RX
-6800M, 2026-12-05 (the column of 1.20: 2026-12-06, see below). Both draw the same geometry along the same camera path, at 1920x1080
+Frames a second, more is better. Glutter 1.18.1, 1.18.2, 1.19, 1.20 and step 73.5 of 1.21 beside three.js 0.187.0, in headless Chromium
+on a Radeon RX 6800M, 2026-12-05 (the column of 1.20: 2026-12-06, and of 73.5: 2026-12-07, see below). Both draw the same geometry along the same camera path, at 1920x1080
 with 4x multisampling; the median of three runs of 3 seconds. "Mesh" is one object for each item, "fast path" is `InstancedMesh`, or
 `BatchedMesh` for items with meshes of their own.
 
-| Scene | API | 1.18.1 | 1.18.2 | 1.19 | 1.20 | three.js, Mesh | three.js, fast path |
-|---|---|---|---|---|---|---|---|
-| A mesh of 1,002,528 triangles | WebGL 2 | 574 | 1,963 | 1,979 | 1,899 | 2,079 | |
-| | WebGPU | 1,977 | 1,918 | 1,939 | 1,848 | 2,237 | |
-| 10,000 items of one mesh | WebGL 2 | 277 | 4,946 | 4,983 | 4,844 | 77 | 4,228 |
-| | WebGPU | 354 | 3,944 | 3,847 | 3,864 | 36 | 7,302 |
-| 10,000 items of 10,000 meshes | WebGL 2 | 10 | 5,236 | 5,313 | 5,246 | 32 | 376 |
-| | WebGPU | 32 | 3,993 | 4,035 | 3,950 | 22 | 620 |
-| 10,000 objects of one mesh, all moving | WebGL 2 | 64 | 453 | 1,313 | 1,312 | 73 | 2,491 |
-| | WebGPU | 66 | 404 | 1,045 | 1,043 | 16 | 1,538 |
+| Scene | API | 1.18.1 | 1.18.2 | 1.19 | 1.20 | 73.5 | three.js, Mesh | three.js, fast path |
+|---|---|---|---|---|---|---|---|---|
+| A mesh of 1,002,528 triangles | WebGL 2 | 574 | 1,963 | 1,979 | 1,899 | 1,836 | 2,079 | |
+| | WebGPU | 1,977 | 1,918 | 1,939 | 1,848 | 1,900 | 2,237 | |
+| 10,000 items of one mesh | WebGL 2 | 277 | 4,946 | 4,983 | 4,844 | 4,853 | 77 | 4,228 |
+| | WebGPU | 354 | 3,944 | 3,847 | 3,864 | 5,104 | 36 | 7,302 |
+| 10,000 items of 10,000 meshes | WebGL 2 | 10 | 5,236 | 5,313 | 5,246 | 5,941 | 32 | 376 |
+| | WebGPU | 32 | 3,993 | 4,035 | 3,950 | 6,104 | 22 | 620 |
+| 10,000 objects of one mesh, all moving | WebGL 2 | 64 | 453 | 1,313 | 1,312 | 2,208 | 73 | 2,491 |
+| | WebGPU | 66 | 404 | 1,045 | 1,043 | 1,589 | 16 | 1,538 |
 
 The 1.19 number of the moving scene is with `viewport3d.Instances`; with 10,000 `Item`s it is that of 1.18.2. Glutter is ahead for many
 separate meshes and for 10,000 items of one mesh on WebGL 2. three.js is ahead by about 5 to 15% on the big mesh, by a factor of two for
@@ -33,6 +33,16 @@ numbers of a scene by about the same share, so the ratios held.
 1,916 and 1,875 frames a second for the big mesh, 4,799 and 3,858 for the items of one mesh, 5,209 and 3,966 for the separate meshes
 and 1,320 and 1,041 for the moving objects (WebGL 2 and WebGPU), so 1.20 is within 1% of it in every scene, and that session's numbers
 of 1.19 and of three.js are within 4% of the table's.
+
+**Step 73.5** (1.21) took the fixed costs of a frame and the calls of the moving objects. Its column is of a session of 2026-12-07 in
+which step 73.4 (the 3D view of 1.20) and three.js ran with it, three runs of 3 seconds each: step 73.4 drew 1,854 and 1,836 frames a
+second for the big mesh, 4,789 and 3,788 for the items of one mesh, 5,219 and 3,945 for the separate meshes and 1,314 and 1,032 for the
+moving objects (WebGL 2 and WebGPU); three.js's fast path drew 4,093 and 7,477 for the items of one mesh and 2,496 and 1,532 for the
+moving objects, and its one mesh 1,980 and 2,198. So the moving objects are at 0.88 of three.js's fast path on WebGL 2 and 1.04 on
+WebGPU (0.54 and 0.67 before), and the items of one mesh on WebGPU at 0.68 (0.52 before; the goal was 0.8). What is left there is in
+`docs/PERFORMANCE.md` ("3D beside three.js, once more"): a frame takes 0.085 ms of CPU against three.js's 0.070, and the rest of the
+gap is the two calls from JavaScript into Go that each frame of the benchmark makes (its wait for the event loop, and the end of the
+GPU's work), which cost Go's WebAssembly far more than they cost JavaScript.
 
 ## 2D interfaces: Glutter, Flutter, egui, iced, gpui and GTK
 

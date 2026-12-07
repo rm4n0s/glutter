@@ -29,6 +29,10 @@ type Queue struct {
 	computes []*ComputePass
 	// stamp counts the uses of replays (replay.stamp).
 	stamp uint64
+	// last is the replay of the last submission; while it is not finished, OnSubmittedWorkDone waits for it (step 73.5).
+	// wrote says that a write went to the explicit device after it, which only a submission can wait for.
+	last  *replay
+	wrote bool
 }
 
 // pendingWrite is a write that waits for the next submission: staging holds the bytes.
@@ -56,6 +60,8 @@ type replay struct {
 	err error
 	// finishFn is finish as a value, made once, so that handing it to the encoder allocates nothing.
 	finishFn func()
+	// waiters are the functions of OnSubmittedWorkDone that wait for this submission, the last one when they were given.
+	waiters []func()
 }
 
 type groupKey struct {
@@ -86,6 +92,13 @@ func (r *replay) finish() {
 	r.used = r.used[:0]
 	clear(r.groups)
 	r.enc, r.err = nil, nil
+	// The waiters run before the replay goes back to the list: one that submits takes another.
+	for i := 0; i < len(r.waiters); i++ {
+		fn := r.waiters[i]
+		r.waiters[i] = nil
+		fn()
+	}
+	r.waiters = r.waiters[:0]
 	r.q.replays = append(r.q.replays, r)
 }
 
@@ -114,6 +127,7 @@ func (q *Queue) run(cbs []*CommandBuffer, fn func(r *replay)) error {
 		return err
 	}
 	r := q.takeReplay(enc)
+	q.last, q.wrote = r, false
 	q.flushPending(r)
 	for _, cb := range cbs {
 		cb.replay(r)
@@ -168,6 +182,7 @@ func (q *Queue) WriteBuffer(b *Buffer, offset int, data []byte) {
 	}
 	if b.busy == 0 || d.feat.OrderedWrites {
 		d.dev.WriteBuffer(b.exp, offset, data)
+		q.wrote = true
 		return
 	}
 	// The GPU still uses the buffer: the bytes go to a buffer of their own, and the next submission copies them.
@@ -222,6 +237,7 @@ func (q *Queue) WriteTexture(dst TextureCopy, data []byte, layout DataLayout, si
 		misuse(false, "Queue.WriteTexture", "the data holds the box", "need", need, "have", len(data)-layout.Offset)
 	}
 	d.dev.WriteTextureRegion(t.exp, region, data[layout.Offset:], bytesPerRow, rowsPerImage)
+	q.wrote = true
 }
 
 // Submit sends the command buffers to the GPU, in order, as one submission (WebGPU's GPUQueue.submit). A command
@@ -257,6 +273,17 @@ func (q *Queue) OnSubmittedWorkDone(fn func()) {
 	d.assertThread("Queue.OnSubmittedWorkDone")
 	if d.lostErr != nil {
 		d.post(fn)
+		return
+	}
+	// The submissions finish in order: fn waits for the last one, or runs soon when it is finished (step 73.5: a submission
+	// of its own made each frame of an app that waits for its frames submit twice). Writes after it, staged or not, are
+	// waited for by a submission.
+	if len(q.pending) == 0 && !q.wrote {
+		if r := q.last; r != nil && !r.released {
+			r.waiters = append(r.waiters, fn)
+		} else {
+			d.post(fn)
+		}
 		return
 	}
 	inCall := true

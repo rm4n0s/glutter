@@ -1460,3 +1460,70 @@ GOOS=js GOARCH=wasm go test -c -o bench.wasm ./benchmarks/ui/glutter
 node "$(go env GOROOT)/lib/wasm/wasm_exec_node.js" bench.wasm -test.run '^$' -test.bench CellsFrame -test.benchmem
 GLUTTER_RENDERER=vulkan benchmarks/ui/run.sh 4 3 "glutter@step-73.3 glutter" cells
 ```
+
+## 3D beside three.js, once more (step 73.5)
+
+The scenes where three.js was ahead in the 3D comparison (`benchmarks/threejs`, `docs/BENCHMARKS.md`): 10,000 moving objects of one mesh
+(0.53 of three.js's fast path on WebGL 2, 0.67 on WebGPU) and 10,000 items of one mesh on WebGPU (0.52). Measured first, on the build of
+`step-73.4`: the device calls of a frame by kind (the benchmark's frame on the fake device with the features of the browsers' devices,
+`TestAFrameOfTheComparisonScenesMakesFewDeviceCalls` of `viewport3d`), the GL calls of a frame on WebGL 2's device over the fake GL
+(`TestAFrameOfTheComparisonScenesMakesFewGLCalls` of `internal/gpu/gles`), the parts of the CPU time of a frame in both pages
+(`PHASES=1` of the driver), and a CPU profile of the page in Chromium (its startup tracing of V8's profiler, with the names of Go's
+functions kept by `SYMBOLS=1`).
+
+| A frame of | Before | After |
+|---|---|---|
+| 10,000 items of one mesh: device calls | 19 (2 `NewBindGroup`), and a submission of its own for `OnSubmittedWorkDone` (`Begin`, `Submit`, `OnComplete`) | 17 (no bind group, no second submission) |
+| 10,000 moving instances: device calls and bytes written | 21, 641,536 | 19, 641,536 (the matrices in one write) |
+| 10,000 items of one mesh: GL calls on WebGL 2 | 112 (some seventy put back the 2D renderer's state after each submission: 16 texture units, blend, stencil, depth) | 44 |
+
+| CPU time of a frame, ms | Glutter before | Glutter after | three.js |
+|---|---|---|---|
+| Moving objects, WebGL 2: the update (positions), the draw, the submission | 0.527, 0.063, 0.112 | 0.284, 0.061, 0.075 | 0.351, 0.039 (`render`) |
+| Moving objects, WebGPU | 0.534, 0.211, 0.088 | 0.284, 0.211, 0.054 | 0.383, 0.229 |
+| Items of one mesh, WebGPU | 0.003, 0.030, 0.078 | 0.003, 0.030, 0.053 | 0.002, 0.068 |
+
+The update of the moving scene was 10,000 calls of `Instances.SetPosition`: in WebAssembly under Node `BenchmarkMovingInstances` gives
+0.24 ms to the app's own loop (its `math.Sin`, which is Go's code where JavaScript has the engine's) and 0.29 ms to the calls; the same
+moves written in one loop take 0.04 ms. What the step changed:
+
+- `Instances.SetPositions(first, positions)` moves a range of copies in one call (an addition to the API, SPEC §27.8), and
+  `SetPosition` makes no call in its common case (0.54 → 0.46 ms for 10,000 in WebAssembly; `SetPositions` 0.28, of which the app's
+  loop 0.24). The benchmark's app uses `SetPositions`, as three.js's page writes its array.
+- `gpu.Queue.OnSubmittedWorkDone` waits for the last submission instead of making one of its own (one when writes came after it), and a
+  bind group keeps its explicit groups on a device whose groups last (`explicit.Features.LastingBindGroups`, WebGPU and WebGL 2).
+- WebGL 2's device puts back the 2D renderer's state when the 2D renderer next uses the context (`settle`), not after each submission.
+- The WebGPU backend keeps the command encoder and the render pass in its helper's table (a value returned to Go gets a finalizer:
+  `runtime.addspecial` was the largest of Go's own functions in the profile), keeps the descriptors of the passes that come again,
+  calls its helper's functions with `Invoke` (`Call` decodes the name of the method at each call), finishes and submits in one call,
+  and waits once for the functions of a submission.
+
+The comparison, step 73.4 beside step 73.5 in one session (three runs of 3 seconds, frames a second):
+
+| Scene | API | 73.4 | 73.5 | three.js, fast path | 73.5 / three.js |
+|---|---|---|---|---|---|
+| 10,000 objects of one mesh, all moving | WebGL 2 | 1,314 | 2,208 | 2,496 | 0.88 |
+| | WebGPU | 1,032 | 1,589 | 1,532 | 1.04 |
+| 10,000 items of one mesh | WebGL 2 | 4,789 | 4,853 | 4,093 | 1.19 |
+| | WebGPU | 3,788 | 5,104 | 7,477 | 0.68 |
+| 10,000 items of 10,000 meshes | WebGL 2 | 5,219 | 5,941 | 375 | |
+| | WebGPU | 3,945 | 6,104 | 622 | |
+| A mesh of 1,002,528 triangles (three.js's one mesh) | WebGL 2 | 1,854 | 1,836 | 1,980 | 0.93 |
+| | WebGPU | 1,836 | 1,900 | 2,198 | 0.86 |
+
+The goals were 0.8 of three.js for the moving objects (met on both) and for the items of one mesh on WebGPU (0.68). What is left there:
+the frame takes 0.085 ms of CPU against three.js's 0.070 (the submission 0.053: the browser's own `beginRenderPass`, `submit` and
+`onSubmittedWorkDone`, and the replay of the pass by package `gpu`), but a frame of the benchmark lasts 0.196 ms against 0.134. The rest
+is the two calls from JavaScript into Go that each frame makes, the benchmark's wait for the event loop (a `MessageChannel`, as in the
+three.js page) and the end of the GPU's work: in Go's WebAssembly a call into Go resumes the runtime and makes a Go value with a
+finalizer for its arguments (`syscall/js.handleEvent`: 17% of the main thread, and every finalizer left in the profile), which costs
+JavaScript nothing. An app at 60 frames a second makes the same two calls in 16.7 ms. The big mesh is drawn by the GPU, in both.
+
+How to measure:
+
+```
+benchmarks/threejs/run.sh 3 3
+PHASES=1 SCENES=moving,shared KINDS=glutter,three-best benchmarks/threejs/run.sh 2 3
+go test ./viewport3d -run '^$' -bench 'BenchmarkMovingInstances$'
+go test ./viewport3d ./internal/gpu/gles -run 'TestAFrameOfTheComparisonScenes' -v
+```
