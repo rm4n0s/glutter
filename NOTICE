@@ -74,6 +74,13 @@ dr_libs (public domain or MIT No Attribution)
   Copyright 2020 David Reid
   License text: third_party/dr_libs/LICENSE
 
+stb (public domain or MIT)
+  The Vorbis decoder of audio/ogg is ported from stb_vorbis.c of stb. The
+  code is translated to Go and changed, and each ported file says so.
+  https://github.com/nothings/stb
+  Copyright (c) 2017 Sean Barrett
+  License text: third_party/stb/LICENSE
+
 material-color-utilities (Apache-2.0)
   The Material 3 color algorithms are ported from
   https://github.com/material-foundation/material-color-utilities

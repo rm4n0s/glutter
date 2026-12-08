@@ -77,6 +77,11 @@ error-rewrap gpu/pipeline.go:Device.NewComputePipeline
 # context and the error of the reader go through as they are, and Decode tags what ends the read where it first appears.
 error-untagged audio/wav/wav.go:ctxReader.Read
 error-untagged audio/mp3/mp3.go:ctxReader.Read
+error-untagged audio/ogg/ogg.go:ctxReader.Read
+# ctxReadSeeker is the same for the io.ReadSeeker of the pages of an Ogg file, which also compare what it returns with io.EOF;
+# its Seek passes the error of the reader through as ctxReader.Read does, and the reader of the pages tags it where it seeks.
+error-untagged audio/ogg/ogg.go:ctxReadSeeker.Read
+error-untagged audio/ogg/ogg.go:ctxReadSeeker.Seek
 
 # error-helper (R4): errorForCode turns the MTLCommandBufferError code of a command buffer that failed into one of three tags with a
 # switch (the device is gone, the GPU is out of memory, any other failure), as vkError does for a VkResult; the frames and the

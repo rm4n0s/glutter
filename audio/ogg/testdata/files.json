@@ -1,0 +1,179 @@
+[
+	{
+		"Name": "q-1-8k-mono",
+		"Sound": "sine",
+		"Rate": 8000,
+		"Channels": 1,
+		"Frames": 2000,
+		"Quality": -1,
+		"Reference": true
+	},
+	{
+		"Name": "q0-11k-stereo",
+		"Sound": "sweep",
+		"Rate": 11025,
+		"Channels": 2,
+		"Frames": 2756,
+		"Quality": 0,
+		"Reference": true
+	},
+	{
+		"Name": "q3-22k-mono",
+		"Sound": "bursts",
+		"Rate": 22050,
+		"Channels": 1,
+		"Frames": 5513,
+		"Quality": 3,
+		"Reference": true
+	},
+	{
+		"Name": "q3-44k-stereo",
+		"Sound": "bursts",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 6615,
+		"Quality": 3,
+		"Reference": true,
+		"Tags": {
+			"ARTIST": "Glutter",
+			"LOOPLENGTH": "4000",
+			"LOOPSTART": "1000",
+			"TITLE": "Bursts"
+		}
+	},
+	{
+		"Name": "q6-48k-stereo",
+		"Sound": "sweep",
+		"Rate": 48000,
+		"Channels": 2,
+		"Frames": 7200,
+		"Quality": 6,
+		"Reference": true
+	},
+	{
+		"Name": "q10-44k-noise",
+		"Sound": "noise",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 6615,
+		"Quality": 10,
+		"Reference": true
+	},
+	{
+		"Name": "q4-96k-stereo",
+		"Sound": "sweep",
+		"Rate": 96000,
+		"Channels": 2,
+		"Frames": 14400,
+		"Quality": 4,
+		"Reference": true
+	},
+	{
+		"Name": "q2-22k-3ch",
+		"Sound": "sine",
+		"Rate": 22050,
+		"Channels": 3,
+		"Frames": 2646,
+		"Quality": 2,
+		"Reference": true
+	},
+	{
+		"Name": "q2-22k-quad",
+		"Sound": "sine",
+		"Rate": 22050,
+		"Channels": 4,
+		"Frames": 2646,
+		"Quality": 2,
+		"Reference": true
+	},
+	{
+		"Name": "q2-22k-5ch",
+		"Sound": "sine",
+		"Rate": 22050,
+		"Channels": 5,
+		"Frames": 2646,
+		"Quality": 2,
+		"Reference": true
+	},
+	{
+		"Name": "q2-22k-5.1",
+		"Sound": "sine",
+		"Rate": 22050,
+		"Channels": 6,
+		"Frames": 2646,
+		"Quality": 2,
+		"Reference": true
+	},
+	{
+		"Name": "q2-22k-6.1",
+		"Sound": "sine",
+		"Rate": 22050,
+		"Channels": 7,
+		"Frames": 2646,
+		"Quality": 2,
+		"Reference": true
+	},
+	{
+		"Name": "q2-22k-7.1",
+		"Sound": "sine",
+		"Rate": 22050,
+		"Channels": 8,
+		"Frames": 2646,
+		"Quality": 2,
+		"Reference": true
+	},
+	{
+		"Name": "silence-44k",
+		"Sound": "silence",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 6615,
+		"Quality": 3,
+		"Reference": false
+	},
+	{
+		"Name": "long-44k",
+		"Sound": "bursts",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 1764000,
+		"Quality": 0,
+		"Reference": false
+	},
+	{
+		"Name": "chain-same",
+		"Sound": "",
+		"Rate": 8000,
+		"Channels": 1,
+		"Frames": 0,
+		"Quality": 0,
+		"Reference": false,
+		"Chain": [
+			"q-1-8k-mono",
+			"q-1-8k-mono"
+		]
+	},
+	{
+		"Name": "chain-other",
+		"Sound": "",
+		"Rate": 22050,
+		"Channels": 1,
+		"Frames": 0,
+		"Quality": 0,
+		"Reference": false,
+		"Chain": [
+			"q3-22k-mono",
+			"q-1-8k-mono"
+		]
+	},
+	{
+		"Name": "opus",
+		"Sound": "sine",
+		"Rate": 48000,
+		"Channels": 1,
+		"Frames": 7200,
+		"Quality": 0,
+		"Reference": false,
+		"Codec": "Opus"
+	}
+]

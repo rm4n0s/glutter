@@ -7,7 +7,7 @@
 # that commit: the pinned Flutter of SPEC §25 is 3.47.7, abaf9c523780a608bd46686fd5e53740a07077f8, and a machine that
 # starts from nothing sets it so that it ports from the same sources as the others), the
 # material-color-utilities repository, Skia (at Flutter's pinned revision), flutter_svg (at the commit pinned
-# below), SDL 3 (at the release tag pinned below), meshoptimizer and dr_libs (pinned below) into reference/, then records the
+# below), SDL 3 (at the release tag pinned below), meshoptimizer, dr_libs and stb (pinned below) into reference/, then records the
 # exact commits in reference/VERSION.
 # Later runs: reference/VERSION exists, so exactly the recorded commits are
 # checked out. To move to a newer Flutter, delete reference/ and run again.
@@ -84,6 +84,13 @@ DRLIBS_URL="https://github.com/mackron/dr_libs"
 DRLIBS_DIR="$REF/dr_libs"
 DRLIBS_COMMIT="dfbebc36e7a17a0f9511798c1bd77d96f0e74413"
 DRLIBS_FILES=(dr_mp3.h LICENSE)
+
+# stb (public domain or MIT), the reference of the Vorbis decoder of audio/ogg (SPEC §28.3, step 78.3): stb_vorbis.c, ported
+# to Go. Like dr_libs it has no tags for its files, so the pin is a commit of master, and its files are at the root.
+STB_URL="https://github.com/nothings/stb"
+STB_DIR="$REF/stb"
+STB_COMMIT="6b5799bae8a1fe3792691ef4b72ae26434c3e799"
+STB_FILES=(stb_vorbis.c LICENSE)
 
 MCU_URL="https://github.com/material-foundation/material-color-utilities"
 MCU_DIR="$REF/material-color-utilities"
@@ -233,6 +240,16 @@ write_drlibs_version() {
   } >>"$VERSION_FILE"
 }
 
+# write_stb_version appends the stb lines to reference/VERSION.
+write_stb_version() {
+  {
+    echo "stb_repository=$STB_URL"
+    echo "stb_commit=$(git -C "$STB_DIR" rev-parse HEAD)"
+    echo "stb_date=$(commit_date "$STB_DIR")"
+    echo "stb_vorbis_version=$(sed -n 's|^// Ogg Vorbis audio decoder - v\([0-9.]*\).*|\1|p' "$STB_DIR/stb_vorbis.c" | head -n 1)"
+  } >>"$VERSION_FILE"
+}
+
 mkdir -p "$REF"
 
 if [[ -f "$VERSION_FILE" ]]; then
@@ -286,6 +303,12 @@ if [[ -f "$VERSION_FILE" ]]; then
     # An older reference/VERSION: record the pinned dr_libs.
     write_drlibs_version
   fi
+  stb_commit="$(read_version stb_commit)"
+  ensure_repo "$STB_URL" "$STB_DIR" "" "${stb_commit:-$STB_COMMIT}"
+  if [[ -z "$stb_commit" ]]; then
+    # An older reference/VERSION: record the pinned stb.
+    write_stb_version
+  fi
 else
   ensure_repo "$FLUTTER_URL" "$FLUTTER_DIR" "$FLUTTER_BRANCH" "${GLUTTER_FLUTTER_COMMIT:-}" "${FLUTTER_PATHS[@]}" "${FLUTTER_OPTIONAL_PATHS[@]}"
   ensure_repo "$MCU_URL" "$MCU_DIR" "" "" "${MCU_PATHS[@]}"
@@ -314,6 +337,8 @@ else
   write_meshopt_version
   ensure_repo "$DRLIBS_URL" "$DRLIBS_DIR" "" "$DRLIBS_COMMIT"
   write_drlibs_version
+  ensure_repo "$STB_URL" "$STB_DIR" "" "$STB_COMMIT"
+  write_stb_version
 fi
 
 # Every sparse path must exist; Flutter reorganizes its repository sometimes.
@@ -362,6 +387,12 @@ done
 for p in "${DRLIBS_FILES[@]}"; do
   if [[ ! -e "$DRLIBS_DIR/$p" ]]; then
     log "error: missing in reference/dr_libs: $p"
+    missing=1
+  fi
+done
+for p in "${STB_FILES[@]}"; do
+  if [[ ! -e "$STB_DIR/$p" ]]; then
+    log "error: missing in reference/stb: $p"
     missing=1
   fi
 done

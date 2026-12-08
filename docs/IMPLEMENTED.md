@@ -7358,3 +7358,41 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Checks:** gofmt, `go vet ./...`, `golangci-lint run` (also for Windows amd64 and arm64, with and without `glutter_wine`), errcheck, apicheck, uintptrcheck, `CGO_ENABLED=0 go build ./...` and `go test ./...`, the tests in both modes with `-race` (the docs tests build the README's Go blocks), the web's build, vet and `scripts/test-wasm.sh` in both modes, `scripts/check-android.sh`, the Windows builds, vet and `scripts/test-windows.sh` in both modes: all pass. The platforms' audio suites are not run: the step changes no platform code, and step 78.4 plays the MP3 decoder on each platform and runs them.
 - **Proof:** none. **Manual checks:** none.
 - **Deviations and follow-ups:** the names and tags that 78.1 set (`ctx`, `SeekFrame`, `MP3SeekOutOfRange`, `MP3CloseFailed`), the seek table made as the file is read (dr_mp3's needs a scan of the whole file), the Xing header read from the frame's own header, the end at a change of format, the zeros past the buffer. No encoder makes Layer III intensity stereo: the two files that have it are checked against dr_mp3 (in C, once) and by the other tests, not against ffmpeg, which decodes such made-up frames otherwise. dr_mp3 drops the last frame before a change of format and takes a run of fewer than ten frames followed by others for junk; so does the port.
+
+## 78.3 `audio/ogg`
+
+- **Date:** 2026-12-08
+- **Branch:** feat/step-78.3-ogg
+- **Summary:** Ogg Vorbis files in plain Go. `audio/ogg` reads the Ogg pages itself (RFC 3533: the CRC of each page checked, a bad page skipped by a search from the byte after its capture pattern, packets joined across pages, the packets of a lost page dropped, the pages of other logical streams skipped) and decodes the first Vorbis stream with a port of `stb_vorbis.c` of stb (1.25, public domain or MIT), which `scripts/fetch-reference.sh` now fetches at a pinned commit (`reference/stb`, recorded in `reference/VERSION`), with `third_party/stb/LICENSE` and a NOTICE entry; each ported file (`setup.go`, `vorbis.go`, `decode.go`, `imdct.go`, part of `stream.go`) says what it takes and how it is changed. Codebooks of lookup types 1 and 2, floor 1, residues 0, 1 and 2, coupling, 1 to 8 channels turned into SDL's order (3 and 5 channels become 5.1 with silent channels). The positions are stb's with the start of the specification (frames before 0 dropped) and the end of the last page, so a file decodes to exactly the frames that were encoded. `Decode`, `DecodeBytes` and a `Decoder` (an `audio.Decoder` for `Device.Play`) share one path; `Frames` comes from the last page, found with a seek to the end, and `SeekFrame` bisects on the granule positions of the pages, as stb does, then decodes to the frame. A chained file goes on across links of the same format, and a link of another format ends it (`OggFormatChanged` from the decoder). The comment header's fields are in `Tags`, with `Get`. Checked against stb_vorbis built in C, the samples are equal bit for bit on all 15 Vorbis test files (1.06 million samples in the long one), with the same frame counts. Against ffmpeg's samples they are within the 24-bit precision of its PCM (worst 2.4·10⁻⁷, limit 2⁻¹⁴). Two deviations from stb: residue type 0 decodes every partition (stb's length of `n - offset - k` makes it add only the first), and a sparse codebook of lookup type 2 takes its values by symbol. Floor 0 (stb does not decode it, no current encoder writes it) fails with `OggCodecUnsupported`, codec `Vorbis floor 0`. A steady read allocates nothing: a page's packets go into a buffer used again, and a page's body stays in the reader's buffer.
+- **Main files:** `audio/ogg/page.go`, `audio/ogg/packets.go`, `audio/ogg/setup.go`, `audio/ogg/vorbis.go`, `audio/ogg/decode.go`, `audio/ogg/imdct.go`, `audio/ogg/stream.go`, `audio/ogg/ogg.go`, `audio/ogg/internal/gentestdata/main.go`, `scripts/fetch-reference.sh`, `docs/SPEC.md`.
+- **Tests:**
+  - `ogg`:
+    - `TestDecodeGivesTheSamplesOfTheReferenceDecoder`: each of the 15 Vorbis files is checked for format, the encoded frames exactly, and the tags. The 13 files that have ffmpeg's samples are compared with them where both have samples, within 2⁻¹⁴ for every sample. ffmpeg's frame counts are not the reference: it gives a whole last packet for some files and ends early for others. The silence is checked to be 0.
+    - `TestTheDecoderGivesWhatDecodeGives`: reads in pieces of 1, 1,000 and 100,000 frames.
+    - `TestSeekFrameGivesWhatDecodeGivesFromThere`: 20 seeks back and forth in each file, comparing 3,000 frames after each. The long file goes through the bisection, with real seeks of the reader.
+    - `TestAChainedFileGoesOnAcrossLinksOfTheSameFormat`: also checks that `Frames` is -1 and seeks into the second link.
+    - `TestALinkOfAnotherFormatEndsTheFile`, `TestAnOpusFileIsRefusedWithItsCodec`.
+    - `TestTheChannelsAreInSDLsOrder`: each channel of the 5.1 file has its own tone.
+    - `TestASteadyReadAllocatesNothing`.
+    - `TestAPageWithABadCRCIsSkipped`: the frames of that one page are lost, and the end of the file is the file's.
+    - `TestDecodeSkipsBytesThatAreNotPages`.
+    - `TestAPageOfAnotherStreamIsSkipped`: the Opus file's pages are put among the Vorbis file's.
+    - `TestAFileThatEndsEarlyGivesTheSamplesBeforeTheEnd`: 12 cuts of each file.
+    - `TestADamagedFileNeverPanics`: 40 damaged copies of each file, half of them with their CRCs made right again, each also read through a decoder with seeks.
+    - `TestResidueType0FillsEveryPartition`: fails with stb's length.
+    - `FuzzDecode`: seeded with the files, with the CRCs of the fuzzed pages made right. Three minutes of fuzzing ran 453,000 inputs and found nothing. A further minute with a 3 s minimization ran 138,000 inputs, and no input took a second.
+    - `TestErrorsHaveTheirRoutes`: 26 cases, every tag, with the reasons of the identification header, the comment header and a codebook.
+  - `gentestdata`: `TestGeneratorErrorsHaveTheirRoutes` (3).
+  - `BenchmarkDecode` (seconds of sound decoded per second of CPU, through a Decoder): for the 40 s file at quality 0, 44.1 kHz stereo, 685 natively and 98 under Node (`scripts/test-wasm.sh -bench`). The short files (0.12 to 0.25 s) measure the 0.5 to 0.7 ms of their setup more than the decoding: 200 and 47 for quality 10 at 44.1 kHz, 158 and 40 for 48 kHz stereo, 118 and 28 for 22 kHz 5.1.
+- **Checks:** gofmt, `go vet ./...`, `golangci-lint run` (also for Windows amd64 and arm64, with and without `glutter_wine`), errcheck, apicheck, uintptrcheck, `CGO_ENABLED=0 go build ./...` and `go test ./...`, the tests in both modes with `-race` (the docs tests build the README's Go blocks), the web's build, vet and `scripts/test-wasm.sh` in both modes, `scripts/check-android.sh`, the Windows builds, vet and `scripts/test-windows.sh` in both modes: all pass. The platforms' audio suites are not run: the step changes no platform code, and step 78.4 plays the MP3 and Ogg decoders on each platform and runs them.
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - The names and tags that 78.1 set: `ctx`, `SeekFrame`, `OggSeekOutOfRange`, `OggCloseFailed`.
+  - Floor 0 is refused, as stb refuses it.
+  - 3 and 5 channels become 5.1.
+  - The start trim of the specification.
+  - Residue type 0 and sparse lookup type 2, as above.
+  - A packet that points past its tables is cut short where stb would read out of bounds.
+  - The links of the chained test files get their own serial numbers: ffmpeg's bit-exact files all have the same one, and RFC 3533 asks for one per link.
+  - The test files are about 1 MB. The 40 s file is larger than the 128 KB the reader of the pages keeps, so that its seeks reach the reader.
+  - Step 78.4 plays MP3 and Ogg files on every platform.
