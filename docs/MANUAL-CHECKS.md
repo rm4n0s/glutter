@@ -1463,7 +1463,7 @@ Step 68.1 (Glutter 1.18.1) keeps a `viewport3d.View` drawing when its first over
 Answers:
 - The app: _(not yet recorded)_
 - Windows PC: _(not yet recorded)_
-- Mac (step 69.1): _(not yet recorded)_
+- Mac (step 69.1, 2026-12-08, Apple M6): the reproduction passed with Metal on macOS (`examples.TestMacOSAViewKeepsDrawingWhenItsOverlaysComeAndGo`, the app built as a bundle by `mactool`) and in the iOS Simulator (`iostest.TestIOSAViewKeepsDrawingWhenItsOverlaysComeAndGo`, the Simulator's GPU): every one of the ten steps answered `hit`.
 
 ## 72.7 The 2D comparison out of the low-power mode
 

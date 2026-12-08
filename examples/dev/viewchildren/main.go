@@ -3,8 +3,9 @@
 // overlays and the navigation of a 3D view change one after the other, and after each change the app
 // picks a plate of the scene, which the view answers only when it still draws. It prints the report's
 // lines and issues.DoneLine, and exits. The Linux display test (examples,
-// TestDisplayAViewKeepsDrawingWhenItsOverlaysComeAndGo), the Wine test (TestWineAViewKeeps...) and the
-// emulator test (internal/androidtest, TestAndroidAViewKeeps...) run it and read the lines from its
+// TestDisplayAViewKeepsDrawingWhenItsOverlaysComeAndGo), the Wine test (TestWineAViewKeeps...), the
+// emulator test (internal/androidtest, TestAndroidAViewKeeps...), and on the Mac TestMacOSAViewKeeps... and the
+// Simulator's TestIOSAViewKeeps... (step 69.1), run it and read the lines from its
 // output and its log. It is a development example: it uses internal/issues.
 //
 // Run it with: go run ./examples/dev/viewchildren
