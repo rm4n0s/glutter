@@ -7,7 +7,7 @@
 # that commit: the pinned Flutter of SPEC §25 is 3.47.7, abaf9c523780a608bd46686fd5e53740a07077f8, and a machine that
 # starts from nothing sets it so that it ports from the same sources as the others), the
 # material-color-utilities repository, Skia (at Flutter's pinned revision), flutter_svg (at the commit pinned
-# below), SDL 3 (at the release tag pinned below), meshoptimizer, dr_libs and stb (pinned below) into reference/, then records the
+# below), SDL 3 (at the release tag pinned below), meshoptimizer, dr_libs, stb and flutter/packages (pinned below) into reference/, then records the
 # exact commits in reference/VERSION.
 # Later runs: reference/VERSION exists, so exactly the recorded commits are
 # checked out. To move to a newer Flutter, delete reference/ and run again.
@@ -62,6 +62,13 @@ CUPERTINO_ICONS_URL="https://github.com/flutter/packages"
 CUPERTINO_ICONS_DIR="$REF/cupertino_icons"
 CUPERTINO_ICONS_COMMIT="59b7e185598c193e1b86d2f221ff47ac6d7725f5"
 CUPERTINO_ICONS_PATHS=(third_party/packages/cupertino_icons)
+
+# flutter/packages (BSD-3-Clause), the reference of the packages pathprovider and prefs (SPEC §20, steps 80.1 and 80.2):
+# path_provider and shared_preferences, with their platform packages. The pin is the commit of cupertino_icons'.
+FLUTTER_PACKAGES_URL="https://github.com/flutter/packages"
+FLUTTER_PACKAGES_DIR="$REF/flutter_packages"
+FLUTTER_PACKAGES_COMMIT="59b7e185598c193e1b86d2f221ff47ac6d7725f5"
+FLUTTER_PACKAGES_PATHS=(packages/path_provider packages/shared_preferences)
 
 # SDL 3 (zlib), the reference of the packages gpu, gamepad, audio and sensors (SPEC §27, §28, D32): the shape of the GPU
 # descriptors, the gamepad mappings, the audio backends and the sensors. Nothing is imported or vendored from it.
@@ -191,6 +198,17 @@ write_cupertino_icons_version() {
   } >>"$VERSION_FILE"
 }
 
+# write_flutter_packages_version appends the flutter/packages lines to reference/VERSION.
+write_flutter_packages_version() {
+  {
+    echo "flutter_packages_repository=$FLUTTER_PACKAGES_URL"
+    echo "flutter_packages_commit=$(git -C "$FLUTTER_PACKAGES_DIR" rev-parse HEAD)"
+    echo "flutter_packages_date=$(commit_date "$FLUTTER_PACKAGES_DIR")"
+    echo "path_provider_version=$(sed -n 's/^version: *//p' "$FLUTTER_PACKAGES_DIR/packages/path_provider/path_provider/pubspec.yaml" | head -n 1)"
+    echo "shared_preferences_version=$(sed -n 's/^version: *//p' "$FLUTTER_PACKAGES_DIR/packages/shared_preferences/shared_preferences/pubspec.yaml" | head -n 1)"
+  } >>"$VERSION_FILE"
+}
+
 # ensure_sdl COMMIT clones SDL 3 at SDL_TAG (a shallow clone of the tag) when it is missing, then pins to COMMIT when
 # one is recorded.
 ensure_sdl() {
@@ -285,6 +303,12 @@ if [[ -f "$VERSION_FILE" ]]; then
     # An older reference/VERSION: record the pinned cupertino_icons.
     write_cupertino_icons_version
   fi
+  flutter_packages_commit="$(read_version flutter_packages_commit)"
+  ensure_repo "$FLUTTER_PACKAGES_URL" "$FLUTTER_PACKAGES_DIR" "" "${flutter_packages_commit:-$FLUTTER_PACKAGES_COMMIT}" "${FLUTTER_PACKAGES_PATHS[@]}"
+  if [[ -z "$flutter_packages_commit" ]]; then
+    # An older reference/VERSION: record the pinned flutter/packages.
+    write_flutter_packages_version
+  fi
   sdl_commit="$(read_version sdl_commit)"
   ensure_sdl "$sdl_commit"
   if [[ -z "$sdl_commit" ]]; then
@@ -331,6 +355,8 @@ else
   write_svg_version
   ensure_repo "$CUPERTINO_ICONS_URL" "$CUPERTINO_ICONS_DIR" "" "$CUPERTINO_ICONS_COMMIT" "${CUPERTINO_ICONS_PATHS[@]}"
   write_cupertino_icons_version
+  ensure_repo "$FLUTTER_PACKAGES_URL" "$FLUTTER_PACKAGES_DIR" "" "$FLUTTER_PACKAGES_COMMIT" "${FLUTTER_PACKAGES_PATHS[@]}"
+  write_flutter_packages_version
   ensure_sdl ""
   write_sdl_version
   ensure_meshopt ""
@@ -369,6 +395,12 @@ done
 for p in third_party/packages/cupertino_icons/assets/CupertinoIcons.ttf third_party/packages/cupertino_icons/LICENSE; do
   if [[ ! -e "$CUPERTINO_ICONS_DIR/$p" ]]; then
     log "error: missing in reference/cupertino_icons: $p"
+    missing=1
+  fi
+done
+for p in "${FLUTTER_PACKAGES_PATHS[@]}" LICENSE; do
+  if [[ ! -e "$FLUTTER_PACKAGES_DIR/$p" ]]; then
+    log "error: missing in reference/flutter_packages: $p"
     missing=1
   fi
 done

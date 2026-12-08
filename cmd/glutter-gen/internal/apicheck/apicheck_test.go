@@ -196,6 +196,27 @@ type C struct{}
 			want: []string{RuleDocRef + " pkg.C"},
 		},
 		{
+			name: "the references of packages pathprovider and prefs",
+			src: `package pkg
+
+// A is from path_provider.
+//
+// path_provider: path_provider.dart getTemporaryDirectory
+type A struct{}
+
+// B is from shared_preferences.
+//
+// shared_preferences: shared_preferences_async.dart SharedPreferencesAsync
+type B struct{}
+
+// C names path_provider in the middle of a line.
+//
+// See path_provider: nothing
+type C struct{}
+`,
+			want: []string{RuleDocRef + " pkg.C"},
+		},
+		{
 			name: "enum zero values",
 			src: `package pkg
 

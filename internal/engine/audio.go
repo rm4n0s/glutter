@@ -32,3 +32,12 @@ func (h *handler) runReleaseHooks() {
 		fn()
 	}
 }
+
+// Paths implements platform.PathsHost: the folders of the app, named after its application ID (step 80.1).
+func (h *handler) Paths() platform.Paths { return processPaths(h.appID) }
+
+// PathsFor returns the folders service of the platform the program runs on, for an app with the application ID (RunAppOpts.AppID),
+// for code that has no binding (pathprovider.ForApp). It needs no window: on Android it needs only the Java side of the process.
+//
+// Flutter: no counterpart
+func PathsFor(appID string) platform.Paths { return processPaths(appID) }

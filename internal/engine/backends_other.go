@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/text"
 )
 
@@ -47,3 +48,6 @@ func defaultShaderCacheDir(getenv func(string) string) string { return shadercac
 //
 // Flutter: no counterpart
 func SystemFontMapper() text.FileMapper { return nil }
+
+// processPaths is the folders service of a system that Glutter has no platform for: none.
+func processPaths(string) platform.Paths { return platform.UnavailablePaths{Name: "other"} }

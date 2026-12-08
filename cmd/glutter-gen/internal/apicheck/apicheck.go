@@ -40,8 +40,9 @@ const (
 	// RuleCtorSize says that a constructor has at most six required parameters (SPEC §12.1).
 	RuleCtorSize = "ctor-size"
 	// RuleDocRef says that the doc comment of a constructor, a function or a type ends with
-	// a "Flutter:", "Glutter-specific:" or "flutter_svg:" paragraph (the last one is the reference
-	// of package svg, which ports the flutter_svg package, SPEC §26).
+	// a "Flutter:", "Glutter-specific:", "flutter_svg:", "path_provider:" or "shared_preferences:"
+	// paragraph (the last three are the references of the packages svg, pathprovider and prefs, which
+	// port those packages of Flutter's, SPEC §26 and step 80.1).
 	RuleDocRef = "doc-ref"
 	// RuleEnumZero says that the zero value of an enum is <Enum>Unspecified (SPEC §12.3).
 	RuleEnumZero = "enum-zero"
@@ -425,7 +426,7 @@ func (c *checker) checkGen(d *ast.GenDecl) {
 }
 
 // docRefPrefixes start the last paragraph of a doc comment: the source of the identifier.
-var docRefPrefixes = []string{"Flutter:", "Glutter-specific:", "flutter_svg:"}
+var docRefPrefixes = []string{"Flutter:", "Glutter-specific:", "flutter_svg:", "path_provider:", "shared_preferences:"}
 
 func isDocRef(line string) bool {
 	for _, p := range docRefPrefixes {
@@ -452,7 +453,7 @@ func (c *checker) checkDoc(doc *ast.CommentGroup, pos token.Pos, name string) {
 	if isDocRef(strings.TrimSpace(lines[len(lines)-1])) {
 		return
 	}
-	c.add(RuleDocRef, pos, name, "the doc comment does not end with a \"Flutter:\", \"Glutter-specific:\" or \"flutter_svg:\" reference")
+	c.add(RuleDocRef, pos, name, "the doc comment does not end with a \"Flutter:\", \"Glutter-specific:\", \"flutter_svg:\", \"path_provider:\" or \"shared_preferences:\" reference")
 }
 
 // collectEnums finds the integer types with named values and their first value.

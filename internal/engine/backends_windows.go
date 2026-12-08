@@ -13,7 +13,9 @@ import (
 	"github.com/rm4n0s/glutter/internal/gpu/d3d12"
 	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/gdiwindow"
+	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/windows"
+	"github.com/rm4n0s/glutter/internal/platform/windows/winpaths"
 	"github.com/rm4n0s/glutter/internal/text"
 	"github.com/rm4n0s/glutter/internal/text/winfonts"
 )
@@ -147,3 +149,7 @@ func defaultShaderCacheDir(getenv func(string) string) string {
 //
 // Flutter: no counterpart
 func SystemFontMapper() text.FileMapper { return nil }
+
+// processPaths is the folders service of the app on Windows: the known folders, with the product name of the program, as
+// path_provider_windows has them (step 80.1).
+func processPaths(appID string) platform.Paths { return winpaths.New(appID) }

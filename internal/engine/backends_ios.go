@@ -12,6 +12,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/metal"
 	"github.com/rm4n0s/glutter/internal/gpu/shadercache"
+	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/darwin"
 	"github.com/rm4n0s/glutter/internal/platform/ios"
 	"github.com/rm4n0s/glutter/internal/text"
@@ -111,3 +112,6 @@ func defaultShaderCacheDir(getenv func(string) string) string {
 //
 // Flutter: no counterpart
 func SystemFontMapper() text.FileMapper { return nil }
+
+// processPaths is the folders service of an iOS app: none yet (step 80.1). TODO(step 81.1): NSFileManager's folders.
+func processPaths(string) platform.Paths { return platform.UnavailablePaths{Name: "ios"} }

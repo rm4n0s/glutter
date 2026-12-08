@@ -31,6 +31,8 @@ type Host struct {
 	AudioService platform.Audio
 	// SensorService is the motion sensors service of the fake app, or nil: the host implements platform.SensorsHost with it.
 	SensorService platform.Sensors
+	// PathService is the folders service of the fake app, or nil: the host implements platform.PathsHost with it.
+	PathService platform.Paths
 
 	mu     sync.Mutex
 	posted []func()
@@ -524,6 +526,9 @@ func (h *Host) Audio() platform.Audio { return h.AudioService }
 
 // Sensors implements platform.SensorsHost: the motion sensors service of the fake app, nil when the test has none.
 func (h *Host) Sensors() platform.Sensors { return h.SensorService }
+
+// Paths implements platform.PathsHost: the folders service of the fake app, nil when the test has none.
+func (h *Host) Paths() platform.Paths { return h.PathService }
 
 // AddReleaseHook implements platform.AudioHost and platform.SensorsHost: fn runs when RunReleaseHooks does, as the engine's runs when the app ends.
 func (h *Host) AddReleaseHook(fn func()) {

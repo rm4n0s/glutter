@@ -15,6 +15,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/gpu/gles"
 	"github.com/rm4n0s/glutter/internal/gpu/nativewindow"
 	"github.com/rm4n0s/glutter/internal/gpu/vulkan"
+	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/android"
 	"github.com/rm4n0s/glutter/internal/platform/linux/filemap"
 	"github.com/rm4n0s/glutter/internal/text"
@@ -170,3 +171,7 @@ func defaultShaderCacheDir(getenv func(string) string) string { return shadercac
 //
 // Flutter: no counterpart
 func SystemFontMapper() text.FileMapper { return filemap.Mapper{} }
+
+// processPaths is the folders service of the app on Android: the folders of its Context, from the Java side (step 80.1). The app's
+// ID is its package, which Android puts in the folders itself.
+func processPaths(string) platform.Paths { return android.NewPaths() }

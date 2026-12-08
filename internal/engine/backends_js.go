@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/gles"
 	"github.com/rm4n0s/glutter/internal/gpu/webgpu"
+	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/web"
 	"github.com/rm4n0s/glutter/internal/text"
 	"github.com/rm4n0s/glutter/ui"
@@ -204,3 +205,6 @@ func defaultShaderCacheDir(getenv func(string) string) string { return shadercac
 //
 // Flutter: no counterpart
 func SystemFontMapper() text.FileMapper { return nil }
+
+// processPaths is the folders service of a page: it has none (step 80.1), since a page has no file system.
+func processPaths(string) platform.Paths { return platform.UnavailablePaths{Name: "web"} }

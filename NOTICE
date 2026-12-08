@@ -26,6 +26,15 @@ Flutter's Windows embedder (BSD-3-Clause)
   Copyright 2013 The Flutter Authors. All rights reserved.
   License text: third_party/flutter/LICENSE
 
+Flutter's packages (BSD-3-Clause)
+  The API and the behavior of path_provider and shared_preferences, with their
+  packages for Linux, Windows, Android and the web, are ported to Go in the
+  packages pathprovider and prefs and in their platform code (from
+  https://github.com/flutter/packages). Ported files carry "// path_provider:" or
+  "// shared_preferences:" references, or say what they are ported from.
+  Copyright 2013 The Flutter Authors
+  License text: third_party/flutter_packages/LICENSE
+
 Chromium accessibility code, as forked in Flutter (BSD-3-Clause)
   The UI Automation provider of internal/platform/windows/uia is ported from the
   accessibility library that Flutter forks from Chromium
