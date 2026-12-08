@@ -1599,3 +1599,46 @@ Answers:
 - Windows PC: _(not yet recorded)_
 - Android phone: _(not yet recorded)_
 - The phone's browsers: _(not yet recorded)_
+
+## 78.5 The audio player on a real Windows PC, phone and phone's browser
+
+`examples/audioplayer` plays MP3, Ogg and WAV files and draws the sound as it plays: the wave of the whole track with a moving
+playhead, the bars of the spectrum of what plays now (they jump up and fall back, with peak marks), and in its other view the shape
+of the wave like an oscilloscope. On the Linux machine its widget tests ran on the fake audio device, and it was run and
+screenshotted on Linux, under Wine, in Chromium and on the Android emulator (`docs/implemented-proof-images/78.5-*.png`). What
+only real hardware shows is whether the bars move in time with what you hear.
+
+1. On a Windows PC, from the module root on the Linux machine:
+
+   ```sh
+   go run ./cmd/glutter-windows build -o audioplayer.exe ./examples/audioplayer
+   ```
+
+   Copy `audioplayer.exe` to the PC and start it. A pass: Morning Loop plays at once. The bars jump with the drums from the fifth
+   second, in time with what you hear (no visible delay). A drag on the wave moves the playhead and the sound goes on from where
+   you let go. The pause button stops both the sound and the bars. With the loop button on, the track goes from 0:16 back to 0:04
+   with no click. "Open…" plays an MP3 or Ogg file of your own. When it fails, send back Windows's version, the sound device, and
+   what is wrong.
+
+2. On an Android phone connected with USB debugging, from the module root:
+
+   ```sh
+   go run ./cmd/glutter-android run ./examples/audioplayer
+   ```
+
+   A pass is as on the PC, but for "Open…", which shows an error on Android (it has no file chooser). When it fails, send back the
+   phone's model, Android's version and what is wrong.
+
+3. On the Linux machine, with the phone on the same network:
+
+   ```sh
+   go run ./cmd/glutter-web serve -addr :8080 ./examples/audioplayer
+   ```
+
+   Open `http://<the machine's address>:8080` in the phone's Chrome and Firefox, and tap the page once (a browser starts sound after
+   a gesture). A pass is as on the phone. When it fails, send back the browser and its version and what is wrong.
+
+Answers:
+- Windows PC: _(not yet recorded)_
+- Android phone: _(not yet recorded)_
+- The phone's browsers: _(not yet recorded)_

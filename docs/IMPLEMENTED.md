@@ -7449,3 +7449,47 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - The emulator's test reads the app's report, not a recording.
   - The converter's fix brings the port in line with SDL.
   - The Mac's part is M79: `-run PlaysAnMP3AndAnOgg` on macOS and in the Simulator.
+
+## 78.5 `examples/audioplayer`
+
+- **Date:** 2026-12-08
+- **Branch:** feat/step-78.5-audioplayer
+- **Summary:** An audio player that shows the sound as it plays, the owner's request of 2026-12-08.
+  - **`audio` gets what a player needs.**
+    - `Stream.Position()` is the frame that the device takes next. For a played decoder it is a frame of the decoder: it starts at the new `PlayOpts.StartFrame`, goes back to `LoopStart` at each loop, and after `Clear` jumps to the frame after the last one decoded. It is counted from the frames put into the stream's converter, less those still queued there.
+    - `PlayOpts.StartFrame` makes `Play`'s goroutine seek the decoder before it reads. An error of that seek goes to `OnError`.
+  - **What the player does.** `examples/audioplayer` uses only the public packages.
+    - It plays three tracks made from numbers by its `internal/gentracks`: an Ogg file with `LOOPSTART` and `LOOPLENGTH`, an MP3 file and a WAV file, encoded with `ffmpeg` by `go generate`.
+    - "Open…" plays a file of the desktop's file chooser.
+    - A tap on the decoder keeps the frames it gave, indexed by frame. At each frame of a `Ticker` the player takes the 2,048 frames before `Stream.Position()` from the tap and draws them with `CustomPainter`s through a `ChangeNotifier`, without a rebuild: 48 bars of an FFT, which rise at once and fall with peak marks that hold, or an oscilloscope steadied on a zero crossing with an automatic gain.
+    - The wave of the whole track is made by a second decoder on a goroutine, with the played part and the playhead. A tap or a drag on it seeks.
+    - Play and pause use an `AnimatedSwitcher`, since Material has no `AnimatedIcon`. It also has loop, volume and next track, and starts the next track at the end.
+    - The program's part of a frame allocates nothing.
+  - **A bug found and fixed.** The debug build's check of disposed notifiers found that a repaint posted by the wave's goroutine could run after the page was disposed. Such a repaint is now dropped.
+- **Main files:** `audio/stream.go` (`Position`, the marks), `audio/play.go` (`StartFrame`), `examples/audioplayer/{main,tracks,visuals,painters,fft}.go`, `examples/audioplayer/internal/gentracks/main.go`, `examples/audioplayer/tracks/*`, `docs/{SPEC,MANUAL-CHECKS}.md`, `README.md`.
+- **Tests:**
+  - **`audio`:**
+    - `TestStreamPositionFollowsWhatTheDeviceTakes` has seven cases: a stream that is put into and then cleared, a callback stream, a decoder from its `StartFrame` before the device takes anything and after, a decoder that loops, a decoder that is cleared, and a capture stream.
+    - `TestTheStreamOfADecoderOfAnotherRateCountsItsOwnFrames`.
+    - The route of a failing seek to `StartFrame`.
+  - **`examples/audioplayer`:**
+    - `TestThePlayheadFollowsTheDevice`, `TestATapOrADragOnTheWaveSeeks`, `TestPlayAndPausePauseTheDeviceAndTheTicker`, `TestTheLoopButtonPlaysTheLoopOfTheTrack`, `TestTheNextTrackStartsWhenOneEnds`, `TestAFileThatIsNotSoundShowsItsError`, `TestTheViewsAndTheVolume` and `TestTheWaveOfEachTrackIsMade`, on the fake device of `gluttertest`.
+    - `TestASteadyFrameOfThePlayerAllocatesNothing`.
+    - `TestThePlayerLooksAsItShould`: two goldens, the spectrum and the oscilloscope of two known tones, looked at.
+    - `TestTheFFTIsTheDirectTransform`: three signals, within 10⁻⁹.
+    - `TestTheSpectrumOfASineIsItsBand`: 100 Hz, 1 kHz and 5 kHz.
+    - `TestBarsFallAndTheirPeaksHold`, `TestKindOfFindsTheKindFromTheFirstBytes`, `TestTheTapKeepsTheFramesBeforeTheOneAsked`.
+    - `TestErrorsHaveTheirRoutes`: the four tags of the program.
+    - `TestLeaksPlayingSeekingAndChangingTracks`: the heap is flat over 60 and 240 steps.
+    - The generator's three routes.
+    - All of it with the race detector in both modes; in debug mode three times.
+  - **The other platforms:** the first frame under Wine (`TestEveryExampleDrawsItsFirstFrameUnderWine/audioplayer`).
+  - **Proof screenshots:** taken while it plays on Linux (both views), under Wine with Direct3D 12 and winepulse, in Chromium and on the emulator.
+- **Checks:** gofmt, `go vet ./...`, `golangci-lint run` (also for Windows amd64 and arm64, with and without `glutter_wine`), errcheck, apicheck, uintptrcheck, `CGO_ENABLED=0 go build ./...` and `go test ./...`, the tests in both modes with `-race` (the docs tests build the README's Go blocks), the web's build, vet and `scripts/test-wasm.sh` in both modes, `scripts/check-android.sh`, the Windows builds, vet and `scripts/test-windows.sh` in both modes: all pass. The first run of the five test runs failed in two tests of `examples`, `TestSpecListsTheExamplesThatAreNotForTheWeb` and `TestSpecListsEveryExampleThatRunsOnWindows`: SPEC §19 did not list the new example. Once it did, the second run failed in `TestEveryExampleOfTheSpecExists` in all five modes: the README's table of examples had no row for the player. It has one now, with its screenshot, and `./examples` was run again in the five modes and passed. The Linux playback test of step 78.4 ran again on the changed `audio`, and passed; the player ran on each platform for its proof.
+- **Proof:** `docs/implemented-proof-images/78.5-audioplayer-{linux-spectrum,linux-scope,wine,chromium,android}.png`.
+- **Manual checks:** `docs/MANUAL-CHECKS.md` § 78.5: the player on a Windows PC, an Android phone and a phone's browsers.
+- **Deviations and follow-ups:**
+  - `Stream.Position` is what the device took; no backend reports its buffer.
+  - An `AnimatedSwitcher` stands in for `AnimatedIcon`, which Material does not have yet.
+  - "Open…" shows an error on the web and Android, which have no file chooser.
+  - M79 runs the player on the Mac.

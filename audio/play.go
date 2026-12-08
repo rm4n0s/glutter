@@ -42,6 +42,10 @@ type PlayOpts struct {
 	Loop bool
 	// LoopStart is the frame that a loop begins again at; 0 is the start of the sound.
 	LoopStart int64
+	// StartFrame is the frame of the decoder that the sound starts at: Play's goroutine seeks the decoder there before it reads,
+	// and an error of that seek goes to OnError like any other error of the decoder. 0 starts where the decoder is, which for a
+	// decoder just made is its first frame. Stream.Position counts from it.
+	StartFrame int64
 	// OnError is called on the UI thread with an error of the decoder, after which the stream plays what it has and gets no more;
 	// nil reports the error to the binding's error reporter.
 	OnError func(err error)
@@ -90,6 +94,9 @@ func (d *Device) Play(dec Decoder, opts ...PlayOpts) *Stream {
 		buf:   make([]float32, min(format.Frames(ahead), readFrames)*format.Channels+format.Channels),
 	}
 	st := d.addStreamWith(format, nil, p)
+	st.mu.Lock()
+	st.mark(o.StartFrame)
+	st.mu.Unlock()
 	work := errors.Async(func() error { return st.play() })
 	go func() {
 		defer close(p.done)
@@ -139,6 +146,11 @@ func (st *Stream) play() error {
 // feed keeps the stream filled from the decoder; it returns nil when the sound ends or the stream is closed.
 func (st *Stream) feed() error {
 	p, ch := st.player, st.format.Channels
+	if p.opts.StartFrame > 0 {
+		if err := p.dec.SeekFrame(p.opts.StartFrame); err != nil {
+			return err
+		}
+	}
 	// read says whether a frame was read since the start or the last seek of a loop, so that a loop over no frames ends.
 	read := false
 	for {
@@ -157,7 +169,7 @@ func (st *Stream) feed() error {
 				read = true
 				st.mu.Lock()
 				if !st.closed {
-					st.conv.Put(p.buf[:n*ch])
+					st.queue(p.buf[:n*ch])
 				}
 				st.mu.Unlock()
 			}
@@ -177,6 +189,9 @@ func (st *Stream) feed() error {
 			if err := p.dec.SeekFrame(p.opts.LoopStart); err != nil {
 				return err
 			}
+			st.mu.Lock()
+			st.mark(p.opts.LoopStart)
+			st.mu.Unlock()
 			read = false
 		}
 		select {

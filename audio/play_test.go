@@ -14,16 +14,20 @@ import (
 // tagTestDecoderFailed is the tag of the error that a testDecoder makes at its failAt frame.
 const tagTestDecoderFailed = "TestDecoderFailed"
 
+// tagTestDecoderSeekFailed is the tag of the error of SeekFrame of a testDecoder with failSeek.
+const tagTestDecoderSeekFailed = "TestDecoderSeekFailed"
+
 // testDecoder is a sound of a known number of frames whose samples say where they are: sample c of frame i is value(i, c).
 type testDecoder struct {
 	format audio.Format
 	frames int64
 	// failAt is the frame at which Read fails (0: never); stall makes Read return no frames and no error.
-	failAt int64
-	stall  bool
-	pos    atomic.Int64
-	closed atomic.Int32
-	reads  atomic.Int32
+	failAt   int64
+	stall    bool
+	failSeek bool
+	pos      atomic.Int64
+	closed   atomic.Int32
+	reads    atomic.Int32
 }
 
 // value is sample c of frame i: exact in float32, and different for the frames of a few thousand.
@@ -59,6 +63,9 @@ func (d *testDecoder) Read(out []float32) (int, error) {
 }
 
 func (d *testDecoder) SeekFrame(frame int64) error {
+	if d.failSeek {
+		return errors.New(tagTestDecoderSeekFailed, "the test decoder does not seek", "frame", frame)
+	}
 	d.pos.Store(frame)
 	return nil
 }
@@ -224,6 +231,8 @@ func TestPlayErrorsReachOnErrorWithTheirRoutes(t *testing.T) {
 			"Device.Play->Device.Play.func1->Stream.play->Stream.feed.AudioDecoderStalled"},
 		{"a loop past the end", &testDecoder{frames: 1000}, audio.PlayOpts{Loop: true, LoopStart: 1000}, true,
 			"Device.Play->Device.Play.func1->Stream.play->Stream.feed.AudioLoopEmpty"},
+		{"a seek to StartFrame that fails", &testDecoder{frames: 1000, failSeek: true}, audio.PlayOpts{StartFrame: 10}, true,
+			"Device.Play->Device.Play.func1->Stream.play->Stream.feed->testDecoder.SeekFrame.TestDecoderSeekFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

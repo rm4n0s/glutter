@@ -31,6 +31,11 @@ type Stream struct {
 	conv   *audiocvt.Converter
 	gain   float32
 	closed bool
+	// put counts the frames of the stream's format that went into conv, less those that Clear dropped; got the frames that Get
+	// gave. marks map the frames put to the frames of a played decoder (the start and each loop), oldest first.
+	put   int64
+	got   int64
+	marks []positionMark
 	// tmp converts the samples of Put to float32; cb is where a callback stream's function writes. Both are kept between calls.
 	tmp, cb []float32
 }
@@ -75,17 +80,78 @@ func (st *Stream) Put(samples any) error {
 	}
 	switch s := samples.(type) {
 	case []float32:
-		st.conv.Put(s)
+		st.queue(s)
 	case []int16:
 		st.tmp = growSamples(st.tmp, len(s))
 		audiocvt.Int16ToFloat32(st.tmp, s)
-		st.conv.Put(st.tmp)
+		st.queue(st.tmp)
 	case []int32:
 		st.tmp = growSamples(st.tmp, len(s))
 		audiocvt.Int32ToFloat32(st.tmp, s)
-		st.conv.Put(st.tmp)
+		st.queue(st.tmp)
 	}
 	return nil
+}
+
+// positionMark says that the frame put of the stream's frames put is frame of the played decoder.
+type positionMark struct{ put, frame int64 }
+
+// queue puts frames of the stream's format into the converter and counts them. The lock is held.
+func (st *Stream) queue(samples []float32) {
+	st.conv.Put(samples)
+	st.put += int64(len(samples) / st.format.Channels)
+}
+
+// mark says that the next frame put is frame of the played decoder. The lock is held. The marks that the device has passed are
+// dropped but the last of them, so that a short loop played for hours keeps a few.
+func (st *Stream) mark(frame int64) {
+	st.dropPassedMarks(st.put - int64(st.conv.QueuedFrames()))
+	st.marks = append(st.marks, positionMark{put: st.put, frame: frame})
+}
+
+// dropPassedMarks drops the marks before the last one at or before the frame taken. The lock is held.
+func (st *Stream) dropPassedMarks(taken int64) {
+	i := 0
+	for i+1 < len(st.marks) && st.marks[i+1].put <= taken {
+		i++
+	}
+	if i > 0 {
+		st.marks = append(st.marks[:0], st.marks[i:]...)
+	}
+}
+
+// Position returns where the device is in the stream's sound: the frame that it takes next. For a stream made by Device.Play it is
+// a frame of the decoder: it starts at PlayOpts.StartFrame and goes back to LoopStart at each loop. For another playback stream it
+// is the number of frames of the stream's format that the device has taken of what was put or made, and for a capture stream the
+// number of frames that Get has given. The device plays what it took a little later (its buffer, 10 to 40 ms on the platforms of
+// SPEC §28.6; the backends do not say how much). It may be called from any goroutine.
+//
+// Flutter: no counterpart
+func (st *Stream) Position() int64 {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.dev.kind == Capture {
+		return st.got
+	}
+	taken := st.put - int64(st.conv.QueuedFrames())
+	st.dropPassedMarks(taken)
+	return st.frameAt(taken)
+}
+
+// frameAt is the frame of the sound of the n-th frame put: n itself, or for a played decoder the frame of the decoder after the
+// last mark at or before it. The lock is held.
+func (st *Stream) frameAt(n int64) int64 {
+	if len(st.marks) == 0 {
+		return n
+	}
+	m := st.marks[0]
+	for _, x := range st.marks[1:] {
+		if x.put > n {
+			break
+		}
+		m = x
+	}
+	return m.frame + max(n-m.put, 0)
 }
 
 // Flush says that no more samples come for now, so that the last ones are played out too: a stream whose rate or speed differs
@@ -116,6 +182,7 @@ func (st *Stream) Get(out []float32) int {
 	}
 	n := st.conv.Read(out, frames)
 	audiocvt.Scale(out[:n*st.format.Channels], st.gain)
+	st.got += int64(n)
 	return n
 }
 
@@ -180,6 +247,15 @@ func (st *Stream) Speed() float64 {
 // Flutter: no counterpart
 func (st *Stream) Clear() {
 	st.mu.Lock()
+	if st.dev.kind == Playback {
+		// What was dropped was not taken: the next frame put is where the device is now, which for a played decoder is the frame
+		// after the last one put.
+		next := st.frameAt(st.put)
+		st.put -= int64(st.conv.QueuedFrames())
+		if len(st.marks) > 0 {
+			st.marks = append(st.marks[:0], positionMark{put: st.put, frame: next})
+		}
+	}
 	st.conv.Clear()
 	st.mu.Unlock()
 }
@@ -246,7 +322,7 @@ func (st *Stream) refill(frames int) {
 	st.fill(buf)
 	st.mu.Lock()
 	if !st.closed {
-		st.conv.Put(buf)
+		st.queue(buf)
 	}
 	st.mu.Unlock()
 }
