@@ -1517,8 +1517,11 @@ Answers:
 go-text/typesetting was used through a `replace` line, which Go reads only in the main module. In 1.21.2 the copy is a part of
 Glutter's module (`internal/third_party/typesetting`). On the Linux machine `docs.TestAnotherModuleBuildsWithGlutter` built every
 package of Glutter and every Go block of the README and the guide from a module of another program, for Linux, Windows, the web,
-macOS and Android, and ran the counter's tests there; the examples ran on every platform in the suites of the step. The Mac's
-builds and apps are step 76.1.
+macOS and Android, and ran the counter's tests there; the examples ran on every platform in the suites of the step. On the Mac
+(step 76.1, 2026-12-08, Apple M6, Xcode) the same test also built and vetted the module for iOS (the Simulator and a device), and
+the counter of that module, made with `go run github.com/rm4n0s/glutter/cmd/glutter-macos build` and `glutter-ios build -sim`,
+drew its first frame with Metal on macOS (`docs.TestMacOSAnotherModuleBuildsWithGlutter`) and in the Simulator
+(`iostest.TestIOSAnotherModuleBuildsWithGlutter`).
 
 1. On any machine with Go 1.27, once 1.21.2 is published, the commands of the issue in a new, empty folder outside Glutter:
 

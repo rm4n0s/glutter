@@ -1,14 +1,16 @@
 package docs_test
 
 import (
+	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/rm4n0s/glutter/internal/consumertest"
+	"github.com/rm4n0s/glutter/internal/iostool"
 )
 
 // TestAnotherModuleBuildsWithGlutter builds Glutter as a dependency of another module, as a program
@@ -28,7 +30,7 @@ func TestAnotherModuleBuildsWithGlutter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mod := consumerModule(t, root)
+	mod := consumertest.Module(t, root)
 	targets := []struct {
 		goos, goarch string
 	}{
@@ -52,77 +54,27 @@ func TestAnotherModuleBuildsWithGlutter(t *testing.T) {
 				}
 				env = append(env, "CGO_ENABLED=1", "CC="+cc)
 			}
-			goCmd(t, mod, env, "build", "github.com/rm4n0s/glutter/...", "./...")
-			goCmd(t, mod, env, "vet", "./...")
+			consumertest.Go(t, mod, env, "build", "github.com/rm4n0s/glutter/...", "./...")
+			consumertest.Go(t, mod, env, "vet", "./...")
 		})
 	}
-	// iOS builds with the clang of Xcode, which only a Mac has (step 76.1 builds the module there).
-	t.Run("tests", func(t *testing.T) {
-		goCmd(t, mod, nil, "test", "-count=1", "-tags", "debug_mode", "./counter")
-	})
-}
-
-// consumerModule writes the module of another program into a temporary directory: the counter
-// example with its tests and goldens, and every Go block of the README and of the guide.
-func consumerModule(t *testing.T, root string) string {
-	t.Helper()
-	goMod, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	goDirective := regexp.MustCompile(`(?m)^go \S+$`).Find(goMod)
-	if goDirective == nil {
-		t.Fatalf("go.mod of the repository has no go directive: %q", goMod)
-	}
-	goSum, err := os.ReadFile(filepath.Join(root, "go.sum"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	mod := t.TempDir()
-	write := func(name string, data []byte) {
-		path := filepath.Join(mod, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, data, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	write("go.mod", []byte("module example.com/try\n\n"+string(goDirective)+"\n\nrequire github.com/rm4n0s/glutter v0.0.0\n\n"+
-		"replace github.com/rm4n0s/glutter => "+root+"\n"))
-	write("go.sum", goSum)
-	names := []string{}
-	for name, src := range docPrograms(t, root) {
-		write(filepath.Join("guide", name, "main.go"), []byte(src))
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	if len(names) < 10 {
-		t.Fatalf("found %d Go blocks, want the 10 of the guide and the quick start", len(names))
-	}
-	counter := filepath.Join(root, "examples", "counter")
-	for _, name := range []string{"main.go", "counter_test.go", filepath.Join("testdata", "goldens", "counter.png")} {
-		data, err := os.ReadFile(filepath.Join(counter, name))
+	// iOS builds only with cgo and the clang of Xcode, which only a Mac has (step 76.1): the module is built and
+	// vetted with the environment of glutter-ios (iostool.Env), for the Simulator, as errcheck's iOS pass does, and
+	// for a device.
+	t.Run("ios-arm64", func(t *testing.T) {
+		tc, err := iostool.CheckXcode(context.Background(), nil)
 		if err != nil {
-			t.Fatal(err)
+			t.Skipf("no Xcode here: %v", err)
 		}
-		write(filepath.Join("counter", name), data)
-	}
-	goCmd(t, mod, nil, "mod", "tidy")
-	return mod
-}
-
-// goCmd runs the go command in the module of another program, with nothing downloaded and no
-// workspace, and fails the test with its output when it fails.
-func goCmd(t *testing.T, dir string, env []string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("go", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOPROXY=off", "GOFLAGS=-mod=mod", "GOWORK=off", "GOSUMDB=off")
-	cmd.Env = append(cmd.Env, env...)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("go %s with %v in the module of another program failed: %v\n%s", strings.Join(args, " "), env, err, out)
-	}
+		for _, simulator := range []bool{true, false} {
+			env := iostool.Env(tc, simulator)
+			consumertest.Go(t, mod, env, "build", "github.com/rm4n0s/glutter/...", "./...")
+			consumertest.Go(t, mod, env, "vet", "./...")
+		}
+	})
+	t.Run("tests", func(t *testing.T) {
+		consumertest.Go(t, mod, nil, "test", "-count=1", "-tags", "debug_mode", "./counter")
+	})
 }
 
 // ndkClang returns the clang of the Android NDK for an architecture at the minimum API level (26,
