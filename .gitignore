@@ -68,3 +68,6 @@ _glutterwin-*/
 /benchmarks/**/build/
 /benchmarks/**/.dart_tool/
 /benchmarks/**/node_modules/
+
+# The binary of examples/dev/codecplay, built at the module root by a plain go build
+/codecplay
