@@ -24,6 +24,8 @@ type Stream struct {
 	devFormat Format
 	// fill is the function of a callback stream, nil for a stream that is put into.
 	fill func(out []float32)
+	// player is the decoder of a stream made by Device.Play and its goroutine, nil for other streams.
+	player *player
 
 	mu     sync.Mutex
 	conv   *audiocvt.Converter
@@ -42,12 +44,12 @@ func (st *Stream) Format() Format { return st.format }
 // Put queues samples to be played: a []float32 (from -1 to 1), []int16 or []int32, interleaved, in the format of the stream, a whole
 // number of frames. It fails with AudioFormatUnsupported for any other type or for samples that are not a whole number of frames,
 // AudioStreamWrongKind on the stream of a capture device or a callback stream, AudioStreamClosed on a stream that was closed, and
-// AudioDeviceLost when the device is gone. The samples are copied.
+// AudioDeviceLost when the device is gone. The samples are copied. A stream made by Device.Play has no Put either (AudioStreamWrongKind).
 //
 // Flutter: no counterpart
 func (st *Stream) Put(samples any) error {
-	if st.dev.kind != Playback || st.fill != nil {
-		return errors.New(TagWrongKind, "Put is for the streams of a playback device that are not callback streams", "kind", st.dev.kind.String())
+	if st.dev.kind != Playback || st.fill != nil || st.player != nil {
+		return errors.New(TagWrongKind, "Put is for the streams of a playback device that are not callback streams or played decoders", "kind", st.dev.kind.String())
 	}
 	var n int
 	switch s := samples.(type) {
@@ -182,7 +184,8 @@ func (st *Stream) Clear() {
 	st.mu.Unlock()
 }
 
-// Close takes the stream out of its device; what is queued is dropped. It may be called more than once.
+// Close takes the stream out of its device; what is queued is dropped. A stream made by Device.Play also stops its goroutine and
+// closes its decoder before Close returns. It may be called more than once.
 //
 // Flutter: no counterpart
 func (st *Stream) Close() {
@@ -193,6 +196,9 @@ func (st *Stream) Close() {
 	st.mu.Unlock()
 	if !already {
 		st.dev.removeStream(st)
+	}
+	if st.player != nil {
+		st.player.end()
 	}
 }
 
@@ -209,6 +215,13 @@ func (st *Stream) mixInto(mix []float32, frames int, devGain float32, scratch []
 	}
 	n := st.conv.Read(scratch, frames)
 	gain := st.gain * devGain
+	if st.player != nil && st.conv.QueuedFrames() < st.player.ahead/2 {
+		// The goroutine of a played decoder fills the stream again; it does not wait for the audio thread, nor this for it.
+		select {
+		case st.player.wake <- struct{}{}:
+		default:
+		}
+	}
 	st.mu.Unlock()
 	if n > 0 {
 		audiocvt.Mix(mix[:n*st.devFormat.Channels], scratch[:n*st.devFormat.Channels], gain)

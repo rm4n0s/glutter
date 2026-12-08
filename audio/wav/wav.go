@@ -60,77 +60,83 @@ const maxChunk = 1 << 31
 // Flutter: no counterpart
 func Decode(ctx context.Context, r io.Reader) (*Audio, error) {
 	cr := &ctxReader{ctx, r}
+	f, size, err := readHeader(cr)
+	if err != nil {
+		return nil, err
+	}
+	// A size of 0 or 0xFFFFFFFF is a file that was written to a pipe: the data goes to the end of the file.
+	limit := size
+	if size == 0 || size == 0xFFFFFFFF {
+		limit = maxChunk
+	}
+	data, err := io.ReadAll(io.LimitReader(cr, min(limit, maxChunk)))
+	if err != nil {
+		// ReadAll takes the end of the file for the end of the data, so what fails here is the reader.
+		return nil, errors.NewErr(TagReadFailed, err).SetMetadata("while", "the data chunk cannot be read")
+	}
+	return f.decode(data)
+}
+
+// readHeader reads a WAV file up to the samples of its data chunk: the RIFF header, the fmt chunk and the chunks that are skipped.
+// It returns the format and the size that the data chunk says it has.
+func readHeader(cr io.Reader) (*format, int64, error) {
 	var head [12]byte
 	if _, err := io.ReadFull(cr, head[:]); err != nil {
 		if endOfFile(err) {
-			return nil, errors.New(TagInvalid, "the file has no RIFF header")
+			return nil, 0, errors.New(TagInvalid, "the file has no RIFF header")
 		}
-		return nil, errors.NewErr(TagReadFailed, err).SetMetadata("while", "the file has no RIFF header")
+		return nil, 0, errors.NewErr(TagReadFailed, err).SetMetadata("while", "the file has no RIFF header")
 	}
 	if string(head[0:4]) != "RIFF" && string(head[0:4]) != "RF64" {
-		return nil, errors.New(TagInvalid, "the file is not a RIFF file", "magic", string(head[0:4]))
+		return nil, 0, errors.New(TagInvalid, "the file is not a RIFF file", "magic", string(head[0:4]))
 	}
 	if string(head[8:12]) != "WAVE" {
-		return nil, errors.New(TagInvalid, "the RIFF file is not a WAVE file", "type", string(head[8:12]))
+		return nil, 0, errors.New(TagInvalid, "the RIFF file is not a WAVE file", "type", string(head[8:12]))
 	}
 	var f *format
-	var data []byte
-	haveData := false
-	for !haveData {
+	for {
 		var ch [8]byte
 		if _, err := io.ReadFull(cr, ch[:]); err != nil {
 			if endOfFile(err) {
 				if f == nil {
-					return nil, errors.New(TagInvalid, "the file ends before its fmt chunk")
+					return nil, 0, errors.New(TagInvalid, "the file ends before its fmt chunk")
 				}
-				return nil, errors.New(TagInvalid, "the file ends before its data chunk")
+				return nil, 0, errors.New(TagInvalid, "the file ends before its data chunk")
 			}
-			return nil, errors.NewErr(TagReadFailed, err).SetMetadata("while", "the chunks")
+			return nil, 0, errors.NewErr(TagReadFailed, err).SetMetadata("while", "the chunks")
 		}
 		id, size := string(ch[0:4]), int64(binary.LittleEndian.Uint32(ch[4:8]))
 		switch id {
 		case "fmt ":
 			if size < 16 || size > 1<<16 {
-				return nil, errors.New(TagInvalid, "the fmt chunk has a size that no WAV file has", "size", size)
+				return nil, 0, errors.New(TagInvalid, "the fmt chunk has a size that no WAV file has", "size", size)
 			}
 			buf := make([]byte, size+size&1)
 			if _, err := io.ReadFull(cr, buf); err != nil {
 				if endOfFile(err) {
-					return nil, errors.New(TagInvalid, "the file ends inside its fmt chunk")
+					return nil, 0, errors.New(TagInvalid, "the file ends inside its fmt chunk")
 				}
-				return nil, errors.NewErr(TagReadFailed, err).SetMetadata("while", "the file ends inside its fmt chunk")
+				return nil, 0, errors.NewErr(TagReadFailed, err).SetMetadata("while", "the file ends inside its fmt chunk")
 			}
 			var err error
 			if f, err = parseFormat(buf[:size]); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		case "data":
 			if f == nil {
-				return nil, errors.New(TagInvalid, "the data chunk comes before the fmt chunk")
+				return nil, 0, errors.New(TagInvalid, "the data chunk comes before the fmt chunk")
 			}
-			// A size of 0 or 0xFFFFFFFF is a file that was written to a pipe: the data goes to the end of the file.
-			limit := size
-			if size == 0 || size == 0xFFFFFFFF {
-				limit = maxChunk
-			}
-			var err error
-			data, err = io.ReadAll(io.LimitReader(cr, min(limit, maxChunk)))
-			if err != nil {
-				// ReadAll takes the end of the file for the end of the data, so what fails here is the reader.
-				return nil, errors.NewErr(TagReadFailed, err).SetMetadata("while", "the data chunk cannot be read")
-			}
-			haveData = true
+			return f, size, nil
 		default:
 			// Chunks of other kinds (LIST, fact, cue) are skipped; a chunk has an even number of bytes, so an odd size is padded.
 			if _, err := io.CopyN(io.Discard, cr, size+size&1); err != nil {
 				if endOfFile(err) {
-					return nil, errors.New(TagInvalid, "the file ends inside a chunk that is skipped", "chunk", id)
+					return nil, 0, errors.New(TagInvalid, "the file ends inside a chunk that is skipped", "chunk", id)
 				}
-				return nil, errors.NewErr(TagReadFailed, err).SetMetadata("while", "a chunk is skipped")
+				return nil, 0, errors.NewErr(TagReadFailed, err).SetMetadata("while", "a chunk is skipped")
 			}
 		}
 	}
-	return f.decode(data)
 }
 
 // DecodeBytes reads a WAV file that is in memory. The errors are those of Decode (it does no I/O, so it never fails with
@@ -195,8 +201,13 @@ func (f *format) decode(data []byte) (*Audio, error) {
 	if frames == 0 {
 		return nil, errors.New(TagInvalid, "the data chunk holds no frame", "bytes", len(data))
 	}
-	n := frames * f.channels
-	out := make([]float32, n)
+	out := make([]float32, frames*f.channels)
+	f.convert(out, data)
+	return &Audio{Format: audio.Format{Rate: f.rate, Channels: f.channels}, Samples: out, BitsPerSample: f.bits, Float: f.float}, nil
+}
+
+// convert turns the bytes of whole frames into samples from -1 to 1: len(out) samples, from len(out) times the size of a sample.
+func (f *format) convert(out []float32, data []byte) {
 	switch {
 	case f.float && f.bits == 32:
 		for i := range out {
@@ -224,7 +235,6 @@ func (f *format) decode(data []byte) (*Audio, error) {
 			out[i] = float32(int32(binary.LittleEndian.Uint32(data[i*4:]))) * (1.0 / 2147483648.0)
 		}
 	}
-	return &Audio{Format: audio.Format{Rate: f.rate, Channels: f.channels}, Samples: out, BitsPerSample: f.bits, Float: f.float}, nil
 }
 
 // ctxReader stops reading when the context ends.

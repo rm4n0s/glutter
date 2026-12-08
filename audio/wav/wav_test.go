@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"io"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -141,6 +142,19 @@ func TestDecodeEveryFormat(t *testing.T) {
 			if a.Frames() != len(tt.want)/int(tt.file.channels) {
 				t.Errorf("frames = %d", a.Frames())
 			}
+			// The decoder of step 78.1 gives the same samples, one frame at a time and all at once.
+			for _, piece := range []int{1, 1000} {
+				dec, err := NewDecoder(context.Background(), bytes.NewReader(tt.file.bytes()))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if dec.Format() != a.Format || dec.Frames() != int64(a.Frames()) || dec.BitsPerSample() != tt.bits || dec.Float() != tt.float {
+					t.Errorf("decoder: format %+v, %d frames, bits %d, float %v", dec.Format(), dec.Frames(), dec.BitsPerSample(), dec.Float())
+				}
+				if got := readDecoder(t, dec, piece); !slices.Equal(got, a.Samples) {
+					t.Errorf("decoder in pieces of %d frames: %v, want %v", piece, got, a.Samples)
+				}
+			}
 		})
 	}
 }
@@ -156,12 +170,18 @@ func TestDecodeDataThatTakesWhatThereIs(t *testing.T) {
 		if len(a.Samples) != 3 {
 			t.Errorf("size %#x: %d samples", size, len(a.Samples))
 		}
+		if dec, err := NewDecoder(context.Background(), bytes.NewReader(f.bytes())); err != nil || dec.Frames() != 3 {
+			t.Errorf("size %#x: the decoder has %v frames, %v", size, dec, err)
+		}
 	}
 	// A data chunk that says less than there is takes what it says.
 	size := uint32(4)
 	a, err := DecodeBytes(file{tag: 1, channels: 1, rate: 8000, bits: 16, data: pcm16(1, 2, 3, 4), dataSize: &size}.bytes())
 	if err != nil || len(a.Samples) != 2 {
 		t.Errorf("a short chunk: %v, %v", a, err)
+	}
+	if dec, err := NewDecoder(context.Background(), bytes.NewReader(file{tag: 1, channels: 1, rate: 8000, bits: 16, data: pcm16(1, 2, 3, 4), dataSize: &size}.bytes())); err != nil || dec.Frames() != 2 {
+		t.Errorf("a short chunk: the decoder has %v frames, %v", dec, err)
 	}
 	d := file{tag: 1, channels: 1, rate: 48000, bits: 16, data: pcm16(16384, 16384, 16384, 16384, 16384, 16384, 16384, 16384, 16384, 16384)}
 	got, err := DecodeBytes(d.bytes())
@@ -179,33 +199,33 @@ func TestDecodeInvalidFilesHaveTheirRoutes(t *testing.T) {
 		route string
 		msg   string
 	}{
-		{"empty", nil, "Decode.WAVInvalid", "RIFF header"},
-		{"short header", goodBytes[:8], "Decode.WAVInvalid", "RIFF header"},
-		{"not RIFF", append([]byte("OggS"), goodBytes[4:]...), "Decode.WAVInvalid", "not a RIFF file"},
-		{"not WAVE", append(append([]byte("RIFF\x00\x00\x00\x00"), "AVI "...), goodBytes[12:]...), "Decode.WAVInvalid", "not a WAVE file"},
-		{"ends before fmt", goodBytes[:12], "Decode.WAVInvalid", "before its fmt chunk"},
-		{"ends before data", goodBytes[:12+8+16], "Decode.WAVInvalid", "before its data chunk"},
-		{"ends inside fmt", goodBytes[:12+8+10], "Decode.WAVInvalid", "inside its fmt chunk"},
-		{"data before fmt", append(append([]byte("RIFF\x00\x00\x00\x00WAVE"), chunk("data", []byte{1, 2})...), chunk("fmt ", make([]byte, 16))...), "Decode.WAVInvalid", "before the fmt chunk"},
-		{"ends inside a skipped chunk", append(append([]byte(nil), goodBytes[:12]...), append([]byte("LIST\xff\x00\x00\x00"), 1, 2, 3)...), "Decode.WAVInvalid", "inside a chunk that is skipped"},
-		{"ADPCM", file{tag: 2, channels: 1, rate: 8000, bits: 4, block: 1, data: []byte{1, 2}}.bytes(), "Decode->parseFormat.WAVInvalid", "not linear PCM"},
-		{"PCM of 12 bits", file{tag: 1, channels: 1, rate: 8000, bits: 12, block: 2, data: []byte{1, 2}}.bytes(), "Decode->parseFormat.WAVInvalid", "8, 16, 24 or 32"},
-		{"float of 16 bits", file{tag: 3, channels: 1, rate: 8000, bits: 16, data: []byte{1, 2}}.bytes(), "Decode->parseFormat.WAVInvalid", "32 or 64"},
-		{"no channels", file{tag: 1, channels: 0, rate: 8000, bits: 16, block: 2, data: []byte{1, 2}}.bytes(), "Decode->parseFormat.WAVInvalid", "outside what a stream takes"},
-		{"nine channels", file{tag: 1, channels: 9, rate: 8000, bits: 16, data: make([]byte, 18)}.bytes(), "Decode->parseFormat.WAVInvalid", "outside what a stream takes"},
-		{"rate 0", file{tag: 1, channels: 1, rate: 0, bits: 16, data: []byte{1, 2}}.bytes(), "Decode->parseFormat.WAVInvalid", "outside what a stream takes"},
-		{"wrong block size", file{tag: 1, channels: 2, rate: 8000, bits: 16, block: 3, data: make([]byte, 12)}.bytes(), "Decode->parseFormat.WAVInvalid", "size of a frame"},
+		{"empty", nil, "Decode->readHeader.WAVInvalid", "RIFF header"},
+		{"short header", goodBytes[:8], "Decode->readHeader.WAVInvalid", "RIFF header"},
+		{"not RIFF", append([]byte("OggS"), goodBytes[4:]...), "Decode->readHeader.WAVInvalid", "not a RIFF file"},
+		{"not WAVE", append(append([]byte("RIFF\x00\x00\x00\x00"), "AVI "...), goodBytes[12:]...), "Decode->readHeader.WAVInvalid", "not a WAVE file"},
+		{"ends before fmt", goodBytes[:12], "Decode->readHeader.WAVInvalid", "before its fmt chunk"},
+		{"ends before data", goodBytes[:12+8+16], "Decode->readHeader.WAVInvalid", "before its data chunk"},
+		{"ends inside fmt", goodBytes[:12+8+10], "Decode->readHeader.WAVInvalid", "inside its fmt chunk"},
+		{"data before fmt", append(append([]byte("RIFF\x00\x00\x00\x00WAVE"), chunk("data", []byte{1, 2})...), chunk("fmt ", make([]byte, 16))...), "Decode->readHeader.WAVInvalid", "before the fmt chunk"},
+		{"ends inside a skipped chunk", append(append([]byte(nil), goodBytes[:12]...), append([]byte("LIST\xff\x00\x00\x00"), 1, 2, 3)...), "Decode->readHeader.WAVInvalid", "inside a chunk that is skipped"},
+		{"ADPCM", file{tag: 2, channels: 1, rate: 8000, bits: 4, block: 1, data: []byte{1, 2}}.bytes(), "Decode->readHeader->parseFormat.WAVInvalid", "not linear PCM"},
+		{"PCM of 12 bits", file{tag: 1, channels: 1, rate: 8000, bits: 12, block: 2, data: []byte{1, 2}}.bytes(), "Decode->readHeader->parseFormat.WAVInvalid", "8, 16, 24 or 32"},
+		{"float of 16 bits", file{tag: 3, channels: 1, rate: 8000, bits: 16, data: []byte{1, 2}}.bytes(), "Decode->readHeader->parseFormat.WAVInvalid", "32 or 64"},
+		{"no channels", file{tag: 1, channels: 0, rate: 8000, bits: 16, block: 2, data: []byte{1, 2}}.bytes(), "Decode->readHeader->parseFormat.WAVInvalid", "outside what a stream takes"},
+		{"nine channels", file{tag: 1, channels: 9, rate: 8000, bits: 16, data: make([]byte, 18)}.bytes(), "Decode->readHeader->parseFormat.WAVInvalid", "outside what a stream takes"},
+		{"rate 0", file{tag: 1, channels: 1, rate: 0, bits: 16, data: []byte{1, 2}}.bytes(), "Decode->readHeader->parseFormat.WAVInvalid", "outside what a stream takes"},
+		{"wrong block size", file{tag: 1, channels: 2, rate: 8000, bits: 16, block: 3, data: make([]byte, 12)}.bytes(), "Decode->readHeader->parseFormat.WAVInvalid", "size of a frame"},
 		{"short extensible", func() []byte {
 			f := file{tag: 1, channels: 1, rate: 8000, bits: 16, data: []byte{1, 2}}
 			b := f.bytes()
 			b[20], b[21] = 0xFE, 0xFF // the tag of the fmt chunk becomes WAVE_FORMAT_EXTENSIBLE, and the chunk is too short
 			return b
-		}(), "Decode->parseFormat.WAVInvalid", "extensible"},
+		}(), "Decode->readHeader->parseFormat.WAVInvalid", "extensible"},
 		{"no frame", file{tag: 1, channels: 2, rate: 8000, bits: 16, data: []byte{1, 2, 3}}.bytes(), "Decode->format.decode.WAVInvalid", "no frame"},
 		{"fmt chunk of 4 bytes", func() []byte {
 			b := append([]byte("RIFF\x00\x00\x00\x00WAVE"), chunk("fmt ", []byte{1, 0, 1, 0})...)
 			return b
-		}(), "Decode.WAVInvalid", "size that no WAV file has"},
+		}(), "Decode->readHeader.WAVInvalid", "size that no WAV file has"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -232,12 +252,12 @@ func TestDecodeReaderFailuresHaveTheirRoutes(t *testing.T) {
 		r     io.Reader
 		route string
 	}{
-		{"header", context.Background(), io.MultiReader(iotest.ErrReader(boom)), "Decode.WAVReadFailed"},
-		{"chunk header", context.Background(), io.MultiReader(bytes.NewReader(good[:12]), iotest.ErrReader(boom)), "Decode.WAVReadFailed"},
-		{"fmt chunk", context.Background(), io.MultiReader(bytes.NewReader(good[:12+8+4+8]), iotest.ErrReader(boom)), "Decode.WAVReadFailed"},
-		{"skipped chunk", context.Background(), io.MultiReader(bytes.NewReader(good[:12+8+2]), iotest.ErrReader(boom)), "Decode.WAVReadFailed"},
+		{"header", context.Background(), io.MultiReader(iotest.ErrReader(boom)), "Decode->readHeader.WAVReadFailed"},
+		{"chunk header", context.Background(), io.MultiReader(bytes.NewReader(good[:12]), iotest.ErrReader(boom)), "Decode->readHeader.WAVReadFailed"},
+		{"fmt chunk", context.Background(), io.MultiReader(bytes.NewReader(good[:12+8+4+8]), iotest.ErrReader(boom)), "Decode->readHeader.WAVReadFailed"},
+		{"skipped chunk", context.Background(), io.MultiReader(bytes.NewReader(good[:12+8+2]), iotest.ErrReader(boom)), "Decode->readHeader.WAVReadFailed"},
 		{"data chunk", context.Background(), io.MultiReader(bytes.NewReader(good[:len(good)-6]), iotest.ErrReader(boom)), "Decode.WAVReadFailed"},
-		{"canceled context", canceled, bytes.NewReader(good), "Decode.WAVReadFailed"},
+		{"canceled context", canceled, bytes.NewReader(good), "Decode->readHeader.WAVReadFailed"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

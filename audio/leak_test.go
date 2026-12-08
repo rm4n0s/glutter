@@ -73,6 +73,24 @@ func TestLeaksStreamsAndDevices(t *testing.T) {
 				}
 			}
 		}},
+		{"decoders that are played and closed", func(t *testing.T, tester *gluttertest.Tester, sys *audio.System) func() {
+			// Step 78.1: each stream of Play has a goroutine, which Close ends; a sound that ends closes its decoder by itself.
+			dev, err := sys.OpenPlayback(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			td := tester.Audio().Playback()
+			buf := make([]float32, 2*480)
+			return func() {
+				for i := 0; i < 10; i++ {
+					long := dev.Play(&testDecoder{format: audio.Format{Rate: 44100, Channels: 2}, frames: 1 << 40})
+					short := dev.Play(&testDecoder{format: audio.Format{Rate: 22050, Channels: 1}, frames: 300}, audio.PlayOpts{Loop: i%2 == 0})
+					td.PullInto(buf)
+					long.Close()
+					short.Close()
+				}
+			}
+		}},
 		{"a capture that is read", func(t *testing.T, tester *gluttertest.Tester, sys *audio.System) func() {
 			dev, err := sys.OpenCapture(context.Background())
 			if err != nil {

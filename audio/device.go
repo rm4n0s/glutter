@@ -102,7 +102,11 @@ func (d *Device) NewCallbackStream(format Format, fill func(out []float32)) *Str
 }
 
 func (d *Device) addStream(format Format, fill func(out []float32)) *Stream {
-	st := &Stream{dev: d, format: format, devFormat: d.format, fill: fill, gain: 1}
+	return d.addStreamWith(format, fill, nil)
+}
+
+func (d *Device) addStreamWith(format Format, fill func(out []float32), p *player) *Stream {
+	st := &Stream{dev: d, format: format, devFormat: d.format, fill: fill, player: p, gain: 1}
 	if d.kind == Playback {
 		st.conv = audiocvt.NewConverter(format.Rate, format.Channels, d.format.Rate, d.format.Channels)
 	} else {
@@ -165,7 +169,8 @@ func (d *Device) Resume() error {
 	return nil
 }
 
-// Close ends the device and its streams. When it returns no more of the app's callbacks run. It may be called more than once.
+// Close ends the device and its streams. When it returns no more of the app's callbacks run, and the goroutines of the decoders it
+// played have ended. It may be called more than once.
 //
 // Flutter: no counterpart
 func (d *Device) Close() error {
@@ -185,6 +190,11 @@ func (d *Device) Close() error {
 			st.closed = true
 			st.conv.Clear()
 			st.mu.Unlock()
+		}
+		for _, st := range *cur {
+			if st.player != nil {
+				st.player.end()
+			}
 		}
 	}
 	d.sys.forget(d)

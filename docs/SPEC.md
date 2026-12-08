@@ -4224,6 +4224,7 @@ func (d *Device) Kind() DeviceKind; Format() Format; State() DeviceState
 func (d *Device) AddListener(fn func()) (remove func())  // the state changed (UI thread)
 func (d *Device) NewStream(format Format) *Stream        // playback: the format Put takes; capture: the format Get gives
 func (d *Device) NewCallbackStream(format Format, fill func(out []float32)) *Stream
+func (d *Device) Play(dec Decoder, opts ...PlayOpts) *Stream // a goroutine of the stream reads the decoder ahead (step 78.1)
 func (d *Device) SetGain(g float64); Gain() float64
 func (d *Device) Pause() error; Resume() error; Close() error
 
@@ -4233,6 +4234,15 @@ func (st *Stream) Queued() time.Duration
 func (st *Stream) Flush()                      // the last frames are played out too (see below)
 func (st *Stream) SetGain(g float64); SetSpeed(ratio float64); Clear(); Close()
 func (st *Stream) Gain() float64; Speed() float64; Format() Format
+
+type Decoder interface {                       // step 78.1
+	Format() Format
+	Read(out []float32) (frames int, err error) // whole frames, io.EOF at the end
+	SeekFrame(frame int64) error
+	Frames() int64                              // -1 when not known
+	Close() error
+}
+type PlayOpts struct { Ahead time.Duration; Loop bool; LoopStart int64; OnError func(err error) }
 ```
 
 **Data:**
@@ -4247,6 +4257,12 @@ func (st *Stream) Gain() float64; Speed() float64; Format() Format
 - The list of devices changes on the UI thread.
 
 **Lifecycle:** on Android, playback pauses when the app is hidden (`DeviceOpts.PauseInBackground`, true by default there).
+
+**Decided in step 78.1** (decoders that stream, the first step of M78): a sound file is read as it plays, not held whole (three minutes of stereo music at 44.1 kHz is 63 MB of float32).
+- **`audio.Decoder`** is the interface of a source of decoded sound: `Format`, `Read` (whole frames, at least one unless it returns an error, `io.EOF` with the last frames or after them), `SeekFrame` (a method named `Seek` would have to be `io.Seeker`'s, which `go vet` checks), `Frames` (-1 when not known) and `Close`. They are called on the goroutine of the stream, one at a time, never on the UI thread.
+- **`Device.Play(dec, opts...)`** makes a stream of the decoder's format and starts a goroutine of the stream (`errors.Async` is called in `Play`, before the `go` statement) that fills it to `PlayOpts.Ahead` (250 ms by default, at least 20 ms) in reads of at most 4,096 frames into a buffer made once, and then waits. The audio thread wakes it, with a send that never waits on a channel of one, when less than half of `Ahead` is queued after a mix; so a steady playback allocates nothing and wakes the goroutine about once in `Ahead/2`. `PlayOpts.Loop` seeks to `LoopStart` at each `io.EOF` and goes on reading into the same stream, so a loop has no gap and no repeated frame; a sound that does not loop is flushed at its end (its last frames play out). The stream owns the decoder: the goroutine closes it when it ends (the end of the sound, an error, or the stream or its device closed), and `Stream.Close` and `Device.Close` return once the goroutine has ended. A played stream has the gain, speed and `Clear` of any stream, and no `Put` (`AudioStreamWrongKind`).
+- **Errors.** An error of `Read`, `SeekFrame` or `Close` is returned untouched by the goroutine's work and given to `PlayOpts.OnError` on the UI thread (through the binding's `Post`), or to the binding's error reporter when it is nil; the stream plays what it has and gets no more. Its route begins at `Play`: `Device.Play->Device.Play.func1->Stream.play->Stream.feed->...->Tag`. Two tags are the stream's own: `AudioDecoderStalled` (a `Read` that returned no frames and no error) and `AudioLoopEmpty` (a loop over no frames: `LoopStart` at or past the end).
+- **`audio/wav`** has `NewDecoder(ctx, r io.ReadSeeker)`, which reads the header (the context ends the reading of the header, as for `Decode`; `ctx` first, as everything that does I/O) and then the samples as they are asked for, with `SeekFrame` (`WAVSeekOutOfRange`) and `Close`, which closes `r` when it is an `io.Closer` (`WAVCloseFailed`); the data chunk is cut to the end of the file, measured with a seek. `Decode` and the decoder share the reading of the header (`readHeader`) and of the samples, so they give the same samples.
 
 | Platform | Backend |
 |---|---|
