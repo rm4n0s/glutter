@@ -1784,3 +1784,29 @@ its own (`drawer.call`, 13%); the explicit renderer draws a glyph from `gpu.Mask
 of a page of the atlas into one call. Chrome on Android, which has WebGPU, takes the cheaper path; Firefox takes the dearer one,
 and WebAssembly on a phone's CPU multiplies both. Step 77.2 gives `gles` the glyph path of the explicit renderer; step 77.3 paints
 a viewport's content at whole device pixels (the owner's choice, as browsers do), so that the kept frame moves on a phone too.
+
+## `gles` and `webgl` draw a glyph from the glyph cache (step 77.2)
+
+Step 77.1 found that a frame that draws a screenful of text costs `gles`, the renderer of `webgl` (a browser without WebGPU, such
+as Firefox for Android), twice what it costs the explicit renderer. Three changes bring it level. A glyph that the text engine
+shares (`gpu.Command.Ink`) under a rectangle clip is drawn from `gpu.MaskCache.Glyph`, found by its identity with no hash of its
+outline, with the plain spec, and the pixels of the clip are worked out once for the glyphs that share it (the explicit renderer's
+`drawGlyph` of step 73.4); a glyph under a clip that is not a rectangle is still a path mask. `intern` compares a spec with the one it
+gave last before it hashes it, in both renderers. And an item joins the last draw call of its state up to six calls back when the
+calls it passes do not overlap it (the explicit renderer's `addItems`), so that the rows of a list, a box and a text each, are two
+draw calls and not two a row: a call costs `gles` the pointers of its attributes, as GLES 3.0 and WebGL 2 have no base instance, and
+in WebAssembly those are calls into JavaScript. `RendererOpts.KeepOrder` draws in the order of the scene, which
+`TestGLESReorderedFramesAreFramesInOrder` compares pixel for pixel.
+
+The native app on a headless sway whose output is 1080x2400 at scale 2.625, the list that scrolls by 7 logical pixels (18.375 device
+pixels, a full redraw), CPU time of a frame in ms, three runs each, one session:
+
+| | Step 77.1 | The glyph path | And the draw calls | `vulkan` |
+|---|---|---|---|---|
+| A step of 7 | 3.42 to 3.71 | 2.49 to 2.61 | 1.76 to 1.88 | 1.71 to 1.84 |
+| A step of 8 (21 device pixels, the kept frame moves) | 1.75 to 1.80 | 1.67 to 1.76 | 1.63 to 1.76 | 1.48 to 1.56 |
+
+The pages at a pixel ratio of 2.625 on this machine's GPU (`DESKTOP=1 benchmarks/ui/androidweb.sh`, WebGL 2, frames a second, two
+runs), step 77.1 and this step: the list that scrolls 201 to 203 → 503 to 548 in Chromium and 186 → 456 to 463 in Firefox, whose
+time of a frame in WebAssembly went from 5.2 to 2.0 ms; the 480 changing texts 21 to 39 → 46 to 50 and 36 → 45; the 2,000 texts 905
+to 907 → 953 to 954 and 802 to 844 → 866 to 876. The goldens of `gles` and `webgl` are the same pixels.

@@ -166,8 +166,9 @@ type frameBuilder struct {
 	reasons map[string]bool
 	// specs interns the paint specs of the frame.
 	specs map[gpu.PaintSpec]*gpu.PaintSpec
-	// zeroSpec is the interned zero spec (plainSpec), nil until a frame asks for it.
-	zeroSpec *gpu.PaintSpec
+	// zeroSpec is the interned zero spec (plainSpec), nil until a frame asks for it; lastSpec is the spec that intern gave
+	// last, so that a run of commands with one paint hashes nothing.
+	zeroSpec, lastSpec *gpu.PaintSpec
 	// seq numbers the draw calls that read the pixels under them, which are never merged.
 	seq int
 	// layers are the groups being drawn, innermost last; culled is the depth of a group with
@@ -250,7 +251,7 @@ func (b *frameBuilder) reset(w, h int, skip bool, res *resources) {
 	// grow the table for ever.
 	if len(b.specs) > maxInternedSpecs || b.res != res {
 		clear(b.specs)
-		b.zeroSpec = nil
+		b.zeroSpec, b.lastSpec = nil, nil
 	}
 	clear(b.reasons)
 	b.w, b.h, b.skip, b.res = w, h, skip, res
@@ -290,7 +291,12 @@ func (b *frameBuilder) plainSpec() *gpu.PaintSpec {
 
 // intern returns the one PaintSpec that equals sp.
 func (b *frameBuilder) intern(sp *gpu.PaintSpec) *gpu.PaintSpec {
+	// The commands of a run share a paint: comparing with the last spec is cheaper than hashing its floats (step 77.2).
+	if b.lastSpec != nil && *b.lastSpec == *sp {
+		return b.lastSpec
+	}
 	if p, ok := b.specs[*sp]; ok {
+		b.lastSpec = p
 		return p
 	}
 	if b.specs == nil {
@@ -299,6 +305,7 @@ func (b *frameBuilder) intern(sp *gpu.PaintSpec) *gpu.PaintSpec {
 	p := new(gpu.PaintSpec)
 	*p = *sp
 	b.specs[*p] = p
+	b.lastSpec = p
 	return p
 }
 

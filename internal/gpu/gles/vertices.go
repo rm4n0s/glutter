@@ -41,6 +41,6 @@ func (s *shapeContext) vertices(op ui.OpDrawVertices) (bool, error) {
 		return true, nil
 	}
 	key.paint, key.mode, key.hasColors, key.atTexture, key.clipRect = info.color, int32(mode), len(colors) > 0, atTexture, s.clip
-	s.b.frame.add(key, floats, len(floats)/gpu.VertexFloats)
+	s.b.frame.add(key, floats, len(floats)/gpu.VertexFloats, bounds)
 	return true, nil
 }

@@ -149,3 +149,37 @@ func TestGLESScrolledFramesAreWholeFrames(t *testing.T) {
 		return nil
 	})
 }
+
+// TestGLESReorderedFramesAreFramesInOrder: the frames of a list that scrolls and of one where a part changes, whose items join
+// earlier draw calls that they overlap none of on the way (step 77.2), have the pixels of the same frames drawn in the order of the
+// scene (KeepOrder), in fewer draw calls.
+func TestGLESReorderedFramesAreFramesInOrder(t *testing.T) {
+	scenes := append(gputest.ScrollFrames(60, partialText()), gputest.PartialFrames(60, partialText())...)
+	size := ui.Size{Width: gputest.PartialWidth, Height: gputest.PartialHeight}
+	onDisplaySized(t, size, 10*time.Minute, func(h gpu.SurfaceHandle, w, ht int) error {
+		if w != gputest.PartialWidth || ht != gputest.PartialHeight {
+			return errors.New(tagTestWindowSize, "the window does not have the size asked for", "width", w, "height", ht)
+		}
+		reordered, err := drawFrames(h, w, ht, RendererOpts{}, scenes)
+		if err != nil {
+			return err
+		}
+		inOrder, err := drawFrames(h, w, ht, RendererOpts{KeepOrder: true}, scenes)
+		if err != nil {
+			return err
+		}
+		fewer := 0
+		for i := range reordered {
+			if reordered[i].stats.Batches < inOrder[i].stats.Batches {
+				fewer++
+			}
+			if !bytes.Equal(reordered[i].pix, inOrder[i].pix) {
+				t.Errorf("frame %d differs from the frame drawn in order: %s", i, pixDiff(reordered[i].pix, inOrder[i].pix, w))
+			}
+		}
+		if fewer < len(reordered)/2 {
+			t.Errorf("only %d of %d frames have fewer draw calls than in order", fewer, len(reordered))
+		}
+		return nil
+	})
+}

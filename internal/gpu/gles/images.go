@@ -100,7 +100,7 @@ func (s *shapeContext) imageEncoder(info paintInfo, entry *imageEntry, p *ui.Pai
 		Quality: p.FilterQuality(), Levels: entry.levels,
 		Emit: func(in *gpu.ImageInstance, covers image.Rectangle) {
 			if key, ok := s.key(pipeImage, info, entry.tex, covers); ok {
-				s.b.frame.add(key, in[:], 1)
+				s.b.frame.add(key, in[:], 1, covers)
 			}
 		},
 	}

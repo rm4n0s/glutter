@@ -104,8 +104,12 @@ type frameBuilder struct {
 	skipping int
 	// reasons are the unsupported features seen, to count each once.
 	reasons map[string]bool
-	// specs interns the paint specs of the frame.
-	specs map[paintSpec]*paintSpec
+	// specs interns the paint specs of the frame; zeroSpec is the one of a paint without a shader or a filter (plainSpec), and
+	// lastSpec the one that intern gave last, so that a run of commands with one paint hashes nothing.
+	specs              map[paintSpec]*paintSpec
+	zeroSpec, lastSpec *paintSpec
+	// glyphClip is the clip of the last glyph that drawGlyph drew.
+	glyphClip glyphClip
 	// seq numbers the draw calls that read the pixels under them, which are never
 	// merged.
 	seq int
@@ -144,7 +148,9 @@ func (b *frameBuilder) reset(w, h int, skip bool, res *resources) {
 	// grow the table for ever.
 	if len(b.specs) > maxInternedSpecs || b.res != res {
 		clear(b.specs)
+		b.zeroSpec, b.lastSpec = nil, nil
 	}
+	b.glyphClip = glyphClip{}
 	clear(b.reasons)
 	b.w, b.h, b.skip, b.res = w, h, skip, res
 	b.part = image.Rect(0, 0, w, h)
@@ -321,9 +327,13 @@ func (b *frameBuilder) command(c *gpu.Command) error {
 	}
 	var drawn bool
 	var err error
-	if len(b.boxes) > 1 && len(b.layers) == 0 {
+	switch {
+	case len(b.boxes) > 1 && len(b.layers) == 0:
 		drawn, err = b.drawInBoxes(*c)
-	} else {
+	case c.Ink != nil && !gpu.HasPerspective(&c.Transform):
+		// A glyph of a paragraph, from the glyph cache (step 77.2).
+		drawn, err = b.drawGlyph(c)
+	default:
 		drawn, err = b.draw(*c)
 	}
 	if err != nil {
@@ -619,7 +629,7 @@ func (s *shapeContext) encoder(info paintInfo) *gpu.ShapeEncoder {
 		Paint: gpu.ShapePaint{Color: info.color, Antialias: info.aa},
 		Emit: func(in *instance, covers image.Rectangle) {
 			if key, ok := s.key(pipeShape, info, nil, covers); ok {
-				s.b.frame.add(key, in[:], 1)
+				s.b.frame.add(key, in[:], 1, covers)
 			}
 		},
 	}

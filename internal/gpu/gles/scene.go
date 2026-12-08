@@ -100,6 +100,7 @@ func (r *Renderer) buildScene(scene *ui.Scene, w, h int, sd sceneDraw) (*layerCa
 	b := &r.builder
 	b.reset(w, h, r.skip, r.res)
 	b.gpuDev, b.textures, b.log = r.gpuDev, r.textures, r.log
+	b.frame.keepOrder = r.keepOrder
 	switch {
 	case len(sd.boxes) > 1:
 		if err := b.startBoxes(sd.boxes, r.bg); err != nil {

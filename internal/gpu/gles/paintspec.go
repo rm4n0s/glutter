@@ -22,7 +22,12 @@ type paintSpec = gpu.PaintSpec
 
 // intern returns the one paintSpec that equals sp.
 func (b *frameBuilder) intern(sp *paintSpec) *paintSpec {
+	// The commands of a run share a paint: comparing with the last spec is cheaper than hashing its floats (step 77.2).
+	if b.lastSpec != nil && *b.lastSpec == *sp {
+		return b.lastSpec
+	}
 	if p, ok := b.specs[*sp]; ok {
+		b.lastSpec = p
 		return p
 	}
 	if b.specs == nil {
@@ -31,6 +36,7 @@ func (b *frameBuilder) intern(sp *paintSpec) *paintSpec {
 	p := new(paintSpec)
 	*p = *sp
 	b.specs[*p] = p
+	b.lastSpec = p
 	return p
 }
 

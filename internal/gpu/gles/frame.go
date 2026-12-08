@@ -75,29 +75,55 @@ type drawCall struct {
 	callKey
 	first, count int // the items, in the pipeline's data
 	// rect is the pixels of the surface that a layer covers, for opBeginLayer and
-	// opComposite.
+	// opComposite, and that the items of an opDraw cover (frame.add).
 	rect image.Rectangle
 }
 
-// frame is the instances, vertices and draw calls of one frame.
+// frame is the instances, vertices and draw calls of one frame. keepOrder is RendererOpts.KeepOrder.
 type frame struct {
-	data  [numPipelines][]float32
-	calls []drawCall
+	data      [numPipelines][]float32
+	calls     []drawCall
+	keepOrder bool
 }
 
 // items returns the number of items of the pipeline.
 func (f *frame) items(p pipeline) int { return len(f.data[p]) / itemFloats[p] }
 
-// add appends count items, whose floats are given, as part of the last draw call
-// when it has the same state, else as a new one.
-func (f *frame) add(key callKey, floats []float32, count int) {
+// maxLookBack is how many draw calls an item may pass to join one of the same state.
+const maxLookBack = 6
+
+// add appends count items, whose floats are given, which cover the pixels covers. They join the last draw call of the same
+// state that they can: an item may be drawn before the calls after it, as long as it overlaps none of them, so that a list whose
+// rows have a picture and a text is two draw calls, not two for each row. A call costs gles the pointers of its attributes
+// (there is no base instance in GLES 3.0 or WebGL 2), which in WebAssembly are calls into JavaScript. This is the explicit
+// renderer's addItems (step 77.2).
+func (f *frame) add(key callKey, floats []float32, count int, covers image.Rectangle) {
 	first := f.items(key.pipe)
-	if n := len(f.calls); n > 0 && key.seq == 0 && key.op == opDraw && f.calls[n-1].callKey == key {
-		f.calls[n-1].count += count
-	} else {
-		f.calls = append(f.calls, drawCall{callKey: key, first: first, count: count})
-	}
 	f.data[key.pipe] = append(f.data[key.pipe], floats...)
+	sc := image.Rect(key.scissor[0], key.scissor[1], key.scissor[0]+key.scissor[2], key.scissor[1]+key.scissor[3])
+	covers = covers.Inset(-1).Intersect(sc)
+	if key.seq == 0 && key.op == opDraw {
+		far := maxLookBack
+		if f.keepOrder {
+			far = 1
+		}
+		for i := len(f.calls) - 1; i >= 0 && i >= len(f.calls)-far; i-- {
+			c := &f.calls[i]
+			if c.op != opDraw || c.seq != 0 {
+				break
+			}
+			// The items of a call are side by side in the data of its pipeline.
+			if c.pipe == key.pipe && c.first+c.count == first && c.callKey == key {
+				c.count += count
+				c.rect = c.rect.Union(covers)
+				return
+			}
+			if c.rect.Overlaps(covers) {
+				break
+			}
+		}
+	}
+	f.calls = append(f.calls, drawCall{callKey: key, first: first, count: count, rect: covers})
 }
 
 // callsOf counts the draw calls of a pipeline.

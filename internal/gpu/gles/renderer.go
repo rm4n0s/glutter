@@ -40,6 +40,9 @@ type RendererOpts struct {
 	// NoKeptCommands flattens every picture of every frame, where a picture of the last frame drawn again under a translation by
 	// whole pixels may otherwise have its commands moved (gpu.KeptCommands, step 73.2). The tests compare the two.
 	NoKeptCommands bool
+	// KeepOrder draws every item in its place in the order of the scene, where an item may otherwise join an earlier draw call that it
+	// passes no overlapping draw for (step 77.2). The tests compare the two.
+	KeepOrder bool
 	// NoScroll draws the part of a frame that changed, where a frame of Partial whose only change is that the pictures in one clip
 	// moved by whole pixels may otherwise move the pixels of the last frame and draw what came into view (gpu.FindScroll, step
 	// 73.2). The tests compare the two.
@@ -100,6 +103,7 @@ type Renderer struct {
 	damage     bool          // RendererOpts.Damage
 	partial    bool          // RendererOpts.Partial
 	noKept     bool          // RendererOpts.NoKeptCommands
+	keepOrder  bool          // RendererOpts.KeepOrder
 	noScroll   bool          // RendererOpts.NoScroll
 	reject     bool          // RendererOpts.RejectSoftware
 	closed     bool
@@ -206,6 +210,7 @@ func newRenderer(open func(gpu.SurfaceHandle) (*Context, *Surface, error), opts 
 		damage:     len(opts) == 1 && opts[0].Damage,
 		partial:    o.Partial,
 		noKept:     o.NoKeptCommands,
+		keepOrder:  o.KeepOrder,
 		noScroll:   o.NoScroll,
 		bg:         bg,
 		reject:     len(opts) == 1 && opts[0].RejectSoftware,

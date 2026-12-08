@@ -50,7 +50,7 @@ func (s *shapeContext) pathMask(op ui.DisplayOp, p *ui.Paint) (bool, error) {
 		if !ok {
 			continue
 		}
-		s.b.frame.add(key, in[:], 1)
+		s.b.frame.add(key, in[:], 1, image.Rect(t.X0, t.Y0, t.X1, t.Y1))
 	}
 	return true, nil
 }

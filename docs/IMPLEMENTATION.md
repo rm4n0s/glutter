@@ -6507,3 +6507,320 @@ This milestone is for the Linux machine. On 2026-12-07 the owner asked why wasm 
 **Tests:** none new; every suite of rule 8.
 **Proof:** none. **Manual checks:** none new.
 **Done when:** the default "Done when". Release **1.22** (`v1.22.0` on the commit of `step-77.4`), and M77 is published.
+
+## M78: MP3 and Ogg Vorbis (1.23)
+
+This milestone is for the Linux machine, after M77. On 2026-12-08 the owner asked for MP3 and Ogg support. SPEC §28.3 said until now that an app decodes other codecs than WAV itself; this milestone changes that decision (a new D-row in SPEC §2, and §28.3). The choices taken (the recommended ones): both decoders are plain Go in Glutter, ported, not dependencies (`CLAUDE.md` allows no new one): MP3 from dr_mp3 of dr_libs (public domain or MIT No Attribution; itself derived from minimp3, CC0), Ogg Vorbis from stb_vorbis (public domain or MIT), the decoders that SDL_mixer uses, so that SDL 3 stays the reference of `audio` (D32). They run on every platform, the web included: a browser's `decodeAudioData` answers through a promise, which the UI goroutine never waits for (SPEC §23.3), and the same decoder everywhere gives the same samples everywhere. Ogg Opus is not in this milestone (a stream of it is refused with its own tag, and is a milestone of its own if it is wanted). M79, after it, is the Mac's.
+
+### 78.1 Decoders that stream, and a stream that plays them
+
+**Goal:** a decoded sound plays without being held whole in memory: three minutes of stereo music at 44.1 kHz is 63 MB of float32, too much for a phone or a page.
+**Why:** `audio/wav` gives the whole file as `[]float32`; MP3 and Ogg files are mostly music, which is long.
+**Read:** SPEC §28.3; `audio/stream.go`, `audio/device.go`, `audio/wav/wav.go`; SDL 3's `SDL_AudioStream` (`reference/sdl`, `src/audio/SDL_audiocvt.c`: `SDL_PutAudioStreamData` and its callback).
+**Tasks:**
+1. `audio.Decoder`, an interface: `Format() Format`, `Read(out []float32) (frames int, err error)` (whole frames, `io.EOF` at the end), `Seek(frame int64) error`, `Frames() int64` (-1 when not known), `Close() error`.
+2. `Device.Play(dec Decoder, opts PlayOpts) *Stream`: a stream that a goroutine of its own fills from the decoder a little ahead of the device (a quarter of a second by default, `PlayOpts.Ahead`), with `PlayOpts.Loop` (from frame 0 again, or from `PlayOpts.LoopStart`), and the gain and speed of any stream; `Stream.Close` stops the goroutine and closes the decoder. The decoder's errors go to `PlayOpts.OnError` on the UI thread, through `errors.Async` (CLAUDE.md, "Goroutines"). A steady playback allocates nothing.
+3. `audio/wav`: `NewDecoder(r io.ReadSeeker) (*Decoder, error)`, which reads the samples as it is asked for them; `Decode` and `DecodeBytes` stay as they are.
+4. SPEC §28.3: the interface, `Play`, the goroutine, and the errors with their tags and routes.
+**Tests:** `audio`: a decoder of a sine of known frames played into the fake device (`gluttertest`'s `Tester.Audio()`): every frame arrives in order, a loop has no gap and no repeated frame at the seam, `Close` ends the goroutine (a leak test), an error of the decoder reaches `OnError` with its route; `AllocsPerRun` of a steady fill is 0. `wav`: the decoder and `DecodeBytes` give the same samples for every file of its tests, and `Seek` lands on the frame asked for.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 78.2 `audio/mp3`
+
+**Goal:** an MP3 file decodes to the samples that a reference decoder gives, as a whole (`Decode`, `DecodeBytes`) or as an `audio.Decoder`.
+**Why:** the owner's request.
+**Read:** `reference/dr_libs/dr_mp3.h` (fetched by `scripts/fetch-reference.sh`, pinned to a commit; add it there with its license); SDL_mixer's use of it, for the choices (`reference/sdl_mixer`, `src/codecs/music_mp3.c` or its decoder of the same name, if fetched); `internal/meshopt` (how a ported C library is laid out and credited).
+**Tasks:**
+1. `scripts/fetch-reference.sh` fetches dr_libs at a pinned commit; `third_party/dr_libs/LICENSE` and a NOTICE entry; each ported file says that it comes from `dr_mp3.h` and that it is changed.
+2. `audio/mp3`, plain Go: MPEG-1, 2 and 2.5, Layers I, II and III (as dr_mp3 decodes them), mono and stereo (joint, intensity and mid-side), every bit rate with the free format, CRC skipped; the frames found by their sync words, an ID3v2 tag at the start and an ID3v1 or APE tag at the end skipped; the Xing or Info header with LAME's encoder delay and padding, so that the samples are exactly those that were encoded (gapless); `Frames` from that header or -1; `Seek` by scanning the frames from the nearest one before (a table of frame offsets made as it goes), with the decoder's reservoir warmed by the frames before the one asked for, as dr_mp3 does.
+3. `Decode(ctx, r)`, `DecodeBytes(data)` into an `Audio` (as `audio/wav`'s, with the bit rate and the MPEG version and layer), and `NewDecoder(r io.ReadSeeker)`; the errors `MP3Invalid` (with a `reason`) and `MP3ReadFailed`, each with a route test; a file that lies (a frame length past the end, a header that changes the rate in the middle) ends where it can be read, as dr_mp3 does, and never panics.
+4. Test files in `audio/mp3/testdata`: short sounds made from numbers (sines, a sweep, noise, silence; no recording of anyone), encoded by `ffmpeg` with LAME at several rates and modes (CBR 32 to 320 kbit/s, VBR, mono, joint stereo, 8 to 48 kHz, MPEG-2 and 2.5, a Layer II file), with the PCM that `ffmpeg`'s own decoder gives each; `go generate ./audio/mp3` remakes them with the command in a comment and fails with `MP3GenFFmpegMissing` without `ffmpeg`. The files are a few hundred KB in all.
+**Tests:** `mp3`: each test file against `ffmpeg`'s PCM within the tolerance of the standard's "full accuracy" test (ISO/IEC 11172-4: an RMS difference under 2^-15 / sqrt(12) of full scale, no sample off by more than 2^-14), table-driven; the gapless files have exactly the frames that were encoded; `Seek` to 20 frames of each file gives what `Decode` gives from there; the decoder and `Decode` agree; truncated and corrupted files (a fuzz test, `FuzzDecode`, seeded with the test files) never panic and end with `MP3Invalid` or the samples before the damage; the route of each tag. A benchmark: seconds of sound decoded per second of CPU, natively and under Node (`scripts/test-wasm.sh -bench`).
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 78.3 `audio/ogg`: Ogg Vorbis
+
+**Goal:** an Ogg Vorbis file decodes to the samples that a reference decoder gives, as a whole or as an `audio.Decoder`.
+**Why:** the owner's request; most `.ogg` files are Vorbis (games use it for music and effects).
+**Read:** `reference/stb/stb_vorbis.c` (fetched by `scripts/fetch-reference.sh`, pinned; add it with its license); the Vorbis I specification (xiph.org, for the names of the parts) and RFC 3533 (Ogg).
+**Tasks:**
+1. `scripts/fetch-reference.sh` fetches stb at a pinned commit; `third_party/stb/LICENSE` and a NOTICE entry; each ported file says that it comes from `stb_vorbis.c` and that it is changed.
+2. `audio/ogg`, plain Go: Ogg pages (capture pattern, the CRC checked, lacing, packets across pages, continued and lost pages), the first logical stream that is Vorbis (a file with an Opus or a FLAC stream and no Vorbis one fails with `OggCodecUnsupported`, which names the codec), the three headers of Vorbis I (codebooks with their lookup types 1 and 2, floors 0 and 1, residues 0, 1 and 2, mappings with coupling, modes), the inverse MDCT and the windows, 1 to 8 channels in Vorbis's order turned into SDL's; chained streams (a new rate or channel count ends the first: `Decode` reads the first chain, the decoder reports the change with `OggFormatChanged`); `Frames` from the granule position of the last page (read with a seek to the end when the reader seeks) or -1; `Seek` by bisection on the granule positions of the pages, as stb_vorbis does, then decoding to the frame asked for. The comment header's tags (`TITLE`, `ARTIST`, `LOOPSTART` and `LOOPLENGTH`, which games use for a music's loop) in `Audio.Tags` and `Decoder.Tags()`.
+3. `Decode(ctx, r)`, `DecodeBytes(data)`, `NewDecoder(r io.ReadSeeker)`; the errors `OggInvalid` (with a `reason`), `OggReadFailed`, `OggCodecUnsupported`, `OggFormatChanged`, each with a route test; never a panic on a file that lies.
+4. Test files in `audio/ogg/testdata`, made as those of 78.2 (sounds from numbers, `ffmpeg` with libvorbis at qualities -1 to 10, mono to 5.1, 8 to 96 kHz, a chained file, a file with `LOOPSTART`), with `ffmpeg`'s PCM; `go generate ./audio/ogg` remakes them (`OggGenFFmpegMissing` without it).
+**Tests:** `ogg`: each file against `ffmpeg`'s PCM within 2^-14 of full scale for every sample (Vorbis decoders differ only by the rounding of floats), table-driven; the frames of each file exactly; the 5.1 file's channels in SDL's order; `Seek` against `Decode`; the decoder and `Decode` agree; the chained file; the tags; `FuzzDecode` seeded with the test files; a page with a bad CRC is skipped as stb_vorbis skips it; the route of each tag. A benchmark as in 78.2.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 78.4 MP3 and Ogg on every platform
+
+**Goal:** an MP3 and an Ogg file play on every platform this machine runs, through the platform's audio, with the samples that the decoders give.
+**Why:** the decoders are plain Go, but the playback of 78.1 runs a goroutine against each platform's audio thread, and WebAssembly and the emulator are the slow ones (SPEC §17: what is fixed or added is tested on every platform).
+**Read:** the audio tests of step 31.5 and 31.6 (`internal/platform/linux/pulse`, `internal/platform/windows/wasapi`, `internal/androidtest` `TestAudio`, `internal/platform/web/audiotest`), `examples/dev/android-audio`, `examples/game3d` (its WAV assets).
+**Tasks:**
+1. The playback tests of each platform, with one pattern for all (`-run PlaysAnMP3AndAnOgg`): a sine of 440 Hz in an MP3 and in an Ogg file, played with `Device.Play`, recorded from the sink's monitor (Linux, under `scripts/headless-audio.sh`; Windows under Wine, `winepulse` to the same server) or from the page's recording (Chromium, `audiotest`) or from the emulator's audio (`glutter-37-audio`), with the frequency and the level of the recording checked, and no gap longer than a quantum.
+2. `examples/game3d` plays its music from an Ogg file (made by `internal/genassets` from numbers as its WAV files are, then encoded with `ffmpeg`, which `go generate ./examples/game3d` needs from now on; the WAV of the music goes), so that an example uses a decoder on every platform; its test of the level's memory and frames is run again.
+3. The speed of the decoders under Node and on the emulator, and the CPU time of a steady playback, in `docs/PERFORMANCE.md`; a decoder that is slower than four times real time under Node is made faster in this step.
+**Tests:** the tests of task 1 on Linux (PulseAudio and ALSA), Windows (Wine), the web (Chromium; Firefox has no recording of a page's audio in its test), and the emulator; `examples/game3d`'s tests.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 78.4: `examples/game3d`'s music on a Windows PC, an Android phone and a phone's browser.
+**Done when:** the default "Done when".
+
+### 78.5 The codecs documented, and 1.23
+
+**Goal:** release 1.23 with the codecs.
+**Tasks:** `docs/GUIDE.md` (§21 "Audio": playing an MP3 or an Ogg file, a loop with `LOOPSTART`, a sound effect decoded whole with `DecodeBytes`), `README.md` ("What is new in 1.23"), SPEC §28.3 and its D-row with the speeds and the memory of 78.4.
+**Tests:** none new; every suite of rule 8.
+**Proof:** none. **Manual checks:** none new.
+**Done when:** the default "Done when". Release **1.23** (`v1.23.0` on the commit of `step-78.5`), and M78 is published.
+
+## M79: MP3 and Ogg on the Mac
+
+This milestone is for the agent on the owner's Mac (Apple silicon; rule 8 has the list "On a Mac"): the Linux machine cannot do it, and its agent stops before it. M78 is published first.
+
+### 79.1 MP3 and Ogg play on macOS and in the iOS Simulator
+
+**Goal:** the playback test of step 78.4 (`-run PlaysAnMP3AndAnOgg`) passes on macOS and in the Simulator, through their audio backends.
+**Why:** the decoders and `Device.Play` are plain Go that the Linux machine tested on Linux, Windows, the web and Android; macOS's and iOS's audio, and arm64's floats (a fused multiply-add can move a sample by a unit in the last place, as step 74.1 found in `vecmath`), only a Mac runs.
+**Read:** step 78.4 and its entry in `docs/IMPLEMENTED.md`; its Linux and Android tests; the audio backend and tests of macOS and iOS (their step of M31's port to the Mac).
+**Tasks:**
+1. `TestMacOSPlaysAnMP3AndAnOgg` and `iostest.TestIOSPlaysAnMP3AndAnOgg`, as the Android test does it (the recording of the Simulator's output, or of a loopback device on macOS, as the audio tests there do).
+2. The unit tests of `audio/mp3` and `audio/ogg` on arm64: if a sample is off the reference by more than the tolerance there, find whether a fused multiply-add is the cause (`float64()` of each product, as step 74.1 did) and fix the decoder, with a version.
+3. Record the results in `docs/MANUAL-CHECKS.md` § 78.4.
+**Tests:** the two tests, and the checks "On a Mac" of rule 8.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" with the checks "On a Mac". No version unless the library changes.
+
+## M80: Settings and app folders (1.24)
+
+This milestone is for the Linux machine, after M79. On 2026-12-08 the owner asked for what Flutter's two most used plugins give, `shared_preferences` and `path_provider`, which every app of the owner wrote for itself. Their API names and behavior are ported from flutter/packages (BSD-3-Clause, `reference/flutter_packages`, fetched by `scripts/fetch-reference.sh` as `cupertino_icons` is), so a Flutter developer finds them; their doc comments end with `// shared_preferences: <file> <Name>` and `// path_provider: <file> <Name>`, which `glutter-gen apicheck` accepts as it accepts `flutter_svg`'s. The data of each platform stays where Flutter's plugin of that platform keeps it, so that an app ported from Flutter finds the settings its users already have. macOS and iOS are M81, the Mac's.
+
+### 80.1 `pathprovider`: the folders of an app
+
+**Goal:** `pathprovider.Of(bc)` (and `pathprovider.ForApp(appID)` for code without a `BuildContext`) gives the folders of path_provider on every platform this machine runs.
+**Why:** an app needs a place for its files, its cache and its settings that the platform expects.
+**Read:** `reference/flutter_packages/packages/path_provider` (the platform interface and `path_provider_linux`, `_windows`, `_android`); the XDG Base Directory specification; SPEC §6 (platforms), §24 (Android), §25 (Windows); `desktop/` (how a service reaches the platform through the binding).
+**Tasks:**
+1. The API, with path_provider's names: `TemporaryDirectory`, `ApplicationSupportDirectory`, `ApplicationDocumentsDirectory`, `ApplicationCacheDirectory`, `DownloadsDirectory`, `LibraryDirectory` (Apple only), `ExternalStorageDirectory` and `ExternalCacheDirectories` (Android only); each takes a `ctx` and returns the path or an error. A folder that the platform has not is `PathUnavailable` (with the folder and the platform); one that cannot be made is `PathCreateFailed`.
+2. Linux: XDG (`XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_DOWNLOAD_DIR` of `user-dirs.dirs`), each with the app's id (`RunAppOpts.AppID`) as `path_provider_linux` makes it, created when asked for. Windows: the known folders (`SHGetKnownFolderPath` through `win32`: RoamingAppData, LocalAppData, Documents, Downloads) with the company and product of the executable's version resource as `path_provider_windows` does, else the app's id. Android: `Context.getFilesDir`, `getCacheDir`, `getExternalFilesDir` through the Java embedding (a method of its own, the `classes.dex` made again). The web: `PathUnavailable` for every folder (a page has no file system; `prefs` of 80.2 is how a page keeps data).
+3. `gluttertest`: `Tester.Paths()` gives folders under the test's temporary directory.
+**Tests:** `pathprovider`: the folders from tables of environments (XDG set, not set, relative values ignored as the specification says), the error routes; Wine: the known folders of the test prefix; the emulator: each folder exists and is writable by the app (`TestAndroidPathProviderFolders`); Node: every folder is `PathUnavailable`.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 80.2 `prefs`: the settings of an app
+
+**Goal:** `prefs.Async(bc)` (shared_preferences' `SharedPreferencesAsync`) and `prefs.WithCache(ctx, bc, opts)` (`SharedPreferencesWithCache`) keep booleans, integers, floats, strings and lists of strings, on every platform this machine runs, where Flutter's plugin keeps them.
+**Why:** the owner's apps each keep their settings their own way.
+**Read:** `reference/flutter_packages/packages/shared_preferences` (the platform interface, `shared_preferences_linux`, `_windows`, `_android`, `_web`); step 80.1.
+**Tasks:**
+1. The API, with shared_preferences' names and its `allowList` option; every call takes a `ctx`; `WithCache` reads everything once and answers from memory, writing through.
+2. Linux and Windows: a JSON file, `shared_preferences.json` in the folder of `ApplicationSupportDirectory`, as `shared_preferences_linux` and `_windows` write it (the same keys, the same JSON of each type), written to a temporary file in the same folder and renamed over the old one, so that a crash never leaves half a file; an unreadable file is `PrefsCorrupt` with its path, and the next write replaces it. Two processes of one app write in turn: the file is read again before each write (shared_preferences does not lock either; the documentation says so).
+3. Android: `android.content.SharedPreferences` through the Java embedding, under the name and the key prefix of `shared_preferences_android`'s legacy store, so that a Flutter app's data is read. The web: `localStorage`, with the `flutter.` prefix and the JSON encoding of `shared_preferences_web`; when the browser refuses (private mode, a full quota) `PrefsUnavailable`.
+4. `gluttertest`: `Tester.Prefs()` is in memory, with `SetMockInitialValues` as shared_preferences has it for tests.
+**Tests:** `prefs`: each type through each store (table), the allow list, a write that fails half way leaves the old file (a test that fails the rename), a corrupt file, a file written by Flutter's plugin (a fixture made by hand from its source) is read; Wine; the emulator (`TestAndroidPrefsKeepAcrossARestart`: an app writes, is stopped, starts again and reads); Chromium and Firefox (`TestBrowserPrefs`, the page loaded twice); the error routes.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 80.3 Settings and folders documented, and 1.24
+
+**Tasks:** `docs/GUIDE.md` (a section "Settings and files", with the Flutter code beside the Go), `README.md` ("What is new in 1.24"), SPEC (a section for both packages, with the place of the data on each platform, and a D-row for the choice to keep it where Flutter's plugins do).
+**Tests:** none new; every suite of rule 8.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 80.3: on a Windows PC and an Android phone, a setting of `examples/todo` (which keeps its list with `prefs` from this step) is there after a restart.
+**Done when:** the default "Done when". Release **1.24** (`v1.24.0` on the commit of `step-80.3`), and M80 is published.
+
+## M81: Settings and app folders on the Mac
+
+This milestone is for the agent on the owner's Mac (rule 8 has the list "On a Mac"): the Linux machine cannot do it, and its agent stops before it. M80 is published first.
+
+### 81.1 `pathprovider` and `prefs` on macOS and iOS
+
+**Goal:** both packages work on macOS and iOS, with the data where `path_provider_foundation` and `shared_preferences_foundation` keep it.
+**Read:** steps 80.1 and 80.2; `reference/flutter_packages/packages/path_provider/path_provider_foundation` and `shared_preferences/shared_preferences_foundation`; the Objective-C bridge of the macOS and iOS ports.
+**Tasks:**
+1. The folders from `NSFileManager`'s `URLsForDirectory` (Application Support with the bundle id as the plugin adds it, Caches, Documents, Downloads, Library), and `NSTemporaryDirectory`.
+2. `prefs` on `NSUserDefaults` (`standardUserDefaults`, the `flutter.` prefix of the plugin), so that a Flutter app's settings are read.
+3. Tests as on Linux: `TestMacOSPathProviderFolders`, `TestMacOSPrefsKeepAcrossARestart`, and the same two in the Simulator (`iostest`).
+**Tests:** the four, and the checks "On a Mac".
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" with the checks "On a Mac". A version (1.24.1) if the library changes.
+
+## M82: Ogg Opus (1.25)
+
+This milestone is for the Linux machine, after M81. On 2026-12-08 the owner asked for Opus after MP3 and Ogg Vorbis (M78). Opus is the codec of voice and of most new Ogg files; its decoder is ported from libopus (BSD-3-Clause, with the royalty-free patent licenses that come with it; `reference/opus`, fetched at a pinned release by `scripts/fetch-reference.sh`; `third_party/opus/LICENSE` and a NOTICE entry; each ported file says that it comes from libopus and that it is changed). Only the decoder, in floating point, as libopus builds it without `FIXED_POINT`; the encoder is not in Glutter. M83, after it, is the Mac's.
+
+### 82.1 The CELT decoder
+
+**Goal:** the CELT layer of Opus (music and wide bands) decodes as libopus decodes it.
+**Read:** RFC 6716 (section 4.3), RFC 8251 (its updates); `reference/opus/celt` (`celt_decoder.c`, `bands.c`, `quant_bands.c`, `vq.c`, `cwrs.c`, `rate.c`, `entdec.c`, `mdct.c`, `kiss_fft.c`, `pitch.c`, `modes.c`, `static_modes_float.h`).
+**Tasks:** `audio/internal/opus`, plain Go: the range decoder, the CELT mode tables (from `static_modes_float.h`, generated into `_gen.go` files by `glutter-gen opustables` from `reference/opus`, as the SDL tables are), the decoding of energy, the allocation, the PVQ bands, the inverse MDCT, the post filter, the de-emphasis, and the packet loss concealment of CELT. A frame allocates nothing.
+**Tests:** the CELT-only test vectors of RFC 8251 (`opus_testvectors-rfc8251`, fetched by `scripts/fetch-reference.sh`; vectors 1, 7, 8, 9, 10, 11 and 12, the ones that libopus's CELT mode decodes) pass `opus_compare`, ported into the test (its metric and threshold unchanged); table-driven; a benchmark.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 82.2 The SILK decoder and the hybrid mode
+
+**Goal:** every Opus packet decodes: SILK (speech), CELT and both together.
+**Read:** RFC 6716 (sections 4.2 and 4.5); `reference/opus/silk` (the decoder's files and the float tables), `reference/opus/src/opus_decoder.c`.
+**Tasks:** SILK's decoding (LSF, LTP and LPC synthesis, the stereo prediction, the resampler of SILK to 48 kHz), the hybrid mode and the transitions between modes with their redundancy frames, the TOC byte and the frame packing (codes 0 to 3, padding), `Decoder.Decode(packet, out)` with the loss of a packet (`nil`), at 48 kHz with 1 or 2 channels.
+**Tests:** all twelve test vectors of RFC 8251 pass `opus_compare`, mono and stereo; the transitions; a lost packet; `FuzzDecodePacket`; the error routes (`OpusPacketInvalid` with a `reason`).
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 82.3 Ogg Opus in `audio/ogg`
+
+**Goal:** `audio/ogg` decodes Ogg Opus files as it decodes Ogg Vorbis, through `Decode`, `DecodeBytes` and `NewDecoder`.
+**Read:** RFC 7845 (Ogg Opus); step 78.3; `reference/opus` `src/opus_multistream_decoder.c`.
+**Tasks:** `OpusHead` (the version, the pre-skip, the output gain, the channel mapping families 0, 1 and 255, the multistream decoding with its coupled streams up to 8 channels, in SDL's order), `OpusTags` into `Tags`, the granule positions at 48 kHz with the pre-skip and the end trimming, `Seek` by bisection with the 80 ms of pre-roll that RFC 7845 asks for; the output is 48 kHz (the device's stream resamples). An Opus stream no longer fails with `OggCodecUnsupported`.
+**Tests:** files made by `ffmpeg` with libopus from numbers (`go generate ./audio/ogg`), mono, stereo, 5.1 and 7.1, 6 to 510 kbit/s, speech-like and music-like sounds, against libopus's PCM (`ffmpeg`'s libopus decoder) within `opus_compare`'s threshold; the exact frames with the pre-skip; `Seek` against `Decode`; chained Vorbis and Opus; `FuzzDecode`.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 82.4 Opus on every platform, and 1.25
+
+**Goal:** an Ogg Opus file plays on every platform this machine runs; release 1.25.
+**Tasks:** the playback tests of step 78.4 with an Opus file (`-run PlaysAnOpus`); the speed of the decoder natively, under Node and on the emulator in `docs/PERFORMANCE.md` (a decoder slower than four times real time under Node is made faster in this step); `docs/GUIDE.md`, `README.md` ("What is new in 1.25"), SPEC §28.3.
+**Tests:** the playback tests on Linux, Windows (Wine), Chromium and the emulator; every suite of rule 8.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when". Release **1.25** (`v1.25.0` on the commit of `step-82.4`), and M82 is published.
+
+## M83: Opus on the Mac
+
+This milestone is for the agent on the owner's Mac: the Linux machine cannot do it, and its agent stops before it. M82 is published first.
+
+### 83.1 Opus on macOS, in the Simulator, and on arm64
+
+**Goal:** the test vectors pass on Apple silicon, and an Opus file plays on macOS and in the Simulator.
+**Why:** a fused multiply-add of arm64 changes the floats of a decoder (step 74.1); `opus_compare`'s threshold allows some, and the test says whether it is within it.
+**Tasks:** the unit tests of `audio/internal/opus` and `audio/ogg` on arm64 (a vector over the threshold is fixed in the decoder, with a version); `TestMacOSPlaysAnOpus` and `iostest.TestIOSPlaysAnOpus` as step 79.1's tests; the results in `docs/MANUAL-CHECKS.md`.
+**Tests:** those, and the checks "On a Mac".
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" with the checks "On a Mac". No version unless the library changes.
+
+## M84: A web app that starts sooner and weighs less (1.26)
+
+This milestone is for the Linux machine, after M83. On 2026-12-08 the owner asked for a web app that starts faster and downloads less: on a phone the first impression is the download and the start of `app.wasm`, before any frame (M77 made the frames cheaper). It also takes the gap that 1.21 left: WebGPU draws the scene of 2,000 texts at a quarter of WebGL 2's frames a second (139 against 509; `docs/PERFORMANCE.md`, "1.21 against 1.20").
+
+### 84.1 What a web app downloads and does before its first frame
+
+**Goal:** the size of each part of `app.wasm` and the time of each part of the start, measured, and the targets of M84 set from them.
+**Read:** SPEC §23 (the web), §15 (the "Web" table); `cmd/glutter-web` (`build`, `perf`), `internal/webtool`, `internal/webtest/perf.go`, `scripts/perf-web.sh`, `examples/program_size_test.go`; step 77.1's `benchmarks/ui/androidweb`.
+**Tasks:**
+1. The size of `app.wasm` of the counter, the gallery and `game3d`, raw, gzip and brotli, by package (`go tool nm -size -sort size` of the wasm build, summed by package; the embedded files, fonts above all, apart), in a table of `docs/PERFORMANCE.md`.
+2. The time from the request of the page to its first frame, cold and with the files in the cache, in desktop Chromium and Firefox and in the emulator's Chrome and Firefox (`benchmarks/ui/androidweb`, a mode `start`), split into the download, the compilation of the module, Go's `init` functions (the largest by name, from a CPU profile of the start under Node), the first build and layout, and the first frame.
+3. From the numbers, the targets of 84.2 to 84.4, written into this file under each step before it starts (for example: the counter's `app.wasm` as brotli under a size, its first frame in the emulator's Firefox under a time).
+**Tests:** `glutter-web perf` reports the parts of the start (a test of its report).
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 84.2 Less to download
+
+**Goal:** the targets of size that 84.1 set.
+**Tasks:** what 84.1 found is fixed where it is (the likely parts: tables built by `init` or kept by reflection, fonts that are embedded whole where a page could fetch them when a text needs them, the Material and Cupertino icon fonts, unused code that `go build` keeps); `glutter-web build` writes `app.wasm.br` and `app.wasm.gz` beside `app.wasm` and `glutter-web serve` sends them with `Content-Encoding` (and the guide says how to serve them from any server); the files get names with a hash of their contents, served with `Cache-Control: immutable`, so that a second visit downloads nothing. A tool that is not Go (such as binaryen's `wasm-opt`) is used only if `glutter-web build` works without it, and only after asking the owner (rule 7).
+**Tests:** `examples/program_size_test.go` gets the web sizes, with a limit for each example a little above the new size; `webtool`: the compressed files and the hashed names; a browser test that the page loads from the compressed files.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 84.3 A first frame sooner
+
+**Goal:** the targets of time that 84.1 set.
+**Tasks:** `WebAssembly.instantiateStreaming` with the module downloading while the page loads (`<link rel="preload">`), the work of `init` that 84.1 found moved to when it is needed, the fonts of the first frame first and the others after it, and a first frame drawn as soon as the tree is built (no wait for what the frame does not show). Each change measured with 84.1's tools.
+**Tests:** the browser tests that measure the start (`glutter-web perf`) within the targets in Chromium; the tests of the moved `init` work.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 84.4 WebGPU draws text as fast as WebGL 2
+
+**Goal:** the scene of 2,000 texts in Chromium with WebGPU at least at WebGL 2's frames a second (509 in 1.21's session).
+**Why:** in 1.21 WebGPU drew it at 139: a browser with WebGPU (Chrome on Android, desktop Chrome) takes the slower path for a page of text.
+**Read:** `internal/gpu/webgpu`, `internal/gpu/explicit` (`frame.go`, the uploads and bind groups of a frame); step 77.2 (what made `gles` fast).
+**Tasks:** a profile of the page (Chromium's tracing, `glutter-web perf`), the cause found (the calls into JavaScript of a frame, the buffers written, the bind groups made) and fixed in `webgpu` or `explicit`.
+**Tests:** a browser test that counts the calls into JavaScript of a steady frame of that scene, with a limit; the browser tests of `webgpu`.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 84.5 Measured again, and 1.26
+
+**Tasks:** 84.1's tables on the final code; the 2D comparison on the web of `docs/BENCHMARKS.md` (1.25 against the tip); `README.md` ("What is new in 1.26"), SPEC §23 and §15.
+**Tests:** none new; every suite of rule 8.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 84.5: the start of the gallery on a phone's Firefox and Chrome, cold and cached.
+**Done when:** the default "Done when". Release **1.26** (`v1.26.0` on the commit of `step-84.5`), and M84 is published.
+
+## M85: Video (1.27)
+
+This milestone is for the Linux machine, after M84. On 2026-12-08 the owner asked for video. A decoder of video in plain Go is not realistic (H.264, VP9 and AV1 each need a hardware decoder or years of work), so each platform's own player decodes, and its frames reach the renderer as textures; the sound plays through the platform's player too, which keeps it in step with the picture. The API is that of Flutter's `video_player` package (BSD-3-Clause, `reference/flutter_packages/packages/video_player`): `VideoPlayerController` (`NewVideoPlayerControllerFile`, `...Asset`, `...NetworkURL`), `Initialize`, `Play`, `Pause`, `SeekTo`, `SetLooping`, `SetVolume`, `SetPlaybackSpeed`, `Value` (`VideoPlayerValue`: duration, position, size, playing, buffering, looping, the error), the widgets `VideoPlayer`, `VideoProgressIndicator` and `ClosedCaption`; the doc comments end with `// video_player: <file> <Name>`. Which codecs play depends on the platform, and SPEC says so in a table (for example H.264 in MP4 and VP9 in WebM everywhere but where a Linux machine lacks GStreamer's plugins). No new Go dependency: the players are system libraries and APIs, called as the rest of each platform is. M86, after it, is the Mac's.
+
+### 85.1 The API, the frames as textures, and a fake player
+
+**Goal:** a `VideoPlayer` widget shows the frames that a player gives, in step with the frame clock, on every renderer, with a fake player for the tests.
+**Read:** `reference/flutter_packages/packages/video_player` (the app-facing package and its platform interface); SPEC §9 (renderers), §27.2 (`gpu`); `internal/gpu/explicit` `TextureRegistry`, `internal/gpu/gles` `texture_layer.go` (how texture layers draw an outside texture today); `ui` `TextureLayer`.
+**Tasks:**
+1. `internal/platform.Video`: open a source, play, pause, seek, loop, volume, speed, and the frames, each a texture the renderer can draw (a GPU texture where the platform gives one, else pixels uploaded into one), with its time; events (ready with the size and duration, buffering, ended, error) posted to the UI thread.
+2. `video` (the package): the API above, with `VideoPlayerValue` changes as a `foundation.ValueNotifier`; the `VideoPlayer` widget draws the frame that the controller's player shows now as a `TextureLayer`, and asks for a frame when a new one arrives.
+3. `internal/platform/fake` and `gluttertest`: a player whose frames are pictures made from numbers (each frame shows its number), so that a widget test steps through a video with the fake clock.
+4. SPEC: a section for video, with the API, the threads, the errors (`VideoOpenFailed`, `VideoUnsupported` with the codec, `VideoPlaybackFailed`) and their routes.
+**Tests:** `video`: the controller's states and values against the fake player (table: initialize, play, pause, seek, loop at the end, speed, an error), the widget shows the frame of the time (a golden of three frames), `VideoProgressIndicator` (ported from the package's tests, the number of cases said), the error routes, a leak test (a controller that is disposed lets its player and textures go).
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 85.2 Test videos, and video on Linux through GStreamer
+
+**Goal:** a video plays on the Linux desktop with Vulkan and OpenGL ES.
+**Read:** GStreamer's `playbin` and `appsink` documentation; `internal/platform/linux/dl` and the purego rules (SPEC §8.1: no variadic function, so `g_object_set_property` with a `GValue`, not `g_object_set`; callbacks made once).
+**Tasks:**
+1. Test videos made from numbers by `ffmpeg` (`go generate ./video`): each frame shows its number as blocks of color that survive the compression and a sine as its sound; H.264 in MP4, VP9 and AV1 in WebM, 2 seconds, 320x240 and 1920x1080; kept small.
+2. `internal/platform/linux/gst`: `libgstreamer-1.0` and `libgstapp-1.0` through purego, a `playbin` with an `appsink` of RGBA frames (and its audio sink the system's, PulseAudio or ALSA), the bus watched on a goroutine of its own, the frames uploaded into a texture of the renderer; without GStreamer, or without the plugin of a codec, `VideoUnsupported` names what is missing (the message has the `dnf` and `apt` package). A later step may import the decoder's dmabuf without a copy; this one copies.
+**Tests:** display tests (`glutter_display`, Wayland and X11, `vulkan` and `gles`): each test video plays, the numbers of the frames shown rise with the clock and none is far from its time, a seek lands on its frame, the end with and without a loop (`-run PlaysAVideo`); a test without GStreamer's codec plugin (an environment that hides it) gets `VideoUnsupported`; a layout test of the GObject structs read through purego.
+**Proof:** a screenshot of `examples/video` on Linux.
+**Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 85.3 Video in the browser
+
+**Goal:** a video plays in Chromium and Firefox with WebGPU and WebGL 2.
+**Read:** SPEC §23 (no wait for a promise on the UI goroutine); `internal/platform/web`; the `<video>` element, `requestVideoFrameCallback`, WebGL 2's `texImage2D` of a video and WebGPU's `copyExternalImageToTexture`.
+**Tasks:** a `<video>` element that is not shown, whose frames are copied into a texture of the renderer when `requestVideoFrameCallback` says one is new; the browser's rule that a video with sound starts only after a gesture of the user (`VideoPlaybackFailed` with that reason, and `SetVolume(0)` lets it start); an asset or a URL as the source; the source of another origin only with CORS.
+**Tests:** browser tests in Chromium and Firefox, WebGPU and WebGL 2 (`-run PlaysAVideo`): the frames' numbers, a seek, the end; the codec of each browser from the SPEC table.
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when".
+
+### 85.4 Video on Android
+
+**Goal:** a video plays on Android with Vulkan and OpenGL ES.
+**Read:** SPEC §24; `internal/platform/android` and the Java embedding (`internal/androidtool`, its checked-in `classes.dex`); Android's `MediaPlayer` (or `MediaCodec` and `MediaExtractor`), `ImageReader` and `AHardwareBuffer`.
+**Tasks:** a Java class that plays with `MediaPlayer` into an `ImageReader`'s surface, whose images reach Go as `AHardwareBuffer`s and are imported into Vulkan (`VK_ANDROID_external_memory_android_hardware_buffer`) or OpenGL ES (`EGL_ANDROID_get_native_client_buffer` and an external image), with a copy through pixels where the import is not offered; the sound through `MediaPlayer`; the `classes.dex` made again.
+**Tests:** the emulator (`-run PlaysAVideo`, `vulkan` and `gles`): as on Linux; a video of a codec the emulator has not (AV1 on an image without it) gets `VideoUnsupported`.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 85.4: `examples/video` on a real phone, each test video.
+**Done when:** the default "Done when".
+
+### 85.5 Video on Windows
+
+**Goal:** a video plays on Windows with Direct3D 12.
+**Read:** SPEC §25; `internal/platform/windows/win32` (COM); Media Foundation's `IMFMediaEngine` and `TransferVideoFrame`.
+**Tasks:** `IMFMediaEngine` through `win32` (a COM callback object made once, as the others), frames transferred into pixels and uploaded into a Direct3D 12 texture (a later step may share a Direct3D 11 texture without a copy; this one copies), the sound through the engine; the layout tests of the new structures against mingw-w64's headers.
+**Tests:** under Wine (`-run PlaysAVideo`): what Wine's Media Foundation plays of the test videos (Wine 11 plays through its GStreamer); what Wine cannot play is written in the SPEC table and left to the manual check.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 85.5: `examples/video` on a Windows PC, each test video.
+**Done when:** the default "Done when".
+
+### 85.6 `examples/video`, the documentation, and 1.27
+
+**Tasks:** `examples/video` (a player with the progress bar, play and pause, a seek, the test videos as assets); `docs/GUIDE.md` (a section "Video", Flutter's code beside the Go), `README.md` ("What is new in 1.27"), SPEC's table of codecs and platforms, the memory and the CPU of a playback of the 1080p video on each platform in `docs/PERFORMANCE.md`, and a leak test of an hour of looping (`LEAKTEST_SCALE`).
+**Tests:** `examples/video`'s tests; every suite of rule 8.
+**Proof:** a screenshot of `examples/video` on Linux, in Chromium, under Wine and on the emulator.
+**Manual checks:** none new.
+**Done when:** the default "Done when". Release **1.27** (`v1.27.0` on the commit of `step-85.6`), and M85 is published.
+
+## M86: Video on the Mac
+
+This milestone is for the agent on the owner's Mac: the Linux machine cannot do it, and its agent stops before it. M85 is published first.
+
+### 86.1 Video on macOS and iOS through AVFoundation
+
+**Goal:** a video plays on macOS and in the iOS Simulator with Metal.
+**Read:** steps 85.1 to 85.6; `reference/flutter_packages/packages/video_player/video_player_avfoundation`; the Objective-C bridge of the macOS and iOS ports; `AVPlayer`, `AVPlayerItemVideoOutput`, `CVMetalTextureCache`.
+**Tasks:** `AVPlayer` with an `AVPlayerItemVideoOutput` whose `CVPixelBuffer`s become Metal textures through `CVMetalTextureCache` (no copy), the sound through `AVPlayer`; `TestMacOSPlaysAVideo` and `iostest.TestIOSPlaysAVideo` as the Linux test; the codecs of Apple's platforms in SPEC's table.
+**Tests:** the two, and the checks "On a Mac".
+**Proof:** a screenshot of `examples/video` on macOS.
+**Manual checks:** `docs/MANUAL-CHECKS.md` § 86.1: `examples/video` on a real iPhone.
+**Done when:** the default "Done when" with the checks "On a Mac". A version (1.27.1) if the library changes.
