@@ -5,6 +5,8 @@ import (
 	"context"
 	"flag"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -71,5 +73,66 @@ func TestSummary(t *testing.T) {
 	}
 	if got := summary(res, false); !strings.Contains(got, "for the device") {
 		t.Errorf("summary = %q", got)
+	}
+}
+
+// TestShotFileRemovesTheFrameOfAnEarlierShot: a reinstall of an app keeps its data container, and the frame that an earlier shot
+// left there passed for the new one at once (step 79.1 found it: a second shot of examples/audioplayer gave the first one's
+// picture). shotFile removes it, and fails with IOSUsage when the folder cannot be made or the file cannot be removed.
+func TestShotFileRemovesTheFrameOfAnEarlierShot(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func(t *testing.T, container string)
+		route string // "" when it works
+	}{
+		{"a new container", func(*testing.T, string) {}, ""},
+		{"a stale frame", func(t *testing.T, container string) {
+			mustWrite(t, filepath.Join(container, "Documents", "glutter-shot.png"), "stale")
+		}, ""},
+		{"no folder can be made", func(t *testing.T, container string) {
+			mustWrite(t, filepath.Join(container, "Documents"), "a file where the folder goes")
+		}, "shotFile.IOSUsage"},
+		{"the frame cannot be removed", func(t *testing.T, container string) {
+			mustWrite(t, filepath.Join(container, "Documents", "glutter-shot.png", "inside"), "a folder where the frame goes")
+		}, "shotFile.IOSUsage"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			container := t.TempDir()
+			tt.setup(t, container)
+			path, err := shotFile(container)
+			if tt.route != "" {
+				appErr, ok := errors.FromError(err)
+				if !ok {
+					t.Fatalf("want *errors.Error, got %T (%v)", err, err)
+				}
+				if !appErr.HasRoute(tt.route) {
+					t.Errorf("unexpected failure path: %s", appErr.Route())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := filepath.Join(container, "Documents", "glutter-shot.png"); path != want {
+				t.Errorf("the file is %s, want %s", path, want)
+			}
+			if _, err := os.Stat(path); !os.IsNotExist(err) {
+				t.Errorf("the frame is still there: %v", err)
+			}
+			if st, err := os.Stat(filepath.Dir(path)); err != nil || !st.IsDir() {
+				t.Errorf("no folder for the frame: %v", err)
+			}
+		})
+	}
+}
+
+func mustWrite(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

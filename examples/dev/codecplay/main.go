@@ -5,7 +5,8 @@
 //
 // The lines it logs are those of internal/codecplay ("codecplay start name=<name>", "codecplay result ...", "codecplay done"). With
 // GLUTTER_CODECPLAY_SYNC=<dir> it also makes the file <dir>/<name> when a file starts to play and <dir>/done (holding the report)
-// at the end, and the app ends then. Run it with:
+// at the end, and the app ends then. GLUTTER_CODECPLAY_GAIN=<gain> sets the gain of the device (the Mac's tests play at 1e-4,
+// which nobody hears; the report is made before the gain)). Run it with:
 //
 //	go run ./examples/dev/codecplay
 package main
@@ -15,6 +16,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -66,8 +68,17 @@ func (s *pageState) InitState() {
 	sys := audio.Of(s.Context())
 	s.post = m.WidgetsBindingOf(s.Context()).Post
 	s.syncDir = s.Widget().syncDir
+	var opts codecplay.RunOpts
+	if g := os.Getenv("GLUTTER_CODECPLAY_GAIN"); g != "" {
+		v, err := strconv.ParseFloat(g, 64)
+		if err != nil {
+			log.Print("codecplay: GLUTTER_CODECPLAY_GAIN is not a number: ", g)
+		} else {
+			opts.Gain = v
+		}
+	}
 	s.GoErr(func(ctx context.Context) error {
-		_, err := codecplay.Run(ctx, sys, s.print)
+		_, err := codecplay.Run(ctx, sys, s.print, opts)
 		return err
 	}, s.finish)
 }

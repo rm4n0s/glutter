@@ -180,9 +180,8 @@ func runShot(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		if err != nil {
 			return err
 		}
-		inContainer = filepath.Join(container, "Documents", "glutter-shot.png")
-		if err := os.MkdirAll(filepath.Dir(inContainer), 0o755); err != nil {
-			return errors.NewErr(tagIOSUsage, err).SetMetadata("dir", filepath.Dir(inContainer))
+		if inContainer, err = shotFile(container); err != nil {
+			return err
 		}
 		env = append(env, "GLUTTER_SCREENSHOT="+inContainer)
 	}
@@ -223,6 +222,19 @@ func runShot(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return errors.NewErr(tagIOSUsage, err)
 	}
 	return nil
+}
+
+// shotFile is the file in the app's data container that the app saves its frame to, with its directory made and the frame of an
+// earlier shot removed: a reinstall of the app keeps its container, and a stale file would pass for the new one at once.
+func shotFile(container string) (string, error) {
+	path := filepath.Join(container, "Documents", "glutter-shot.png")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return "", errors.NewErr(tagIOSUsage, err).SetMetadata("dir", filepath.Dir(path))
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return "", errors.NewErr(tagIOSUsage, err).SetMetadata("file", path)
+	}
+	return path, nil
 }
 
 // waitForFile waits until the file exists and its size has stopped changing, until the app ends or the context is done.

@@ -49,22 +49,24 @@ func TestTheFilesHoldTheTone(t *testing.T) {
 
 func TestRunPlaysEachFileOnTheFakeDevice(t *testing.T) {
 	// The device of the test's own rate, and one of 44.1 kHz, as a browser's often is: the stream resamples, and its end must still
-	// come (a resampled stream kept a frame queued after its flush once, and the run never saw a file end).
+	// come (a resampled stream kept a frame queued after its flush once, and the run never saw a file end). With RunOpts.Gain the
+	// report is the same and the device plays the tone at the gain (the Mac's tests play at 1e-4, step 79.1).
 	tests := []struct {
 		name string
 		rate int
-	}{{"the device of the test", 0}, {"a device of 44.1 kHz", 44100}}
+		gain float64
+	}{{"the device of the test", 0, 0}, {"a device of 44.1 kHz", 44100, 0}, {"a gain of 1e-4", 0, 1e-4}}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			runOnFakeDevice(t, tt.rate)
+			runOnFakeDevice(t, tt.rate, tt.gain)
 		})
 	}
 }
 
 // runOnFakeDevice runs Run on the fake device of a tester, or on one of its own at rate, pulled as a sound card takes the sound,
-// and checks the results and what the device played.
-func runOnFakeDevice(t *testing.T, rate int) {
+// at a gain (0 is none), and checks the results and what the device played.
+func runOnFakeDevice(t *testing.T, rate int, gain float64) {
 	ts := gluttertest.New(t)
 	ts.PumpWidget(widgets.NewSizedBox(nil))
 	const id = "fake-of-the-rate"
@@ -78,7 +80,7 @@ func runOnFakeDevice(t *testing.T, rate int) {
 	var results []Result
 	work := errors.Async(func() error {
 		var err error
-		results, err = Run(t.Context(), sys, print)
+		results, err = Run(t.Context(), sys, print, RunOpts{Gain: gain})
 		return err
 	})
 	done := make(chan error, 1)
@@ -136,9 +138,13 @@ loop:
 	for i := 0; i+format.Channels <= len(played); i += format.Channels {
 		left = append(left, played[i])
 	}
+	scale := 1.0
+	if gain > 0 {
+		scale = gain
+	}
 	first := -1
 	for i, v := range left {
-		if math.Abs(float64(v)) > 0.1 {
+		if math.Abs(float64(v)) > 0.1*scale {
 			first = i
 			break
 		}
@@ -147,7 +153,7 @@ loop:
 		t.Fatal("the device played no sound")
 	}
 	window := left[first+format.Rate/2 : first+format.Rate*3/2]
-	if amp, residual := Tone(window, format.Rate); math.Abs(amp-Amplitude) > 0.02 || residual > 1e-3 {
+	if amp, residual := Tone(window, format.Rate); math.Abs(amp/scale-Amplitude) > 0.02 || residual > 1e-3 {
 		t.Errorf("the device played a tone of %.4f with %.5f of the energy outside it", amp, residual)
 	}
 }

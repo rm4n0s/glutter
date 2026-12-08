@@ -15,7 +15,9 @@
 //
 // Environment: GLUTTER_BACKEND=x11|wayland (Linux) or win32 (Windows), GLUTTER_SCREENSHOT=<file.png>,
 // GLUTTER_SCREENSHOT_AFTER=<duration>. In debug builds, for the proof screenshots, GLUTTER_DEV_AUDIOPLAYER=<view>,<track>,<second>
-// starts in a view ("spectrum" or "scope") with a track of the list (from 0) from a second of it, such as scope,1,6.
+// starts in a view ("spectrum" or "scope") with a track of the list (from 0) from a second of it, such as scope,1,6, and
+// GLUTTER_DEV_AUDIOPLAYER_GAIN=<gain> sets the gain of the device (the Mac's proofs play at 1e-4, which nobody near its speakers
+// hears; the player draws what the decoder gives, before the gain, and its volume slider is the stream's, so it looks the same).
 package main
 
 import (
@@ -134,6 +136,11 @@ func (s *playerState) InitState() {
 			return
 		}
 		s.dev = dev
+		if foundation.DebugMode {
+			if g, err := strconv.ParseFloat(os.Getenv("GLUTTER_DEV_AUDIOPLAYER_GAIN"), 64); err == nil && g > 0 {
+				dev.SetGain(g)
+			}
+		}
 		if first < len(s.tracks) {
 			s.start(first, from*int64(s.tracksRate(first)), s.Widget().opts.autoPlay)
 		}

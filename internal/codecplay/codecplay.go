@@ -224,11 +224,23 @@ func Heard(name string, left []float32, rate int) []string {
 // Run opens the default playback device of sys and plays each file with Device.Play, one after the other, printing a start line
 // when one starts and its result line when it has played. It returns the results; it fails with the error of the device or a
 // decoder, untouched, or with CodecPlayTimedOut when a file has not played in ten seconds. It must not run on the UI thread: it
-// waits for the sound.
-func Run(ctx context.Context, sys *audio.System, print func(line string)) ([]Result, error) {
+// waits for the sound. The report is made of what the decoders give, before the device's gain, so a run with RunOpts.Gain is
+// checked as one without it.
+func Run(ctx context.Context, sys *audio.System, print func(line string), opts ...RunOpts) ([]Result, error) {
+	var o RunOpts
+	switch len(opts) {
+	case 0:
+	case 1:
+		o = opts[0]
+	default:
+		panic("codecplay.Run: more than one RunOpts")
+	}
 	dev, err := sys.OpenPlayback(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if o.Gain > 0 {
+		dev.SetGain(o.Gain)
 	}
 	var results []Result
 	for _, f := range Files() {
@@ -244,6 +256,13 @@ func Run(ctx context.Context, sys *audio.System, print func(line string)) ([]Res
 		return results, err
 	}
 	return results, nil
+}
+
+// RunOpts are the options of Run.
+type RunOpts struct {
+	// Gain is the gain of the device (Device.SetGain); 0 leaves it at 1. The tests of a machine whose only output is its
+	// speakers, such as the Mac's, play at 1e-4, which nobody hears.
+	Gain float64
 }
 
 // playFile plays one file and waits until it has played.

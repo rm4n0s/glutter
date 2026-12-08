@@ -1602,6 +1602,17 @@ Answers:
 - Windows PC: _(not yet recorded)_
 - Android phone: _(not yet recorded)_
 - The phone's browsers: _(not yet recorded)_
+- macOS and the iOS Simulator (step 79.1, on the Mac, 2026-12-08): the unit tests of `audio/mp3` and `audio/ogg` pass on arm64
+  (Apple M6), every sample within the tolerance, so no fused multiply-add moves them. `TestMacOSPlaysAnMP3AndAnOgg` (Core Audio,
+  the default output) and `iostest.TestIOSPlaysAnMP3AndAnOgg` (the Simulator's audio) pass: each file gives its 144,000 frames
+  and its tone (amplitude 0.485 and 0.505 against 0.5, residual under 3·10⁻⁵, no jump) and plays in 3.0 s without the stream
+  running dry; the MP3 decodes at about 440 (macOS) and 600 (Simulator) times real time, the Ogg at 560 and 900 to 1,300. The Mac
+  has no loopback device and its only output is its speakers, so the tests read the app's report, as on the Android emulator, and
+  the app plays at a gain of 1e-4, which nobody hears (the report is made before the gain). In the Simulator 3 runs of 24 failed:
+  the stream of one file ran dry once or twice (the MP3 twice, the Ogg once), and in those runs that file was decoded 3 to 40 times
+  slower than in the others, so the goroutine that feeds the stream was not woken for more than its 125 ms of margin. A wait of
+  2 s before playing did not change it (1 of 11 failed). On macOS, through the same Core Audio backend, no run ran dry. Why the
+  Simulator stalls the app's goroutines is not known; a real iPhone was not tried. How it sounds was not listened to.
 
 ## 78.5 The audio player on a real Windows PC, phone and phone's browser
 
@@ -1645,3 +1656,9 @@ Answers:
 - Windows PC: _(not yet recorded)_
 - Android phone: _(not yet recorded)_
 - The phone's browsers: _(not yet recorded)_
+- macOS and the iOS Simulator (step 79.1, on the Mac, 2026-12-08): the player plays its tracks with Core Audio and in the Simulator
+  and draws the wave with its playhead, the spectrum with its peak marks and the oscilloscope
+  (`docs/implemented-proof-images/79.1-audioplayer-{macos,ios}-{spectrum,scope}.png`; the playhead had moved on from the
+  sixth second, so the device took the sound). The screenshots were taken at a device gain of 1e-4 (`GLUTTER_DEV_AUDIOPLAYER_GAIN`):
+  the player draws what the decoder gives, before the gain, so they look as at full volume. Whether the bars move in time with what
+  is heard was not listened to.

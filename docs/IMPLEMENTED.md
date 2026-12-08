@@ -7530,3 +7530,36 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Checks:** the checks "On a Mac" of rule 8: gofmt ✅ · go vet ✅ · golangci-lint ✅ (also with `glutter_display` and `glutter_ios`, and for Windows amd64 and arm64 with and without `glutter_wine`) · errcheck ✅ (Android pass left out: no `ANDROID_HOME`) · apicheck ✅ · uintptrcheck ✅ · `scripts/test-wasm.sh` ✅ · `scripts/check-ios.sh` ✅ · the Linux, Windows and wasm vets of the changed packages ✅. The race tests in both modes and `CGO_ENABLED=0 go test` were run on the changed packages (`./docs`, `./internal/consumertest`, `./examples`) and passed; the whole module passed them in step 69.1 on the same library code. `scripts/check-android.sh`, the Wine tests, the Linux display tests and the emulator tests are not run on a Mac.
 - **Proof:** none. **Manual checks:** none (the Mac's answer is in `docs/MANUAL-CHECKS.md` § 75.1).
 - **Deviations and follow-ups:** none.
+
+## 79.1 MP3 and Ogg play on macOS and in the iOS Simulator
+
+- **Date:** 2026-12-08
+- **Branch:** feat/step-79.1-codecs-mac
+- **Summary:** The playback test of step 78.4 now runs and passes on macOS (Core Audio) and in the iOS Simulator. The decoders' unit tests pass on arm64. `examples/audioplayer` plays and draws on both.
+  - **The tests read the app's report, as on the Android emulator.** The Mac has no loopback device, and its only output is its speakers.
+    - `codecplay.Run` takes `RunOpts{Gain}`, the device's gain, and `examples/dev/codecplay` reads `GLUTTER_CODECPLAY_GAIN`.
+    - The Mac's tests play at 1e-4, which nobody hears. The report is made of what the decoders give, before the gain, so it is checked as before.
+  - **arm64.** The unit tests of `audio/mp3` and `audio/ogg` pass on the Apple M6: every sample is within the tolerance, so no fused multiply-add moves them, and the decoders are unchanged.
+  - **The player.** It played its tracks and drew the wave, the spectrum and the oscilloscope on macOS and in the Simulator.
+    - A debug build reads `GLUTTER_DEV_AUDIOPLAYER_GAIN` (the device's gain) for these proofs. The player draws what the decoder gives, before the gain, and its volume slider is the stream's, so the frames look as at full volume.
+  - **A bug of `glutter-ios shot`, found and fixed.** It left the frame of an earlier shot in the app's data container, which a reinstall keeps, so a second shot of the same app copied the first one's picture at once.
+    - The new `shotFile` removes it before the launch, as `glutter-macos shot` and `glutter-android shot` already did.
+- **Main files:** `internal/codecplay/codecplay.go` (`RunOpts`), `examples/dev/codecplay/main.go`, `examples/codecplay_macos_test.go` (new), `internal/iostest/codecplay_test.go` (new), `examples/audioplayer/main.go`, `cmd/glutter-ios/sim.go` (`shotFile`), `docs/{SPEC,MANUAL-CHECKS}.md`.
+- **Tests:**
+  - `codecplay.TestRunPlaysEachFileOnTheFakeDevice` gains the case "a gain of 1e-4": the same report, and the device plays the tone at the gain.
+  - `glutter-ios`'s `TestShotFileRemovesTheFrameOfAnEarlierShot` has four cases: a new container, a stale frame, and the two routes of `IOSUsage`.
+  - **macOS:** `examples.TestMacOSPlaysAnMP3AndAnOgg` (`glutter_display`; the app built as a signed bundle by `mactool`) passed. The MP3 decoded at 440 times real time and the Ogg at 561; each played in 3.0 s and never ran dry.
+  - **Simulator tests:** `iostest.TestIOSPlaysAnMP3AndAnOgg` (`glutter_ios`). It passed in 21 runs of 24, with the MP3 decoded at about 600 times real time and the Ogg at 650 to 1,350.
+    - In the 3 others, the stream of one file ran dry once or twice (the MP3 twice, the Ogg once), and that file was decoded 3 to 40 times slower than in the others: the goroutine that feeds the stream was not woken within its 125 ms of margin.
+    - A wait of 2 s before playing did not change it (1 of 11 failed), so it was not kept. On macOS, through the same Core Audio backend, no run ran dry.
+    - Why the Simulator stalls the app's goroutines is not known, and a real iPhone was not tried. It is recorded in `docs/MANUAL-CHECKS.md` § 78.4 and below.
+  - `go test ./audio/mp3 ./audio/ogg` on darwin/arm64: passed.
+- **Checks:** the checks "On a Mac" of rule 8: gofmt ✅ · go vet ✅ · golangci-lint ✅ (also with `glutter_display` and `glutter_ios` for this step's packages, and for Windows amd64 and arm64 with and without `glutter_wine`) · go test -race in both modes ✅ (168 packages each) · CGO_ENABLED=0 build ✅ · CGO_ENABLED=0 test ✅ · errcheck ✅ (Android pass left out: no `ANDROID_HOME`) · apicheck ✅ · uintptrcheck ✅ · darwin/amd64 build ✅ · linux build and vet ✅ · js/wasm build and vet ✅ · `scripts/test-wasm.sh` in both modes ✅ · Windows builds and vet ✅. `scripts/check-android.sh` skipped (no `ANDROID_HOME`). The Wine, Linux display and emulator tests are not run on a Mac. `golangci-lint run --build-tags glutter_display` over the whole module reports a typecheck error in the Linux-only display tests of `internal/gpu/gles` on darwin; it is the same without this step's changes.
+- **Proof:** the step asked for one screenshot of the player on each platform; these four were looked at.
+  - macOS, the spectrum of city-lights (MP3) and the oscilloscope of Morning Loop (Ogg): ![](implemented-proof-images/79.1-audioplayer-macos-spectrum.png) ![](implemented-proof-images/79.1-audioplayer-macos-scope.png)
+  - The Simulator, the same two views: ![](implemented-proof-images/79.1-audioplayer-ios-spectrum.png) ![](implemented-proof-images/79.1-audioplayer-ios-scope.png)
+- **Manual checks:** none new (the Mac's results are in `docs/MANUAL-CHECKS.md` § 78.4 and § 78.5; how it sounds was not listened to).
+- **Release:** `v1.23.1` on this step's commit, for the fix of `glutter-ios shot`. The library's packages are unchanged.
+- **Deviations and follow-ups:**
+  - `iostest.TestIOSPlaysAnMP3AndAnOgg` fails in about one run in eight (see Tests). Finding why the Simulator stalls the goroutine that feeds a stream, and whether a real iPhone does, is left for a step of its own.
+  - The step put the screenshots in `docs/implemented-proof-images/79.1/`; they are in `docs/implemented-proof-images/` as `79.1-*.png`, as rule 9 and every other step name them.
