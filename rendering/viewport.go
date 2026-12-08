@@ -379,6 +379,39 @@ func (b *RenderViewportBase) Axis() painting.Axis {
 // Flutter: rendering/viewport.dart RenderViewportBase.offset
 func (b *RenderViewportBase) Offset() ViewportOffset { return b.offset }
 
+// layoutPixels is the scroll offset that the viewport lays its slivers out at: the offset's pixels rounded to a whole number of
+// device pixels of the view that the viewport is in, so that what it shows moves by whole device pixels from one frame to the
+// next, and the renderer moves the pixels it kept instead of drawing every row again (gpu.FindScroll; the owner's choice of
+// 2026-12-07, step 77.3). The offset itself keeps its exact pixels, so the physics of a scroll are Flutter's; layout, paint and
+// hit testing agree, since all three come from the layout. Without a view (no RenderView at the root of the owner), or with
+// DebugOptions.ExactScrollOffsets, the pixels are not rounded.
+//
+// Deviation: Flutter lays a viewport out at the exact offset; browsers round the offset of a scroller to device pixels, as this
+// does (SPEC §12.10).
+func (b *RenderViewportBase) layoutPixels() float64 {
+	p := b.offset.Pixels()
+	if b.DebugOptions().ExactScrollOffsets {
+		return p
+	}
+	dpr := b.viewDevicePixelRatio()
+	if !(dpr > 0) || math.IsInf(p, 0) || math.IsNaN(p) {
+		return p
+	}
+	return math.Round(p*dpr) / dpr
+}
+
+// viewDevicePixelRatio is the device pixel ratio of the view whose RenderView is the root of the viewport's owner, or 0.
+func (b *RenderViewportBase) viewDevicePixelRatio() float64 {
+	o := b.Owner()
+	if o == nil {
+		return 0
+	}
+	if v, ok := o.RootNode().(*RenderView); ok && v != nil {
+		return v.Configuration().DevicePixelRatio
+	}
+	return 0
+}
+
 // SetOffset changes the offset: the viewport listens to the new one while it is
 // attached.
 //
@@ -1167,7 +1200,7 @@ func (r *RenderViewport) PerformLayout() {
 	maxLayoutCycles := maxLayoutCyclesPerChild * r.ChildCount()
 	count := 0
 	for {
-		correction := r.attemptLayout(mainAxisExtent, crossAxisExtent, r.offset.Pixels()+centerOffsetAdjustment)
+		correction := r.attemptLayout(mainAxisExtent, crossAxisExtent, r.layoutPixels()+centerOffsetAdjustment)
 		if correction != 0 {
 			r.offset.CorrectBy(correction)
 		} else if r.offset.ApplyContentDimensions(
@@ -1484,7 +1517,7 @@ func (r *RenderShrinkWrappingViewport) PerformLayout() {
 
 	var effectiveExtent float64
 	for {
-		correction := r.attemptLayout(mainAxisExtent, crossAxisExtent, r.offset.Pixels())
+		correction := r.attemptLayout(mainAxisExtent, crossAxisExtent, r.layoutPixels())
 		if correction != 0 {
 			r.offset.CorrectBy(correction)
 			continue

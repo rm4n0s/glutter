@@ -1810,3 +1810,23 @@ The pages at a pixel ratio of 2.625 on this machine's GPU (`DESKTOP=1 benchmarks
 runs), step 77.1 and this step: the list that scrolls 201 to 203 → 503 to 548 in Chromium and 186 → 456 to 463 in Firefox, whose
 time of a frame in WebAssembly went from 5.2 to 2.0 ms; the 480 changing texts 21 to 39 → 46 to 50 and 36 → 45; the 2,000 texts 905
 to 907 → 953 to 954 and 802 to 844 → 866 to 876. The goldens of `gles` and `webgl` are the same pixels.
+
+## A viewport lays out at whole device pixels (step 77.3)
+
+A list that scrolls by a fraction of a device pixel moved its rows off the pixel grid, and `gpu.FindScroll`, which moves the pixels
+of the kept frame only by whole pixels, said no: every frame of a scroll on a phone was drawn whole. Since this step a viewport lays
+its slivers out at the scroll offset rounded to whole device pixels of its view, as browsers round the offset of a scroller (SPEC
+§12.10; the offset's `Pixels` stays exact). A second change was needed: the transforms are float32, so a row laid out at a whole
+number of device pixels at 2.625 (43.142857 logical pixels) moves by 17.999998 device pixels; a move within a 256th of a pixel of a
+whole number now counts as whole (`wholePixelSlack` of `internal/gpu/kept.go`), for the scroll and for the kept pictures.
+
+The same native app as above (1080x2400 at scale 2.625, CPU time of a frame in ms, three runs each, one session):
+
+| | Step 77.2 | This step |
+|---|---|---|
+| `gles`, a step of 7 (18.375 device pixels) | 1.76 to 1.88 | 1.67 to 1.76 |
+| `gles`, a step of 8 (21) | 1.63 to 1.76 | 1.76 |
+| `vulkan`, a step of 7 | 1.71 to 1.84 | 1.60 to 1.65 |
+| `vulkan`, a step of 8 | 1.48 to 1.56 | 1.60 to 1.73 |
+
+A step of 7 now costs what a step of 8 costs. Step 77.4 measures the pages and the emulator again.

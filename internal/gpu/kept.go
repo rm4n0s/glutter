@@ -83,8 +83,14 @@ func keepable(st *state) bool {
 	return st.clip.IsRect() && !HasPerspective(&st.m)
 }
 
+// wholePixelSlack is how far from a whole number of pixels a translation may be and still count as one. The
+// transforms are float32: a row that a viewport lays out at a whole number of device pixels of a fractional pixel
+// ratio (43.142857 logical pixels at 2.625, step 77.3) moves by 17.999998 device pixels, not 18. A 256th of a pixel
+// changes the coverage of an edge by one level in 255 at most.
+const wholePixelSlack = 1.0 / 256
+
 // shift returns how far, in whole pixels, the transform b is from a, when the two differ only by
-// such a translation.
+// such a translation, within wholePixelSlack of a whole number of pixels.
 func shift(a, b *ui.Matrix4) (dx, dy float32, ok bool) {
 	sa, sb := a.Storage(), b.Storage()
 	for i := range sa {
@@ -92,11 +98,12 @@ func shift(a, b *ui.Matrix4) (dx, dy float32, ok bool) {
 			return 0, 0, false
 		}
 	}
-	dx, dy = sb[12]-sa[12], sb[13]-sa[13]
-	if float64(dx) != math.Trunc(float64(dx)) || float64(dy) != math.Trunc(float64(dy)) || sa[12]+dx != sb[12] || sa[13]+dy != sb[13] {
+	fx, fy := float64(sb[12])-float64(sa[12]), float64(sb[13])-float64(sa[13])
+	rx, ry := math.Round(fx), math.Round(fy)
+	if math.Abs(fx-rx) > wholePixelSlack || math.Abs(fy-ry) > wholePixelSlack {
 		return 0, 0, false
 	}
-	return dx, dy, true
+	return float32(rx), float32(ry), true
 }
 
 // kept draws the picture from what was kept of it, and says false when it cannot: the picture

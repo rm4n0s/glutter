@@ -1533,3 +1533,27 @@ builds and apps are step 76.1.
 
 Answers:
 - The machine and the result: _(not yet recorded)_
+
+## 77.3 A list on a phone at whole device pixels
+
+A list now lays out its rows at the scroll offset rounded to whole device pixels of the screen, as browsers do; the offset of
+the scroll keeps its exact value. On a phone a scroll almost never moves by a whole number of device pixels (a pixel ratio of
+2.625 and a finger that moves 7 logical pixels is 18.375 of them), so until now every frame of a scroll was drawn whole, and
+Firefox on Android, which draws with WebGL 2, scrolled slowly. Now the renderer moves the pixels of the last frame and draws
+only the strip that came into view. On the Linux machine the unit tests checked the offsets at the ratios 1, 2, 2.625 and 2.75,
+that a tap lands on the row drawn under it, and that two frames of a list scrolled by 7 at 2.625 are a scroll for
+`gpu.FindScroll`; the display, Wine, browser and emulator suites ran. What only a real phone shows is how it feels.
+
+1. On the Linux machine, from the module root, with the phone on the same network:
+
+   ```sh
+   go run ./cmd/glutter-web serve -addr :8080 ./examples/scrolling
+   ```
+
+   On the phone open `http://<the machine's address>:8080` in Firefox, then in Chrome, and scroll the list slowly, then fling
+   it. A pass: the rows move smoothly with the finger and stop where the finger lets go, without a jump of a pixel when the
+   scroll ends, and the text stays sharp while it moves; a fling is as smooth in Firefox as in Chrome. When it fails, send back
+   the phone's model, the browser and its version, and what looks wrong (stutter, a jump at the end, blurred or shaking text).
+
+Answers:
+- The phone, the browsers and the result: _(not yet recorded)_

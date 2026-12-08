@@ -102,6 +102,12 @@ func TestFindScroll(t *testing.T) {
 			c.DrawRect(ui.NewRectFromLTWH(0, 0, w, h), gputest.FillPaint(0xFF000000))
 		})}},
 		{name: "a fraction of a pixel", prev: list{scroll: 10}, cur: list{scroll: 10.5}},
+		// float32 transforms move a row laid out at a whole number of device pixels of a fractional ratio by a hair
+		// less or more than whole pixels (step 77.3).
+		{name: "a hair less than whole pixels", prev: list{scroll: 10}, cur: list{scroll: 16.999}, ok: true, dy: -7,
+			redraw: []image.Rectangle{image.Rect(0, 274, 400, 280)}},
+		{name: "a hair more than whole pixels", prev: list{scroll: 10}, cur: list{scroll: 17.001}, ok: true, dy: -7},
+		{name: "a hundredth of a pixel", prev: list{scroll: 10}, cur: list{scroll: 17.01}},
 		{name: "no move", prev: list{scroll: 10}, cur: list{scroll: 10}},
 		{name: "a pattern under the list", prev: list{scroll: 10, under: pattern}, cur: list{scroll: 17, under: pattern}},
 		{name: "a clip between pixels", prev: list{scroll: 10, clip: ui.NewRectFromLTWH(0, 20.5, 400, 260)}, cur: list{scroll: 17, clip: ui.NewRectFromLTWH(0, 20.5, 400, 260)}},

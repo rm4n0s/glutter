@@ -151,6 +151,8 @@ func pumpRefreshApp(t *testing.T, f *fakeRefresh, onRefresh bool, extra ...cuper
 		o.OnRefresh = f.refreshTask
 	}
 	ts := dialogTester(t, ui.Size{})
+	// These tests check Flutter's numbers, which come from a layout at the exact scroll offset.
+	ts.Binding.DebugOptions().Rendering.ExactScrollOffsets = true
 	ts.PumpWidget(refreshApp(cupertino.NewCupertinoSliverRefreshControl(o), refreshList(10)))
 	return ts
 }

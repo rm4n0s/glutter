@@ -123,6 +123,12 @@ type DebugOptions struct {
 	//
 	// Flutter: no counterpart
 	CheckPaintReuse bool
+	// ExactScrollOffsets lays a viewport out at the exact pixels of its offset, as Flutter does: by default it lays out
+	// at the offset rounded to whole device pixels of its view (step 77.3, SPEC §12.10). It is read in every build
+	// mode; the tests that port Flutter's numbers set it.
+	//
+	// Flutter: no counterpart
+	ExactScrollOffsets bool
 	// Print writes a line of debug output; the default is fmt.Println
 	// (debugPrint).
 	Print func(string)
