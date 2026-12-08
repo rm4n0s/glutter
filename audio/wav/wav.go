@@ -1,6 +1,6 @@
 // Package wav reads WAV files (SPEC §28.3): RIFF files with linear PCM of 8, 16, 24 or 32 bits (also in the WAVE_FORMAT_EXTENSIBLE
 // form) or IEEE float of 32 or 64 bits, with 1 to 8 channels. The samples come out as float32, ready for audio.Stream.Put. Other
-// codecs (ADPCM, Ogg Vorbis, MP3, Opus) are not in Glutter: an app decodes them itself and puts the samples. Flutter has no audio.
+// codecs of WAV files (ADPCM and the like) are not read; MP3 files are audio/mp3's. Flutter has no audio.
 //
 // It follows the subset of src/audio/SDL_wave.c of SDL 3 (zlib license, third_party/sdl/LICENSE) that the format list above is,
 // translated to Go and changed: the chunks are read one after another, those that are not "fmt " and "data" are skipped, and a data

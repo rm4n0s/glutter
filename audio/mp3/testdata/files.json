@@ -1,0 +1,368 @@
+[
+	{
+		"Name": "cbr128-44k-joint",
+		"Sound": "bursts",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 6615,
+		"Version": 1,
+		"Layer": 3,
+		"BitRate": 128,
+		"Gapless": true,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"128k"
+		]
+	},
+	{
+		"Name": "cbr320-48k-stereo",
+		"Sound": "sweep",
+		"Rate": 48000,
+		"Channels": 2,
+		"Frames": 7200,
+		"Version": 1,
+		"Layer": 3,
+		"BitRate": 320,
+		"Gapless": true,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"320k",
+			"-joint_stereo",
+			"0"
+		]
+	},
+	{
+		"Name": "cbr32-32k-mono",
+		"Sound": "sine",
+		"Rate": 32000,
+		"Channels": 1,
+		"Frames": 8000,
+		"Version": 1,
+		"Layer": 3,
+		"BitRate": 32,
+		"Gapless": true,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"32k"
+		]
+	},
+	{
+		"Name": "cbr192-44k-noise",
+		"Sound": "noise",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 6615,
+		"Version": 1,
+		"Layer": 3,
+		"BitRate": 192,
+		"Gapless": true,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"192k",
+			"-write_id3v1",
+			"1"
+		]
+	},
+	{
+		"Name": "vbr-44k",
+		"Sound": "bursts",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 6615,
+		"Version": 1,
+		"Layer": 3,
+		"BitRate": 0,
+		"Gapless": true,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-q:a",
+			"2"
+		]
+	},
+	{
+		"Name": "silence-44k",
+		"Sound": "silence",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 6615,
+		"Version": 1,
+		"Layer": 3,
+		"BitRate": 128,
+		"Gapless": true,
+		"Reference": false,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"128k",
+			"-id3v2_version",
+			"0"
+		]
+	},
+	{
+		"Name": "mpeg2-22k-mono",
+		"Sound": "sweep",
+		"Rate": 22050,
+		"Channels": 1,
+		"Frames": 5513,
+		"Version": 2,
+		"Layer": 3,
+		"BitRate": 64,
+		"Gapless": true,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"64k"
+		]
+	},
+	{
+		"Name": "mpeg2-24k-joint",
+		"Sound": "bursts",
+		"Rate": 24000,
+		"Channels": 2,
+		"Frames": 6000,
+		"Version": 2,
+		"Layer": 3,
+		"BitRate": 96,
+		"Gapless": true,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"96k"
+		]
+	},
+	{
+		"Name": "mpeg2-16k-vbr",
+		"Sound": "sine",
+		"Rate": 16000,
+		"Channels": 2,
+		"Frames": 4000,
+		"Version": 2,
+		"Layer": 3,
+		"BitRate": 0,
+		"Gapless": true,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-q:a",
+			"6"
+		]
+	},
+	{
+		"Name": "mpeg25-8k-mono",
+		"Sound": "sine",
+		"Rate": 8000,
+		"Channels": 1,
+		"Frames": 2000,
+		"Version": 25,
+		"Layer": 3,
+		"BitRate": 16,
+		"Gapless": true,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"16k"
+		]
+	},
+	{
+		"Name": "mpeg25-11k-stereo",
+		"Sound": "sweep",
+		"Rate": 11025,
+		"Channels": 2,
+		"Frames": 2756,
+		"Version": 25,
+		"Layer": 3,
+		"BitRate": 32,
+		"Gapless": true,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"32k"
+		]
+	},
+	{
+		"Name": "intensity-44k",
+		"Sound": "sweep",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 6615,
+		"Version": 1,
+		"Layer": 3,
+		"BitRate": 128,
+		"Gapless": true,
+		"Intensity": true,
+		"Reference": false,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"128k"
+		]
+	},
+	{
+		"Name": "intensity-22k",
+		"Sound": "bursts",
+		"Rate": 22050,
+		"Channels": 2,
+		"Frames": 5513,
+		"Version": 2,
+		"Layer": 3,
+		"BitRate": 64,
+		"Gapless": true,
+		"Intensity": true,
+		"Reference": false,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"64k"
+		]
+	},
+	{
+		"Name": "layer2-44k-stereo",
+		"Sound": "sweep",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 6615,
+		"Version": 1,
+		"Layer": 2,
+		"BitRate": 192,
+		"Gapless": false,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"mp2",
+			"-b:a",
+			"192k",
+			"-f",
+			"mp2"
+		]
+	},
+	{
+		"Name": "layer2-48k-joint",
+		"Sound": "bursts",
+		"Rate": 48000,
+		"Channels": 2,
+		"Frames": 7200,
+		"Version": 1,
+		"Layer": 2,
+		"BitRate": 128,
+		"Gapless": false,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"libtwolame",
+			"-b:a",
+			"128k",
+			"-mode",
+			"joint_stereo",
+			"-f",
+			"mp2"
+		]
+	},
+	{
+		"Name": "layer2-22k-mono",
+		"Sound": "sine",
+		"Rate": 22050,
+		"Channels": 1,
+		"Frames": 5513,
+		"Version": 2,
+		"Layer": 2,
+		"BitRate": 64,
+		"Gapless": false,
+		"Reference": true,
+		"Args": [
+			"-c:a",
+			"mp2",
+			"-b:a",
+			"64k",
+			"-f",
+			"mp2"
+		]
+	},
+	{
+		"Name": "layer1-44k-stereo",
+		"Sound": "layer1",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 6912,
+		"Version": 1,
+		"Layer": 1,
+		"BitRate": 192,
+		"Gapless": false,
+		"Reference": true,
+		"Args": null
+	},
+	{
+		"Name": "layer1-32k-joint",
+		"Sound": "layer1",
+		"Rate": 32000,
+		"Channels": 2,
+		"Frames": 8064,
+		"Version": 1,
+		"Layer": 1,
+		"BitRate": 192,
+		"Gapless": false,
+		"Reference": true,
+		"Args": null
+	},
+	{
+		"Name": "long-44k-vbr",
+		"Sound": "bursts",
+		"Rate": 44100,
+		"Channels": 2,
+		"Frames": 132300,
+		"Version": 1,
+		"Layer": 3,
+		"BitRate": 0,
+		"Gapless": true,
+		"Reference": false,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-q:a",
+			"7"
+		]
+	},
+	{
+		"Name": "long-22k-mono",
+		"Sound": "sweep",
+		"Rate": 22050,
+		"Channels": 1,
+		"Frames": 66150,
+		"Version": 2,
+		"Layer": 3,
+		"BitRate": 32,
+		"Gapless": true,
+		"Reference": false,
+		"Args": [
+			"-c:a",
+			"libmp3lame",
+			"-b:a",
+			"32k"
+		]
+	}
+]

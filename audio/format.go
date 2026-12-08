@@ -2,7 +2,7 @@
 // streams of a device are mixed into it. Each stream is converted to the format of its device (the channels, the rate and the
 // speed) by the code of SDL 3's audio streams, which is ported to Go in internal/audiocvt, and all the streams of a device are
 // mixed in float32 and clipped. Device.Play plays a Decoder, a sound file that is read as it plays. Reading sound files is in
-// package audio/wav; other codecs are not in Glutter yet.
+// the packages audio/wav and audio/mp3.
 //
 // Samples are interleaved: one sample for each channel of a frame, a number of frames a second (Format.Rate). A stream takes
 // float32 samples from -1 to 1, or signed 16-bit and 32-bit integers, which are converted when they are put. The channels are in

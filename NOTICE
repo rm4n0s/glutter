@@ -66,6 +66,14 @@ meshoptimizer (MIT)
   Copyright (c) 2016-2026 Arseny Kapoulkine
   License text: third_party/meshoptimizer/LICENSE
 
+dr_libs (public domain or MIT No Attribution)
+  The MP3 decoder of audio/mp3 is ported from dr_mp3.h of dr_libs, which is
+  based on minimp3 (https://github.com/lieff/minimp3, CC0). The code is
+  translated to Go and changed, and each ported file says so.
+  https://github.com/mackron/dr_libs
+  Copyright 2020 David Reid
+  License text: third_party/dr_libs/LICENSE
+
 material-color-utilities (Apache-2.0)
   The Material 3 color algorithms are ported from
   https://github.com/material-foundation/material-color-utilities

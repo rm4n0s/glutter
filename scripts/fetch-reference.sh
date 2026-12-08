@@ -7,7 +7,8 @@
 # that commit: the pinned Flutter of SPEC §25 is 3.47.7, abaf9c523780a608bd46686fd5e53740a07077f8, and a machine that
 # starts from nothing sets it so that it ports from the same sources as the others), the
 # material-color-utilities repository, Skia (at Flutter's pinned revision), flutter_svg (at the commit pinned
-# below) and SDL 3 (at the release tag pinned below) into reference/, then records the exact commits in reference/VERSION.
+# below), SDL 3 (at the release tag pinned below), meshoptimizer and dr_libs (pinned below) into reference/, then records the
+# exact commits in reference/VERSION.
 # Later runs: reference/VERSION exists, so exactly the recorded commits are
 # checked out. To move to a newer Flutter, delete reference/ and run again.
 #
@@ -75,6 +76,14 @@ MESHOPT_URL="https://github.com/zeux/meshoptimizer"
 MESHOPT_DIR="$REF/meshoptimizer"
 MESHOPT_TAG="v1.3"
 MESHOPT_PATHS=(src demo)
+
+# dr_libs (MIT-0 or public domain), the reference of the MP3 decoder of audio/mp3 (SPEC §28.3, step 78.2): dr_mp3.h, ported
+# to Go. The repository has no tags (each header has its own version), so the pin is a commit of master; its files are
+# at the root, which a sparse checkout always has.
+DRLIBS_URL="https://github.com/mackron/dr_libs"
+DRLIBS_DIR="$REF/dr_libs"
+DRLIBS_COMMIT="dfbebc36e7a17a0f9511798c1bd77d96f0e74413"
+DRLIBS_FILES=(dr_mp3.h LICENSE)
 
 MCU_URL="https://github.com/material-foundation/material-color-utilities"
 MCU_DIR="$REF/material-color-utilities"
@@ -214,6 +223,16 @@ ensure_meshopt() {
   fi
 }
 
+# write_drlibs_version appends the dr_libs lines to reference/VERSION.
+write_drlibs_version() {
+  {
+    echo "dr_libs_repository=$DRLIBS_URL"
+    echo "dr_libs_commit=$(git -C "$DRLIBS_DIR" rev-parse HEAD)"
+    echo "dr_libs_date=$(commit_date "$DRLIBS_DIR")"
+    echo "dr_mp3_version=$(awk '/^#define DRMP3_VERSION_(MAJOR|MINOR|REVISION)/ { v = v (v == "" ? "" : ".") $3 } END { print v }' "$DRLIBS_DIR/dr_mp3.h")"
+  } >>"$VERSION_FILE"
+}
+
 mkdir -p "$REF"
 
 if [[ -f "$VERSION_FILE" ]]; then
@@ -261,6 +280,12 @@ if [[ -f "$VERSION_FILE" ]]; then
     # An older reference/VERSION: record the pinned meshoptimizer.
     write_meshopt_version
   fi
+  drlibs_commit="$(read_version dr_libs_commit)"
+  ensure_repo "$DRLIBS_URL" "$DRLIBS_DIR" "" "${drlibs_commit:-$DRLIBS_COMMIT}"
+  if [[ -z "$drlibs_commit" ]]; then
+    # An older reference/VERSION: record the pinned dr_libs.
+    write_drlibs_version
+  fi
 else
   ensure_repo "$FLUTTER_URL" "$FLUTTER_DIR" "$FLUTTER_BRANCH" "${GLUTTER_FLUTTER_COMMIT:-}" "${FLUTTER_PATHS[@]}" "${FLUTTER_OPTIONAL_PATHS[@]}"
   ensure_repo "$MCU_URL" "$MCU_DIR" "" "" "${MCU_PATHS[@]}"
@@ -287,6 +312,8 @@ else
   write_sdl_version
   ensure_meshopt ""
   write_meshopt_version
+  ensure_repo "$DRLIBS_URL" "$DRLIBS_DIR" "" "$DRLIBS_COMMIT"
+  write_drlibs_version
 fi
 
 # Every sparse path must exist; Flutter reorganizes its repository sometimes.
@@ -329,6 +356,12 @@ done
 for p in "${MESHOPT_PATHS[@]}" LICENSE.md; do
   if [[ ! -e "$MESHOPT_DIR/$p" ]]; then
     log "error: missing in reference/meshoptimizer: $p"
+    missing=1
+  fi
+done
+for p in "${DRLIBS_FILES[@]}"; do
+  if [[ ! -e "$DRLIBS_DIR/$p" ]]; then
+    log "error: missing in reference/dr_libs: $p"
     missing=1
   fi
 done
