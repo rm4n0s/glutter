@@ -204,6 +204,19 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
 }
 ```
 
+**What is new in 1.25.** Secrets and passwords, in the system's own store.
+
+![examples/passwords: three accounts read from GNOME Keyring, their passwords hidden](docs/implemented-proof-images/81.3-passwords-linux.png)
+
+- **`securestorage`** is Flutter's `flutter_secure_storage`: `securestorage.Of(bc).Write(ctx, "token", token)` and `Read`,
+  `ContainsKey`, `Delete`, `ReadAll` and `DeleteAll`, with credentials for the accounts of an app (`SaveCredential`,
+  `ReadCredential`, `Credentials`, `DeleteCredential`).
+- The secrets are where the system keeps its own: the desktop's Secret Service on Linux (GNOME Keyring, KWallet, KeePassXC, over an
+  encrypted session in plain Go, with no C library), Credential Manager on Windows, and a key of the Android Keystore on Android.
+  A page on the web has no store, and no secret ever falls back to a file.
+- **`examples/passwords`** is a list of accounts that the user adds, shows, edits and deletes. `gluttertest` has
+  `tester.SecureStorage()`.
+
 **What is new in 1.24.** Settings and the folders of an app, where Flutter's plugins keep them.
 
 - **`pathprovider`** is Flutter's `path_provider`: `pathprovider.Of(bc).ApplicationSupportDirectory(ctx)` and the other folders
@@ -664,6 +677,7 @@ Each one uses only the public packages and has tests that run on a fake platform
 | [`game3d`](examples/game3d) | packages `gamepad`, `audio`, `viewport3d`, `model/gltf` and `widgets.PointerLock` together: Coin Run, a skinned character that runs and jumps through a glTF level with PBR materials and a shadow, played with a pad, the keyboard, a locked mouse or touch, with music, effects, rumble on a hit and a Material pause menu that a pad drives | ![](docs/implemented-proof-images/31.11-game3d-linux.png) |
 | [`cupertino`](examples/cupertino) | package `cupertino`: a `CupertinoApp` with a tab scaffold (a navigator per tab) whose first tab is a settings page under a large-title bar that collapses as it scrolls (a pull to refresh control above inset grouped sections of list tiles with a switch, additional info and chevrons, an expansion tile and a form section with text rows), whose rows push a page (the iOS parallax and the back swipe), a fullscreen page, present a sheet (dragged down to dismiss it, with a drag handle) and show a modal popup, with a dark mode switch; its second tab shows the controls (switch, checkbox, radios, slider, activity indicators and the two segmented controls), its third the text (text fields with a placeholder, prefix and clear button, the search field and the selection) its fourth the popups (an alert dialog, an action sheet, a context menu and a menu anchor) and its fifth the pickers (the date and time picker, the countdown timer picker and a wheel); it shows every widget of the library | ![](docs/implemented-proof-images/34.10-cupertino-gallery-macos.png) ![](docs/implemented-proof-images/34.10-cupertino-gallery-web.png) ![](docs/implemented-proof-images/34.3-cupertino-tabs.png) ![](docs/implemented-proof-images/34.4-cupertino-controls.png) ![](docs/implemented-proof-images/34.5-cupertino-text.png) ![](docs/implemented-proof-images/34.6-cupertino-dialogs.png) ![](docs/implemented-proof-images/34.7-cupertino-pickers.png) ![](docs/implemented-proof-images/34.8-cupertino-lists.png) ![](docs/implemented-proof-images/34.8-cupertino-lists-expanded.png) |
 | [`audioplayer`](examples/audioplayer) | packages `audio`, `audio/mp3`, `audio/ogg` and `animation`: a player of MP3, Ogg and WAV files that draws the sound as it plays: the wave of the track with a playhead that a tap or a drag moves, the bars of the spectrum with their peak marks, an oscilloscope, a loop of an Ogg file's `LOOPSTART`, a volume and the next track | ![](docs/implemented-proof-images/78.5-audioplayer-linux-spectrum.png) |
+| [`passwords`](examples/passwords) | package `securestorage`: a list of accounts (a service, a username and a password) kept in the system's secret store, which the user adds, shows (the password hidden until asked), edits and deletes; it says so when the system has no store | ![](docs/implemented-proof-images/81.3-passwords-linux.png) |
 
 ## Performance
 

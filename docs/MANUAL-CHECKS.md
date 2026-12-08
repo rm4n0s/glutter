@@ -1695,3 +1695,52 @@ closed for real and started again.
 Answers:
 - Windows PC: _(not yet recorded)_
 - Android phone: _(not yet recorded)_
+
+## 81.3 Passwords that stay, in the system's own tool
+
+`examples/passwords` keeps its accounts with `securestorage` (1.25): in the desktop's Secret Service on Linux, Credential Manager on
+Windows, and with a key of the Android Keystore on Android. On the Linux machine the stores were tested against a private GNOME
+Keyring, Wine's Credential Manager and the Android emulator (8 and 16); what only real desktops and devices show is that the accounts
+stay after a restart of the computer or the phone and that the system's own tool shows them.
+
+1. On a GNOME desktop (Fedora Workstation or Ubuntu), from the module root:
+
+   ```sh
+   go run ./examples/passwords
+   ```
+
+   Add an account (service "check-1.25", username "ada", password "first"), show its password with the eye, edit it to "second",
+   add a second account and delete it. Log out and in again (or restart), start the example again and show the password. Open
+   Seahorse ("Passwords and Keys"). A pass: the account is there with "second"; Seahorse shows an item "check-1.25 (ada)" in the
+   Login keyring. Delete the account in the example and check that Seahorse no longer shows it. When it fails, send back the
+   distribution, the GNOME version and what the example says.
+
+2. On a KDE Plasma desktop (KDE Frameworks 5.97 or later, with "Enable Secret Service" of KWallet's settings on), the same steps;
+   the item shows in KWallet's manager under its Secret Service folder. Also once with the Secret Service off: a pass is the page
+   "No secret store" with the message that names what to install, and nothing written anywhere.
+
+3. On a Windows PC, from the module root on the Linux machine:
+
+   ```sh
+   go run ./cmd/glutter-windows build -o passwords.exe ./examples/passwords
+   ```
+
+   Copy `passwords.exe` to the PC, start it and do the same steps; restart the PC in between. A pass: the account is there after
+   the restart, and Control Panel's Credential Manager shows, under "Windows Credentials", "Generic Credentials", an item
+   `dev.glutter.passwords/check-1.25/ada` (the program's ID, the service and the username) with the username "ada".
+
+4. On an Android phone connected with USB debugging, from the module root:
+
+   ```sh
+   go run ./cmd/glutter-android run ./examples/passwords
+   ```
+
+   Do the same steps, swipe the app away, restart the phone and start it again. A pass: the account is there with "second" (Android
+   has no tool that shows the items). Then clear the app's storage in the system settings and start it again: a pass is an empty
+   list, not an error.
+
+Answers:
+- GNOME desktop: _(not yet recorded)_
+- KDE desktop: _(not yet recorded)_
+- Windows PC: _(not yet recorded)_
+- Android phone: _(not yet recorded)_

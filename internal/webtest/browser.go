@@ -232,6 +232,9 @@ func Launch(b Browser, url string, o LaunchOptions) (*Process, error) {
 		"PATH=" + os.Getenv("PATH"), "HOME=" + home, "TMPDIR=" + profile,
 		"XDG_CONFIG_HOME=" + filepath.Join(home, ".config"), "XDG_CACHE_HOME=" + filepath.Join(home, ".cache"),
 		"XDG_DATA_HOME=" + filepath.Join(home, ".local", "share"), "MOZ_HEADLESS=1", "LANG=C.UTF-8",
+		// A session bus that is named but disabled: with a DISPLAY and no address, Firefox's GLib starts a bus of its own with
+		// dbus-launch, which forks out of the browser's process group and outlived every test (step 81.3).
+		"DBUS_SESSION_BUS_ADDRESS=disabled:",
 	}
 	var display *privateDisplay
 	if b == Firefox {

@@ -2383,6 +2383,93 @@ process of the app wrote. `prefs.WithCache(ctx, bc, prefs.SharedPreferencesWithC
   memory: `tester.Prefs().SetMockInitialValues(map[string]any{"counter": 3})`, `Values()` and `SetUnavailable(true)`.
   `examples/todo` keeps its list with `prefs`.
 
+## 26. Secrets and passwords
+
+`securestorage` is Flutter's `flutter_secure_storage`: strings by key, kept in the secret store of the system, and a small layer of
+credentials (a service, a username and a password) for the accounts of an app. The items are kept the way each system keeps its
+own, so its tool shows them (Seahorse or KWallet's manager on Linux, Credential Manager on Windows).
+
+```dart
+// Flutter
+const storage = FlutterSecureStorage();
+await storage.write(key: 'token', value: token);
+final token = await storage.read(key: 'token'); // null when there is none
+```
+
+```go
+package main
+
+import (
+	"context"
+
+	m "github.com/rm4n0s/glutter/material"
+	"github.com/rm4n0s/glutter/securestorage"
+)
+
+type loginPage struct{ m.StatefulWidget }
+
+func (p *loginPage) CreateState() m.State { return &loginState{} }
+
+type loginState struct {
+	m.StateOf[*loginPage]
+	user string
+}
+
+// InitState reads the saved account. The calls take a ctx and may block (a desktop may ask the user to unlock its keyring), so
+// they run in the work of GoErr.
+func (s *loginState) InitState() {
+	store := securestorage.Of(s.Context())
+	var accounts []securestorage.Credential
+	s.GoErr(func(ctx context.Context) error {
+		var err error
+		accounts, err = store.Credentials(ctx, "example.com") // the usernames, without the passwords
+		return err
+	}, func(err error) {
+		if err == nil && len(accounts) > 0 {
+			s.SetState(func() { s.user = accounts[0].Username })
+		}
+	})
+}
+
+// signIn keeps the account the user typed; saving the same service and username again replaces the password.
+func (s *loginState) signIn(user, password string) {
+	store := securestorage.Of(s.Context())
+	s.GoErr(func(ctx context.Context) error {
+		return store.SaveCredential(ctx, securestorage.Credential{Service: "example.com", Username: user, Password: password})
+	}, func(error) {}) // a failure is SecureStorageUnavailable, SecureStorageLocked or SecureStorageFailed
+}
+
+func (s *loginState) Build(bc m.BuildContext) m.Widget { return m.NewText("Signed in as " + s.user) }
+
+func main() { _ = &loginPage{StatefulWidget: m.NewStatefulWidgetBase()} }
+```
+
+**The values.** `securestorage.Of(bc)` (or `securestorage.ForApp(appID)` before `RunApp`) has the methods of
+`FlutterSecureStorage`, each with a `ctx`: `Write(ctx, key, value)`, `Read(ctx, key)` (the value, whether there is one, the
+error), `ContainsKey`, `Delete`, `ReadAll` and `DeleteAll`. **The credentials** are `Credential{Service, Username, Password}`:
+`SaveCredential` adds one or replaces its password, `ReadCredential(ctx, service, username)` reads it, `Credentials(ctx, service)`
+lists them without their passwords (an empty service lists every one), and `DeleteCredential` removes it. The values and the
+credentials are apart: `ReadAll` and `DeleteAll` leave the credentials alone. The items of one app are kept apart from another's by
+its ID (`RunAppOpts.AppID`).
+
+| Platform | Where the secrets are | What it protects from | What it does not |
+|---|---|---|---|
+| Linux | the desktop's Secret Service (GNOME Keyring, KWallet with its Secret Service, KeePassXC), over an encrypted session of the session bus | other users, a copied disk (the keyring is encrypted with the user's password) | another program of the same user while the keyring is unlocked |
+| Windows | Credential Manager, a generic credential `<app ID>/<key>` or `<app ID>/<service>/<username>` (2,560 bytes at most) | other users, a disk read elsewhere | another program of the same user |
+| Android | encrypted with an AES-256 key of the Android Keystore, in the app's `glutter_secure_storage`, which no backup takes | other apps, a copy of the app's files | a phone rooted while the app runs |
+| the web | none: every call fails with `SecureStorageUnavailable` | | |
+
+- A secret is never written to a plain file: where the system has no store (a page on the web, a Linux session without a Secret
+  Service) the calls fail with `SecureStorageUnavailable`, whose message says what to install. **In a Flatpak** the app needs
+  `--talk-name=org.freedesktop.secrets`.
+- A desktop may show its own prompt to unlock the keyring; the call waits for it until `ctx` ends. A prompt that the user closes
+  is `SecureStorageLocked`. Any other failure is `SecureStorageFailed`, with the metadata `reason`. No value is ever in an error
+  or a log.
+- On Android an item that cannot be decrypted (the app's data was cleared, so the Keystore's key is gone) is missing, not an error.
+- **Tests.** `gluttertest` keeps the secrets in memory: `tester.SecureStorage().Items()` shows what the app kept, and
+  `SetUnavailable(true)` and `SetLocked(true)` make the calls fail. `examples/passwords` is a list of accounts kept with
+  `securestorage`.
+
 ## For Flutter web developers
 
 If you know Flutter on the web, this is what is the same and what is not.

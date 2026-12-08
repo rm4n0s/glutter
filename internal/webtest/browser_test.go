@@ -28,6 +28,7 @@ func fakeBrowser(t *testing.T) (program, record string) {
   echo "env:HOME:$HOME"
   echo "env:DISPLAY:${DISPLAY-unset}"
   echo "env:WAYLAND_DISPLAY:${WAYLAND_DISPLAY-unset}"
+  echo "env:DBUS_SESSION_BUS_ADDRESS:${DBUS_SESSION_BUS_ADDRESS-unset}"
   echo "pgid:$(ps -o pgid= -p $$ | tr -d ' ')"
 } > "` + record + `"
 sleep 300 &
@@ -106,6 +107,10 @@ func TestLaunchChromiumFlagsAndCleanup(t *testing.T) {
 	}
 	if d, w := recordValue(rec, "env:DISPLAY"), recordValue(rec, "env:WAYLAND_DISPLAY"); d != "unset" || w != "unset" {
 		t.Errorf("the browser can see the user's display (DISPLAY=%s WAYLAND_DISPLAY=%s)", d, w)
+	}
+	// A browser without a bus address starts a session bus with dbus-launch, which outlives the process group.
+	if bus := recordValue(rec, "env:DBUS_SESSION_BUS_ADDRESS"); bus != "disabled:" {
+		t.Errorf("DBUS_SESSION_BUS_ADDRESS is %q, want disabled:", bus)
 	}
 	child, err := strconv.Atoi(recordValue(rec, "child"))
 	if err != nil || !alive(child) {
