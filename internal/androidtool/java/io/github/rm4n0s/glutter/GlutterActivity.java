@@ -295,7 +295,7 @@ public class GlutterActivity extends Activity {
    * and 15; {@link BackNavigation}), of accessibility (accessibility.go, 16 to 18; {@link
    * GlutterAccessibility}), of the spell checker (spellcheck.go, 24; {@link SpellCheck}), of the gamepads' rumble (gamepads.go, 28; {@link GamepadInput}) or of the desktop services (desktop.go, 19 to 23: a URI, the
    * notifications; {@link DesktopServices}), of the pointer capture (pointerlock.go, 27), of the permission to record (audio.go, 29
-   * and 30; {@link AudioPermission}) of the folders of the app (paths.go, 31; {@link AppFolders}) or of the settings (prefs.go, 32 to 34; {@link Preferences}), done on the main thread. {@code bytes} is the
+   * and 30; {@link AudioPermission}) of the folders of the app (paths.go, 31; {@link AppFolders}) of the settings (prefs.go, 32 to 34; {@link Preferences}) or of the secret store (securestore.go, 35 to 38; {@link SecureStore}), done on the main thread. {@code bytes} is the
    * operation's text as UTF-8, or, for the semantics update (16) and the notification (22), a binary
    * payload.
    */
@@ -305,7 +305,9 @@ public class GlutterActivity extends Activity {
     final boolean audioPermission = op == AudioPermission.OP_STATUS || op == AudioPermission.OP_REQUEST;
     final boolean folders = op == AppFolders.OP_FOLDERS;
     final boolean settings = op >= Preferences.OP_ALL && op <= Preferences.OP_REMOVE;
-    final boolean binary = op == GlutterAccessibility.OP_SEMANTICS || desktop || audioPermission || folders || settings;
+    final boolean secrets = op >= SecureStore.OP_NAMES && op <= SecureStore.OP_DELETE;
+    final boolean binary =
+        op == GlutterAccessibility.OP_SEMANTICS || desktop || audioPermission || folders || settings || secrets;
     final String s = binary ? null : new String(bytes, StandardCharsets.UTF_8);
     MAIN.post(
         new Runnable() {
@@ -331,6 +333,11 @@ public class GlutterActivity extends Activity {
             if (settings) {
               // The settings are the app's context's, and their work runs on a thread of its own.
               Preferences.command(appContext, op, a, bytes);
+              return;
+            }
+            if (secrets) {
+              // The secrets are the app's context's too, and their work runs on a thread of its own.
+              SecureStore.command(appContext, op, a, bytes);
               return;
             }
             if (current == null) {

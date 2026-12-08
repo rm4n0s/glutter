@@ -180,5 +180,6 @@ func processPaths(string) platform.Paths { return android.NewPaths() }
 // (step 80.2).
 func processPrefs(string) platform.Prefs { return android.NewPrefs() }
 
-// processSecrets is the secret store of Android: none yet. TODO(step 81.2): the Android Keystore.
-func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "android"} }
+// processSecrets is the secret store of the app on Android: values encrypted with a key of the Android Keystore, through the Java
+// side (step 81.2).
+func processSecrets() platform.Secrets { return android.NewSecrets() }

@@ -21,7 +21,30 @@ type ManifestConfig struct {
 	Debuggable bool
 	// HasIcon says that the APK has the resource @mipmap/ic_launcher.
 	HasIcon bool
+	// HasDataExtractionRules says that the APK has the resource @xml/data_extraction_rules (DataExtractionRules), which keeps the
+	// secrets of package securestorage out of Android 12's cloud backups and device transfers.
+	HasDataExtractionRules bool
 }
+
+// DataExtractionRulesName is the file of the resource @xml/data_extraction_rules.
+const DataExtractionRulesName = "data_extraction_rules.xml"
+
+// DataExtractionRules is the resource @xml/data_extraction_rules: the SharedPreferences glutter_secure_storage, where SecureStore.java
+// keeps the values of package securestorage encrypted with a key of the Android Keystore, is left out of cloud backups and of
+// device-to-device transfers, which Android 12 and later do even with android:allowBackup="false" (step 81.2). A copy could not be
+// read on another phone anyway: the key stays in the Keystore of the phone that made it.
+//
+// Flutter: no counterpart
+const DataExtractionRules = `<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+  <cloud-backup>
+    <exclude domain="sharedpref" path="glutter_secure_storage.xml" />
+  </cloud-backup>
+  <device-transfer>
+    <exclude domain="sharedpref" path="glutter_secure_storage.xml" />
+  </device-transfer>
+</data-extraction-rules>
+`
 
 // ConfigChanges are the configuration changes the activity handles itself, so that turning the
 // device or changing the theme does not recreate it: Flutter's list.
@@ -87,6 +110,9 @@ func Manifest(c ManifestConfig) []byte {
 	fmt.Fprintf(&b, "      android:extractNativeLibs=\"false\"\n")
 	fmt.Fprintf(&b, "      android:debuggable=\"%t\"\n", c.Debuggable)
 	fmt.Fprintf(&b, "      android:allowBackup=\"false\"\n")
+	if c.HasDataExtractionRules {
+		fmt.Fprintf(&b, "      android:dataExtractionRules=\"@xml/data_extraction_rules\"\n")
+	}
 	fmt.Fprintf(&b, "      android:theme=\"@android:style/Theme.Material.NoActionBar\">\n")
 	fmt.Fprintf(&b, "    <activity\n")
 	fmt.Fprintf(&b, "        android:name=\"%s\"\n", ActivityClass)

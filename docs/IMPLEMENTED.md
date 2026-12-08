@@ -7693,3 +7693,30 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Checks:** every suite of rule 8, run one after another on this branch ✅: gofmt, `go vet`, golangci-lint, apicheck, errcheck (two entries for the re-tagged bus errors), uintptrcheck, the race tests in both modes, the build and tests with `CGO_ENABLED=0`, the web's build, vet and Node tests in both modes, `scripts/check-android.sh`, the Windows builds (amd64, arm64), vet and the four lint runs, `scripts/test-windows.sh` in both modes, and the `glutter_secrets` test.
 - **Proof:** none. **Manual checks:** none.
 - **Deviations and follow-ups:** SPEC §12.10: `Read` returns ok instead of `null`; one item per value in the system's own store, not the plugin's formats.
+
+## 81.2 Windows' Credential Manager and Android's Keystore
+
+- **Date:** 2026-12-08
+- **Branch:** feat/step-81.2-securestorage-windows-android
+- **Summary:** `securestorage` keeps its secrets in Windows' Credential Manager and with the Android Keystore.
+  - **Windows.** `internal/platform/windows/wincred` is plain Go over a `System`, with `system_windows.go` over `win32.CredWrite`, `CredRead`, `CredEnumerate` and `CredDelete`.
+    - Each item is a generic credential (`CRED_TYPE_GENERIC`, `CRED_PERSIST_LOCAL_MACHINE`), named `<app ID>/<key>` or `<app ID>/<service>/<username>`, with each part escaped (`%`, `/`, `*`). A credential's username also goes in `UserName`, and the label in `Comment`.
+    - A search enumerates `<app ID>/*` or `<app ID>/<service>/*` and reads the names back into attributes.
+    - A value over 2,560 bytes is `SecureStorageFailed` with the reason `too long`. `ERROR_NO_SUCH_LOGON_SESSION` is `SecureStorageUnavailable`.
+    - `win32.Credential` mirrors `CREDENTIALW` (with `FileTime`), and the layout test checks it and the constants against mingw-w64's `wincred.h`. The exception is `CRED_MAX_CREDENTIAL_BLOB_SIZE`: the header still says 512, while the Windows SDK has 5*512.
+  - **Android.** `SecureStore.java` handles operations 35 to 38 on a thread of its own, answered through `Native.desktopResult`. It keeps an AES-256-GCM key in the Android Keystore (alias `glutter_secure_storage_key`, no user authentication) and encrypts each value with a nonce that the Keystore makes. The values go in the SharedPreferences `glutter_secure_storage`, with the entry's name as the additional data. `classes.dex` is rebuilt.
+    - The Go side (`internal/platform/android/securestore.go`) names an entry by its attributes as ordered JSON, and finds the entries by listing their names.
+    - An entry that cannot be decrypted is reported as missing and removed.
+    - `glutter-android`'s manifest has `android:dataExtractionRules`, with the resource `res/xml/data_extraction_rules.xml` (`androidtool.DataExtractionRules`). It keeps the file out of Android 12's cloud backups and device transfers, which `allowBackup="false"` alone does not stop.
+  - The engine's `processSecrets` gives `wincred.New()` and `android.NewSecrets()`. SPEC §33.3 and §33.4 say what each store protects from and what it does not. CLAUDE.md's layout line names them.
+- **Main files:** `internal/platform/windows/wincred/{wincred.go,system_windows.go}`, `internal/platform/windows/win32/{structs_cred.go,cred_windows.go,layout_test.go}`, `internal/androidtool/java/.../SecureStore.java`, `GlutterActivity.java`, `internal/androidtool/{classes.dex,manifest.go,apk.go}`, `internal/platform/android/securestore.go`, `examples/dev/android-secrets`, `internal/androidtest/securestorage_device_test.go`.
+- **Tests:**
+  - `wincred` over a Credential Manager in memory: the names and their escapes read back, every call, searches by app and by service (a value whose key looks like a service is not taken, nor an app whose ID starts like another's), and nine error routes (too long, foreign attributes, no profile, refused read, list and delete, advapi32 missing).
+  - `TestWineSecureStorageCredentialManager`: Wine's Credential Manager in the test prefix, with a value of exactly 2,560 bytes, one over the limit, an empty password, the `UserName` and deletes ✅.
+  - The layout of `CREDENTIALW` and `FILETIME` and the constants ✅.
+  - Android's Go side on the host: the names, the commands of each call, the answers (found, missing, cut short, not Base64), eight error routes and a cancelled context.
+  - `TestAndroidSecureStorageKeepsAcrossARestart` on the emulator, Android 8 and 16: a value and two credentials survive a restart, an entry that no key decrypts is dropped and removed from the file, an update and deletes work, and the file has no value in the clear. ✅
+  - The manifest test has the new attribute.
+- **Checks:** every suite of rule 8, run one after another on this branch ✅: `go vet`, apicheck, errcheck, uintptrcheck, the race tests in both modes, the build and tests with `CGO_ENABLED=0`, the web's build, vet and Node tests in both modes, `scripts/check-android.sh`, the Windows builds (amd64, arm64), vet and the four lint runs, `scripts/test-windows.sh` in both modes, the `glutter_secrets` test and the Wine test of `wincred`. gofmt and golangci-lint flagged one line break in `wincred_test.go` during that run; after the fix both are clean ✅.
+- **Proof:** none. **Manual checks:** none (81.3 writes them).
+- **Deviations and follow-ups:** none.

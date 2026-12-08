@@ -13,7 +13,7 @@ import (
 // Linux host and is skipped, with the install command, when the compiler is missing.
 func TestLayoutAgainstTheHeaders(t *testing.T) {
 	layouttest.Check(t, layouttest.Spec{
-		Headers: []string{"windows.h", "unknwn.h", "dxgi.h", "dwmapi.h", "shellscalingapi.h", "imm.h", "shlobj.h", "shellapi.h", "shobjidl.h", "winver.h", "ole2.h", "oleidl.h", "objidl.h", "oleauto.h", "uiautomationcore.h", "hidusage.h", "xinput.h", "hidpi.h", "mmdeviceapi.h", "audioclient.h", "mmreg.h", "ksmedia.h", "propidl.h"},
+		Headers: []string{"windows.h", "unknwn.h", "dxgi.h", "dwmapi.h", "shellscalingapi.h", "imm.h", "shlobj.h", "shellapi.h", "shobjidl.h", "winver.h", "wincred.h", "ole2.h", "oleidl.h", "objidl.h", "oleauto.h", "uiautomationcore.h", "hidusage.h", "xinput.h", "hidpi.h", "mmdeviceapi.h", "audioclient.h", "mmreg.h", "ksmedia.h", "propidl.h"},
 		Structs: []layouttest.Struct{
 			layouttest.StructOf("GUID", GUID{}),
 			layouttest.StructOf("POINT", Point{}),
@@ -67,6 +67,8 @@ func TestLayoutAgainstTheHeaders(t *testing.T) {
 			layouttest.StructOf("LOGFONTW", LogFont{}),
 			layouttest.StructOf("NONCLIENTMETRICSW", NonClientMetrics{}),
 			layouttest.StructOf("VS_FIXEDFILEINFO", VSFixedFileInfo{}),
+			layouttest.StructOf("CREDENTIALW", Credential{}),
+			layouttest.StructOf("FILETIME", FileTime{}),
 			layouttest.StructOf("NOTIFYICONDATAW", NotifyIconData{}),
 			layouttest.StructOf("MENUITEMINFOW", MenuItemInfo{}),
 			layouttest.StructOf("SHELLEXECUTEINFOW", ShellExecuteInfo{}),
@@ -663,6 +665,10 @@ func TestLayoutAgainstTheHeaders(t *testing.T) {
 			{Name: "ENDSESSION_LOGOFF", Value: uint32(EndSessionLogoff)},
 			{Name: "KEY_READ", Value: uint32(KeyRead)},
 			{Name: "VS_FFI_SIGNATURE", Value: VSFixedFileInfoSignature},
+			{Name: "CRED_TYPE_GENERIC", Value: CredTypeGeneric},
+			{Name: "CRED_PERSIST_LOCAL_MACHINE", Value: CredPersistLocalMachine},
+			{Name: "ERROR_NOT_FOUND", Value: ErrorNotFound},
+			{Name: "ERROR_NO_SUCH_LOGON_SESSION", Value: ErrorNoSuchLogonSession},
 			{Name: "RRF_RT_REG_SZ", Value: uint32(RRFRTRegSZ)},
 			{Name: "RRF_RT_REG_EXPAND_SZ", Value: uint32(RRFRTRegExpandSZ)},
 			{Name: "MK_ALT", Value: uint32(MKAlt)},

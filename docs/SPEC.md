@@ -4991,7 +4991,42 @@ GNOME Keyring, KWallet from KDE Frameworks 5.97 (with its Secret Service on) and
   `--talk-name=org.freedesktop.secrets`; `org.freedesktop.Secret.Error.IsLocked` is `SecureStorageLocked`.
 - Items are text (`text/plain`).
 
-### 33.3 Tests
+### 33.3 Windows: Credential Manager
+
+`internal/platform/windows/wincred` keeps each item as a generic credential (`CRED_TYPE_GENERIC`, `CRED_PERSIST_LOCAL_MACHINE`) through
+`win32.CredWrite`, `CredRead`, `CredEnumerate` and `CredDelete` (`CredWriteW`, `CredReadW`, `CredEnumerateW`, `CredDeleteW`, `CredFree`;
+the Go mirror `win32.Credential` of `CREDENTIALW` has its layout test). It is plain Go over a `System`, so its tests run on any host.
+
+- The name is made of the attributes, each escaped (`%`, `/` and `*` as `%25`, `%2F` and `%2A`): `<app ID>/<key>` for a value and
+  `<app ID>/<service>/<username>` for a credential, whose username is also its `UserName`; the label is its `Comment`. A search lists
+  the names that start with `<app ID>/` or `<app ID>/<service>/` (`CredEnumerateW` with a filter that ends in `*`) and reads them back
+  into attributes. Only these sets of attributes are kept.
+- A value over Credential Manager's 2,560 bytes (`CRED_MAX_CREDENTIAL_BLOB_SIZE` of the Windows SDK since Windows 7; mingw-w64's
+  header still says 512, so the layout test leaves it out) is `SecureStorageFailed` with the reason `too long`.
+- `ERROR_NOT_FOUND` is no item; `ERROR_NO_SUCH_LOGON_SESSION` (a session without a profile) and an advapi32 that cannot be used are
+  `SecureStorageUnavailable`; any other code is `SecureStorageFailed` with the metadata `function` and `code`.
+- What it protects from: other users of the computer, and a disk read elsewhere (Windows encrypts the credentials with the user's
+  logon secret). What it does not: another program of the same user, which can read every generic credential.
+
+### 33.4 Android: the Android Keystore
+
+`SecureStore.java` (operations 35 to 38 of the activity, answered through `Native.desktopResult` on a thread of its own) keeps an
+AES-256-GCM key in the Android Keystore (alias `glutter_secure_storage_key`; in hardware where the phone has it; no user authentication)
+and each value encrypted with it, with a nonce the Keystore makes, in the app's SharedPreferences `glutter_secure_storage`.
+`internal/platform/android/securestore.go` is the Go side.
+
+- An entry's name is its attributes as JSON with the names in order; the name is also the additional data of the encryption, so an
+  entry cannot be moved under another name. The Go side lists the names and finds the entries whose attributes include those asked
+  for; the label is not kept (Android has no tool that shows the items).
+- An entry that cannot be decrypted (the key was lost with the app's data, or the entry came from another phone) is reported as missing
+  and removed.
+- `glutter-android`'s manifest has `android:allowBackup="false"` and `android:dataExtractionRules="@xml/data_extraction_rules"`, a
+  resource that leaves the file out of Android 12's cloud backups and device-to-device transfers, which `allowBackup` alone does not
+  stop (`androidtool.DataExtractionRules`).
+- What it protects from: other apps, and a copy of the app's files (the key does not leave the phone's Keystore). What it does not: a
+  phone that is rooted while the app runs.
+
+### 33.5 Tests
 
 `securestorage`'s tests run every call over the test store (`internal/platform/fake.Secrets`), the credentials beside the keys, the
 routes of every call when the store is unavailable or locked, and a log of every error of the failing stores, searched for the values.
@@ -4999,4 +5034,10 @@ routes of every call when the store is unavailable or locked, and a log of every
 prompts, a locked collection, a missing one, the service missing), a known answer of the session key whose shared secret starts with a
 zero byte, and, with the build tag `glutter_secrets`, the real `gnome-keyring-daemon` on a private bus with a temporary home whose login
 keyring the test makes and unlocks (300 sessions, so that a key made differently on the two sides would show). `gluttertest` has
-`tester.SecureStorage()` (`Items`, `SetUnavailable`, `SetLocked`).
+`tester.SecureStorage()` (`Items`, `SetUnavailable`, `SetLocked`). `wincred`'s run every call over a Credential Manager in memory
+(the names, the escapes, the searches, the errors and their routes), and `TestWineSecureStorageCredentialManager` runs them against
+Wine's Credential Manager in the test prefix (the limit of 2,560 bytes, the `UserName`, a search by service). Android's Go side is
+tested on the host over a scripted activity (the operations, the names, the answers, the errors), and
+`TestAndroidSecureStorageKeepsAcrossARestart` runs `examples/dev/android-secrets` on the emulator, Android 8 and 16: a value and two
+credentials written, kept across a restart, an entry that no key decrypts dropped and removed, an update and deletes, and no value in
+the clear in the file. One `-run SecureStorage` selects them on every platform.

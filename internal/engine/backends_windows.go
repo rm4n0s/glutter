@@ -15,6 +15,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/gpu/gdiwindow"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/windows"
+	"github.com/rm4n0s/glutter/internal/platform/windows/wincred"
 	"github.com/rm4n0s/glutter/internal/platform/windows/winpaths"
 	"github.com/rm4n0s/glutter/internal/prefsfile"
 	"github.com/rm4n0s/glutter/internal/text"
@@ -160,5 +161,5 @@ func processPrefs(appID string) platform.Prefs {
 	return prefsfile.New(processPaths(appID), prefsfile.FS{})
 }
 
-// processSecrets is the secret store of Windows: none yet. TODO(step 81.2): Credential Manager.
-func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "windows"} }
+// processSecrets is the secret store of Windows: generic credentials of Credential Manager (step 81.2).
+func processSecrets() platform.Secrets { return wincred.New() }

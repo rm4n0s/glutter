@@ -5,6 +5,10 @@
 //   - Linux: the Secret Service of the desktop (GNOME Keyring, KWallet, KeePassXC), over the session bus with an encrypted session;
 //     its items show in the desktop's tool (Seahorse, KWallet's manager). A session without one fails with SecureStorageUnavailable,
 //     and the store may ask the user to unlock it.
+//   - Windows: generic credentials of Credential Manager, named <app ID>/<key> or <app ID>/<service>/<username>; a value has at most
+//     2,560 bytes.
+//   - Android: values encrypted with an AES-256-GCM key of the Android Keystore, in the app's SharedPreferences glutter_secure_storage,
+//     which is left out of backups; an entry that cannot be decrypted (the key was lost) is missing.
 //   - Under gluttertest: a store in memory (Tester.SecureStorage).
 //
 // No secret ever falls back to a plain file: where the system has no store (the web, a Linux session without a Secret Service)

@@ -166,9 +166,9 @@ func Build(ctx context.Context, sdk *SDK, run Runner, o BuildOptions) (*BuildRes
 		res.LibSizes[abi.Name] = st.Size()
 	}
 
-	// 2. The manifest and the icon, linked with aapt2.
+	// 2. The manifest, the icon and the data extraction rules, linked with aapt2.
 	manifest := filepath.Join(work, "AndroidManifest.xml")
-	if err := os.WriteFile(manifest, Manifest(ManifestConfig{AppID: o.AppID, Label: o.Label, Permissions: o.Permissions, Debuggable: !o.store(), HasIcon: true}), 0o644); err != nil {
+	if err := os.WriteFile(manifest, Manifest(ManifestConfig{AppID: o.AppID, Label: o.Label, Permissions: o.Permissions, Debuggable: !o.store(), HasIcon: true, HasDataExtractionRules: true}), 0o644); err != nil {
 		return nil, errors.NewErr(TagAndroidWriteFailed, err).SetMetadata("path", manifest)
 	}
 	resDir := filepath.Join(work, "res", "mipmap-xxxhdpi")
@@ -177,6 +177,13 @@ func Build(ctx context.Context, sdk *SDK, run Runner, o BuildOptions) (*BuildRes
 	}
 	if err := os.WriteFile(filepath.Join(resDir, "ic_launcher.png"), icon, 0o644); err != nil {
 		return nil, errors.NewErr(TagAndroidWriteFailed, err).SetMetadata("dir", resDir)
+	}
+	xmlDir := filepath.Join(work, "res", "xml")
+	if err := os.MkdirAll(xmlDir, 0o755); err != nil {
+		return nil, errors.NewErr(TagAndroidWriteFailed, err).SetMetadata("dir", xmlDir)
+	}
+	if err := os.WriteFile(filepath.Join(xmlDir, DataExtractionRulesName), []byte(DataExtractionRules), 0o644); err != nil {
+		return nil, errors.NewErr(TagAndroidWriteFailed, err).SetMetadata("dir", xmlDir)
 	}
 	resZip, base := filepath.Join(work, "res.zip"), filepath.Join(work, "base.apk")
 	aapt2 := sdk.Tool("aapt2")

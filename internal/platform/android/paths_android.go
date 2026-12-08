@@ -10,3 +10,9 @@ func NewPaths() *Paths { return &Paths{b: process, h: nativeHost{}} }
 //
 // shared_preferences: shared_preferences_android/lib/src/shared_preferences_android.dart SharedPreferencesAndroid
 func NewPrefs() *Prefs { return &Prefs{b: process, h: nativeHost{}} }
+
+// NewSecrets returns the secret store of the app: values encrypted with a key of the Android Keystore in its SharedPreferences
+// glutter_secure_storage, which the Java side of this process keeps (step 81.2).
+//
+// Flutter: no counterpart (flutter_secure_storage_android FlutterSecureStoragePlugin)
+func NewSecrets() *Secrets { return &Secrets{b: process, h: nativeHost{}} }

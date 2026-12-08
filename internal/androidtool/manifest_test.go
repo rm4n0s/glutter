@@ -6,7 +6,7 @@ import (
 )
 
 func TestManifest(t *testing.T) {
-	got := string(Manifest(ManifestConfig{AppID: "org.glutter.counter", Label: `Count & "go"`, Permissions: []string{"android.permission.INTERNET"}, Debuggable: true, HasIcon: true}))
+	got := string(Manifest(ManifestConfig{AppID: "org.glutter.counter", Label: `Count & "go"`, Permissions: []string{"android.permission.INTERNET"}, Debuggable: true, HasIcon: true, HasDataExtractionRules: true}))
 	const want = `<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="org.glutter.counter"
@@ -22,6 +22,7 @@ func TestManifest(t *testing.T) {
       android:extractNativeLibs="false"
       android:debuggable="true"
       android:allowBackup="false"
+      android:dataExtractionRules="@xml/data_extraction_rules"
       android:theme="@android:style/Theme.Material.NoActionBar">
     <activity
         android:name="io.github.rm4n0s.glutter.GlutterActivity"
@@ -48,7 +49,7 @@ func TestManifest(t *testing.T) {
 
 func TestManifestRelease(t *testing.T) {
 	got := string(Manifest(ManifestConfig{AppID: "a.b", Label: "x"}))
-	for _, bad := range []string{"android:icon", "android.permission.INTERNET"} {
+	for _, bad := range []string{"android:icon", "android.permission.INTERNET", "dataExtractionRules"} {
 		if strings.Contains(got, bad) {
 			t.Errorf("the manifest has %q:\n%s", bad, got)
 		}
