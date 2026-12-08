@@ -6567,13 +6567,35 @@ This milestone is for the Linux machine, after M77. On 2026-12-08 the owner aske
 **Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 78.4: `examples/game3d`'s music on a Windows PC, an Android phone and a phone's browser.
 **Done when:** the default "Done when".
 
-### 78.5 The codecs documented, and 1.23
+### 78.5 `examples/audioplayer`: a player that shows the sound
+
+**Goal:** an example app that plays MP3, Ogg and WAV files and draws the sound as it plays with Glutter's animation: the wave of the track with a playhead that moves, bars of the spectrum that rise and fall with the music, and the shape of the wave at the playhead, on every platform.
+**Why:** the owner's request (2026-12-08): an example that shows that audio works, with the sound drawn and animated. It is the first example that puts the decoders, `Device.Play` and the animation framework together, and the test of a steady frame that draws from audio as it plays.
+**Read:** `examples/game3d` (assets made from numbers by `internal/genassets` with `go generate`), `examples/custompaint` and `examples/animations` (`CustomPainter`, `AnimationController`, `Ticker`), `audio/play.go` and `audio/stream.go`, `desktop.OpenFiles` (`desktop/file_chooser.go`), Flutter's `widgets/ticker_provider.dart` and `animation/animation_controller.dart`, `material/animated_icons`.
+**Tasks:**
+1. `audio`: what a player needs from a stream that plays a decoder. `Stream.Position() int64` is the frame of the decoder that the device plays now: counted where the device takes the stream's samples, on the audio thread, with an atomic, less what the platform's buffer still holds where the backend knows it; it follows a loop back to `LoopStart`. `PlayOpts.StartFrame` is the frame that the stream starts at (`Play` seeks the decoder there first; an error of that seek goes to `OnError` like any other error of the decoder). A seek of the player closes the stream and plays a new decoder from the frame, so no seek of a stream that plays is added. The fake device of `gluttertest` counts the position as the test takes frames. SPEC §28.3, "Decided in step 78.5"; the API conventions check and the docs of the new names.
+2. `examples/audioplayer` (public packages only, imports `material`, `audio`, `audio/mp3`, `audio/ogg`, `audio/wav`, `desktop`):
+   - **Tracks:** three of its own, made from numbers by `examples/audioplayer/internal/gentracks` (a tune of about 30 seconds: a melody over chords with a bass line and a drum pattern, synthesized, CC0), encoded by `ffmpeg` as an MP3, an Ogg file with `TITLE`, `ARTIST`, `LOOPSTART` and `LOOPLENGTH`, and a WAV, by `go generate ./examples/audioplayer` (it fails with a tag of its own without `ffmpeg`); they are embedded. "Open…" plays a file that `desktop.OpenFiles` returns where the platform has a file chooser, the kind found from its first bytes (`ID3` or a frame sync, `OggS`, `RIFF`); a file that is none of them, or that its decoder refuses, shows the decoder's error in a `SnackBar`.
+   - **The wave:** the whole track as a bar for each column of pixels (the smallest and the largest sample of its frames, computed once on a goroutine with `State.GoErr` from a second decoder, and shown as it comes), drawn by a `CustomPainter`: the part played in the theme's primary color, the rest dimmed, and the playhead. A tap or a drag on it seeks.
+   - **The spectrum:** 48 bars on a logarithmic scale of frequencies from 40 Hz to 16 kHz, from an FFT (plain Go in the example, a Hann window of 2,048 frames at the playhead, of the samples that the example keeps of what it gave the stream); each bar rises at once and falls at a rate of its own over the time between frames, with a peak mark that holds for half a second and then falls, as a level meter does. A `SegmentedButton` changes the view to the oscilloscope: the wave of the last 20 ms at the playhead, drawn as a path, steadied on a rising zero crossing so that a tone stands still.
+   - **Controls:** play and pause with `AnimatedIcon` (`AnimatedIcons.play_pause`, driven by an `AnimationController`), the time played and the length, a loop button that uses an Ogg file's `LOOPSTART` and `LOOPLENGTH` when it has them (and the whole track when it has not), a volume slider (`Stream.SetGain`), the list of tracks with the one that plays marked, and the next track when one ends.
+   - **Frames:** a `Ticker` repaints the wave, the spectrum and the time from `Stream.Position()` while the sound plays, and stops when it is paused, so an idle player draws no frame. A steady frame allocates nothing (the FFT, the bars and the paths use buffers of their own).
+3. It runs on Linux (Wayland and X11), Windows (`glutter-windows`), the web (`glutter-web`, which serves the tracks with the app) and Android (`glutter-android`); it is added to the lists of `examples/examples_test.go` (the first frame under Wine, the build for the web and for Android, the size of the program) and to the examples of `README.md`.
+**Tests:**
+- `audio`: `Stream.Position` with the fake device: it advances with the frames that the device takes, follows a loop, and starts at `StartFrame`; the route of a decoder's error from the seek to `StartFrame`.
+- `examples/audioplayer`: widget tests with the fake audio of `gluttertest` (the playhead follows the frames that the fake device takes; a tap on the wave seeks; play and pause pause the device and stop the ticker; the loop button plays from `LOOPSTART`; the next track starts at the end; a file that is not audio shows its error); the FFT against a direct DFT, table-driven; the spectrum of a sine of 1 kHz puts its largest bar in the band of 1 kHz; golden images of the player at a set position in both views (the wave of a known track, and the bars of a known tone); a steady frame allocates nothing (as `examples/game3d`'s test does it); a memory test (`internal/leaktest`: play, seek and change tracks for a while, and the live heap stays flat); the error routes of `gentracks`.
+- The display test of the example on Linux, the first frame under Wine, the web build in Chromium, and the Android build, as for the other examples.
+**Proof:** screenshots of the player as it plays on Linux, under Wine, in Chromium and on the emulator, in both views (`docs/implemented-proof-images/78.5/`).
+**Manual checks:** `docs/MANUAL-CHECKS.md` § 78.5: the player on a Windows PC, an Android phone and a phone's browser: the sound heard, the bars moving with it, a seek by a drag on the wave, and a file opened with "Open…".
+**Done when:** the default "Done when".
+
+### 78.6 The codecs documented, and 1.23
 
 **Goal:** release 1.23 with the codecs.
-**Tasks:** `docs/GUIDE.md` (§21 "Audio": playing an MP3 or an Ogg file, a loop with `LOOPSTART`, a sound effect decoded whole with `DecodeBytes`), `README.md` ("What is new in 1.23"), SPEC §28.3 and its D-row with the speeds and the memory of 78.4.
+**Tasks:** `docs/GUIDE.md` (§21 "Audio": playing an MP3 or an Ogg file, a loop with `LOOPSTART`, a sound effect decoded whole with `DecodeBytes`, the position of a stream for a player, with `examples/audioplayer` as the example), `README.md` ("What is new in 1.23", with a screenshot of the player), SPEC §28.3 and its D-row with the speeds and the memory of 78.4.
 **Tests:** none new; every suite of rule 8.
 **Proof:** none. **Manual checks:** none new.
-**Done when:** the default "Done when". Release **1.23** (`v1.23.0` on the commit of `step-78.5`), and M78 is published.
+**Done when:** the default "Done when". Release **1.23** (`v1.23.0` on the commit of `step-78.6`), and M78 is published.
 
 ## M79: MP3 and Ogg on the Mac
 
@@ -6587,7 +6609,8 @@ This milestone is for the agent on the owner's Mac (Apple silicon; rule 8 has th
 **Tasks:**
 1. `TestMacOSPlaysAnMP3AndAnOgg` and `iostest.TestIOSPlaysAnMP3AndAnOgg`, as the Android test does it (the recording of the Simulator's output, or of a loopback device on macOS, as the audio tests there do).
 2. The unit tests of `audio/mp3` and `audio/ogg` on arm64: if a sample is off the reference by more than the tolerance there, find whether a fused multiply-add is the cause (`float64()` of each product, as step 74.1 did) and fix the decoder, with a version.
-3. Record the results in `docs/MANUAL-CHECKS.md` § 78.4.
+3. `examples/audioplayer` (step 78.5) on macOS and in the Simulator: it plays its tracks and draws the wave and the spectrum; a screenshot of each in `docs/implemented-proof-images/79.1/`.
+4. Record the results in `docs/MANUAL-CHECKS.md` § 78.4 and § 78.5.
 **Tests:** the two tests, and the checks "On a Mac" of rule 8.
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when" with the checks "On a Mac". No version unless the library changes.
