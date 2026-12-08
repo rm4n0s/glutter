@@ -204,6 +204,16 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
 }
 ```
 
+**What is new in 1.22.** Web apps scroll faster on a phone, in Firefox above all
+([docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the numbers).
+- A list lays out its rows at whole device pixels of the screen, as browsers do, so a scroll by any amount (a finger, a fling, a
+  pixel ratio of 2.625) moves the pixels of the last frame and draws only what came into view. The offset of the scroll keeps its
+  exact value; `rendering.DebugOptions.ExactScrollOffsets` lays out at it, as Flutter does.
+- OpenGL ES and WebGL 2 draw text from the glyph cache and put the rows of a list into a few draw calls: a frame of a screen of text
+  costs them what it costs Vulkan and WebGPU. Firefox for Android has no WebGPU, so its pages draw this way.
+- At the phone's size and pixel ratio, on a GPU, the list draws 816 to 919 frames a second in Chromium (201 in 1.21) and 494 to 509
+  in Firefox (186).
+
 **What is new in 1.21.** OpenGL ES and WebGL 2 draw only what changed, a frame that changes little costs less, the 3D view makes fewer calls, and programs are smaller ([docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the numbers, measured against 1.20 in one session on Linux, the web, Windows under Wine and the Android emulator).
 - **Fixed** (1.21.2): another program builds with Glutter again. 1.20, 1.21.0 and 1.21.1 failed with `undefined: ot.BytesResource` in every module but Glutter's own: Glutter's changed copy of go-text/typesetting was used through a `replace` line, which Go reads only in the main module. The copy is now a part of Glutter's module, so `go get github.com/rm4n0s/glutter@latest` gives the same text code, and the same memory, as a build in the repository.
 - **Fixed** (1.21.1): on arm64 (a Mac with Apple silicon, an arm64 Linux or Windows PC) `vecmath.Mat4.TransformPoint` gave a point one unit in the last place away from the box that `Box3.Transform` gives around it, since Go fuses a product and a sum there; it now rounds the same way on every machine.

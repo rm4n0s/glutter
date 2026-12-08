@@ -208,6 +208,16 @@ ratio of 2.625, Chromium 21 to 39, 201 to 203 and 905 to 907, Firefox 36, 186 an
 2.625 where it draws 923 at 1: a step of 7 logical pixels is 18.375 device pixels there, which the kept frame cannot move by
 (`docs/PERFORMANCE.md`, "Firefox on Android").
 
+**1.22: the web on a phone** (steps 77.2 and 77.3, measured against step 77.1 in one session, 2026-12-08). `gles`, the renderer of
+WebGL 2, draws a glyph from the glyph cache and joins the draw calls of a list; a viewport lays out at whole device pixels, so a
+scroll by any amount moves the kept frame. On this machine's GPU at 1080x2400 and 2.625, frames a second: the list 201 to 203 → 816
+to 919 in Chromium and 186 → 494 to 509 in Firefox, the changing texts 21 to 39 → 48 to 52 and 36 → 46, the 2,000 texts level (888 to
+956 and 896 to 903). In the emulator's Chrome the list went from 0.4 to 5.2 to 5.5; its Firefox stays at 0.2 to 0.4, waiting on the
+emulator's pixels drawn on the CPU and not on the page (3.5 to 4.4 ms of WebAssembly a frame; `docs/PERFORMANCE.md`, step 77.4).
+Natively at 2.625 a step of 7 costs `gles` 1.67 to 1.76 ms of CPU a frame (3.42 to 3.71 in 1.21). The 2D comparison at scale 1
+against 1.21.2: the same with `vulkan`, and with `gles` the changing texts 16.7 to 17.8 → 11.0 to 12.2 ms and the 2,000 texts 2.04 to
+2.20 → 1.71.
+
 **The steps of 1.21**, each measured against the build before it in one session:
 
 **OpenGL ES and WebGL 2 draw only what changed** (step 73.1, measured against 1.20 in one session). The scene of 2,000 texts with one

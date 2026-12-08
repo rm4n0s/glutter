@@ -1830,3 +1830,41 @@ The same native app as above (1080x2400 at scale 2.625, CPU time of a frame in m
 | `vulkan`, a step of 8 | 1.48 to 1.56 | 1.60 to 1.73 |
 
 A step of 7 now costs what a step of 8 costs. Step 77.4 measures the pages and the emulator again.
+
+## Firefox on Android measured again (step 77.4)
+
+The numbers of step 77.1 again on the code of 1.22, 2026-12-08, one session. The pages of the benchmark app with WebGL 2, frames a
+second:
+
+| Scene | Emulator, Chrome | Emulator, Firefox | GPU at 2.625, Chromium | GPU at 2.625, Firefox |
+|---|---|---|---|---|
+| 480 texts that all change | 0.5 → 0.4 | 0.8 → 0.2 | 21 to 39 → 48 to 52 | 36 → 46 |
+| A list that scrolls by 7 logical pixels | 0.4 → 5.2 to 5.5 | 0.4 → 0.2 to 0.4 | 201 to 203 → 816 to 919 | 186 → 494 to 509 |
+| 2,000 texts, of which one bar changes | 9.7 → 10.1 | 8.7 → 9.7 | 905 to 907 → 888 to 956 | 802 to 844 → 896 to 903 |
+
+On this machine's GPU at the phone's size and pixel ratio the list is 4 times as fast in Chromium and 2.7 times in Firefox, and it
+draws in Chromium what it draws at a pixel ratio of 1 (923). On the emulator, which draws on the CPU, Chrome's list is 13 times as
+fast. Firefox's is not: in the two scenes that touch most of the screen's pixels at each frame (the list, whose kept pixels are
+moved, and the changing texts, drawn whole) it shows a frame every 2.5 to 5 seconds, while the work of the page for a frame is 3.5
+to 4.4 ms of WebAssembly (the median); the 2,000 texts, of which a frame changes a small part, it draws at 9.7 frames a second. So
+what Firefox waits for there is the work of the pixels, which the emulator's GPU does on the CPU (SwiftShader) under Firefox's own
+layers of WebGL, and not Glutter's work; how Firefox does on a phone's GPU the emulator cannot tell, and the manual check of step
+77.3 asks the owner to look. The emulator's numbers move by a factor of two or three from one run to the next (step 77.1), so the
+changing texts and the 2,000 texts are level there. WebGPU did not start in the emulator's browsers, as in step 77.1. A run of the
+emulator's pages with 10 seconds a scene instead of 4 timed out on every page (3 minutes each), as the second pass of step 77.1
+did; the runs of 4 seconds finished.
+
+Natively at 2.625 (step 77.3): a step of 7 costs what a step of 8 costs, `gles` 3.42 to 3.71 ms of CPU a frame in step 77.1 → 1.67
+to 1.76, `vulkan` 1.72 to 1.80 → 1.60 to 1.65.
+
+The 2D comparison on Linux (1280x800, scale 1), 1.21.2 against the tip in one session, CPU time of a frame in ms, three runs with
+`vulkan` and two with `gles`:
+
+| Scene | `vulkan`, 1.21.2 | `vulkan`, 1.22 | `gles`, 1.21.2 | `gles`, 1.22 |
+|---|---|---|---|---|
+| 480 texts that all change | 10.8 | 10.7 to 11.1 | 16.7 to 17.8 | 11.0 to 12.2 |
+| A list that scrolls | 1.51 to 1.60 | 1.52 to 1.60 | 1.71 to 1.88 | 1.76 to 1.79 |
+| 2,000 texts, of which one bar changes | 1.63 to 1.76 | 1.63 to 1.72 | 2.04 to 2.20 | 1.71 |
+
+No number is worse beyond the spread of its runs; `gles` draws the changing texts in two thirds of the time (the glyph path of step
+77.2), and the memory of the process is the same (79 to 101 MB with `vulkan`, 119 to 146 with `gles`).
