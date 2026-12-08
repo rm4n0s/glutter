@@ -52,6 +52,14 @@ error-rewrap desktop/notifications.go:call.showWithPortal
 error-rewrap desktop/notifications.go:services.followNotifications
 error-rewrap desktop/tray.go:tray.register
 
+# error-rewrap (R3): platform.Secrets promises three tags (SecureStorageUnavailable,
+# SecureStorageLocked, SecureStorageFailed, SPEC §33), which an app matches on. internal/dbus
+# tags the bus's failures first (DBusCallFailed, DBusSubscribeFailed); the Secret Service
+# client gives the store's tag from the bus error's name (a missing service, IsLocked, any
+# other), and the bus's error stays as the cause (OriginalErr), as in package desktop above.
+error-rewrap internal/platform/linux/secretservice/secretservice.go:conn.call
+error-rewrap internal/platform/linux/secretservice/secretservice.go:conn.prompt
+
 # error-rewrap (R3): LocalizationsDelegate is an interface that the app implements, so the
 # error of Load is not tagged by this module; the tag LocalizationsLoadFailed is the first one.
 error-rewrap widgets/localizations.go:localizationsState.load

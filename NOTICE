@@ -35,6 +35,15 @@ Flutter's packages (BSD-3-Clause)
   Copyright 2013 The Flutter Authors
   License text: third_party/flutter_packages/LICENSE
 
+flutter_secure_storage (BSD-3-Clause)
+  The API of the plugin flutter_secure_storage (its method names and their
+  meaning) is followed by the package securestorage (from
+  https://github.com/juliansteenbakker/flutter_secure_storage). Its doc comments
+  carry "// flutter_secure_storage:" references. No code of the plugin is copied:
+  each system's store is used the standard way.
+  Copyright 2017 German Saprykin
+  License text: third_party/flutter_secure_storage/LICENSE
+
 Chromium accessibility code, as forked in Flutter (BSD-3-Clause)
   The UI Automation provider of internal/platform/windows/uia is ported from the
   accessibility library that Flutter forks from Chromium

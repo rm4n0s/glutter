@@ -2273,6 +2273,8 @@ Flutter's `assert` checks become checks that exist only in debug builds (`founda
 | `SharedPreferencesAsync` keeps a key as it is on Linux, Windows and the web (only the older `SharedPreferences` class and Android's legacy store prefix it with `flutter.`) | `prefs` keeps every key with the prefix `flutter.` on every platform, in the store of the older class | most Flutter apps keep their settings with the older class, so its keys are the ones an app ported from Flutter finds, and one key is stored the same way everywhere (step 80.2) |
 | `SharedPreferencesAsync.getDouble` of a value stored as an integer throws a type error (natively) | `GetDouble` reads an integer as a double; any other type that is not the one asked for is no value (`ok` false), not an error | the web's JSON writes the double 1.0 as 1 (dart2js has one number type) (step 80.2) |
 | `SharedPreferencesWithCache` on a key outside its allow list throws `ArgumentError` | it panics with the tag `PrefsKeyNotAllowed` | a programmer error (§14) |
+| `FlutterSecureStorage.read` returns `null` for a key without a value | `securestorage.SecureStorage.Read` returns the value, `ok` false and no error | a Go string has no `null` (step 81.1) |
+| `flutter_secure_storage` keeps the values of an app in a format of its own on each platform (one encrypted JSON blob in libsecret on Linux, files encrypted with DPAPI on Windows) | `securestorage` keeps one item for each value in the system's store, used the standard way, and adds credentials (a service, a username and a password); `ReadAll` and `DeleteAll` touch the values and not the credentials | the owner's choice of 2026-12-08 (M81): the system's own tools show the items, and the plugin's formats change between its versions |
 
 ### 12.11 One import for apps
 
@@ -2860,6 +2862,7 @@ On the web (1.1) every example except `multiwindow` and `tray` builds and runs (
 | SDL 3 (the design of `gpu`; the gamepad mapping parser and table, the HID drivers of the pads, the audio resampler and the backends of the gamepad, audio and sensor services, ported; 1.10 and 1.11) | zlib | `third_party/sdl/LICENSE` plus a NOTICE entry; each ported file names the SDL 3 file it ports and says it is changed (SDL's license asks that altered versions be marked); no Glutter identifier uses SDL's names (D32). `reference/sdl` (git-ignored) holds the pinned release |
 | meshoptimizer (the decoders of `EXT_meshopt_compression`, ported to Go in `internal/meshopt`; 1.11) | MIT | `third_party/meshoptimizer/LICENSE` plus a NOTICE entry; each ported file names the meshoptimizer file it ports and says it is changed. `reference/meshoptimizer` (git-ignored, tag v1.3, fetched by `scripts/fetch-reference.sh`) holds the source |
 | flutter/packages: path_provider and shared_preferences, with their packages for each platform (the API of `pathprovider` and `prefs` and their platform code, ported; 1.24) | BSD-3-Clause ("The Flutter Authors", 2013) | `third_party/flutter_packages/LICENSE` plus a NOTICE entry; doc comments end with `// path_provider: <file> <Name>` or `// shared_preferences: <file> <Name>`, which `glutter-gen apicheck` accepts. `reference/flutter_packages` (git-ignored, fetched by `scripts/fetch-reference.sh` at the commit of `cupertino_icons`) holds the source |
+| flutter_secure_storage (`juliansteenbakker/flutter_secure_storage`, release v10.3.4): the API of `securestorage` (its method names and their meaning; no code copied; 1.25) | BSD-3-Clause (German Saprykin, 2017) | `third_party/flutter_secure_storage/LICENSE` plus a NOTICE entry; doc comments end with `// flutter_secure_storage: <file> <Name>`, which `glutter-gen apicheck` accepts. `reference/flutter_secure_storage` (git-ignored, fetched by `scripts/fetch-reference.sh` at that tag) holds the source |
 | `libpulse`, `libasound` (1.11) | LGPL-2.1-or-later | system libraries, loaded at run time through purego (§28.4), never bundled; no code is copied |
 | `xinput1_4.dll`, `hid.dll`, the WASAPI DLLs (1.11) | Microsoft | parts of Windows, loaded from System32 at run time |
 | `d3d12.dll`, `dxgi.dll`, `d3dcompiler_47.dll` and the other Windows DLLs | Microsoft | parts of Windows, loaded from System32 at run time (§25.2); never bundled or redistributed |
@@ -4938,3 +4941,62 @@ fake host (`internal/renderhost`). The platforms' tests are selected by `-run Pa
 `TestAndroidPrefsKeepAcrossARestart` (the emulator, Android 8 and 16; a `FlutterSharedPreferences.xml` with the plugin's encodings is
 read), `TestBrowserPrefs` and `TestBrowserPrefsRefused` (Chromium and Firefox), and under Node every folder is `PathUnavailable`. The
 real devices are `docs/MANUAL-CHECKS.md` § 80.3.
+
+## 33. Secrets and passwords (`securestorage`, 1.25)
+
+`securestorage` keeps secrets in the store of the system (M81). Its API is that of Flutter's `flutter_secure_storage` plugin
+(`reference/flutter_secure_storage`, BSD-3-Clause, §20), whose names its doc comments cite as `// flutter_secure_storage: <file> <Name>`,
+with a layer of credentials for the accounts of an app. The decisions of the owner of 2026-12-08: each system's own store used the
+standard way, so that its tools show the items (not the formats the plugin wrote, §12.10); no fallback to a plain file; Credential
+Manager on Windows; no store on the web.
+
+### 33.1 The API
+
+`securestorage.Of(bc)` (the platform's store through the engine's host, `platform.SecretsHost`; under `gluttertest` the tester's, in
+memory) and `securestorage.ForApp(appID)` give a `*SecureStorage`. Its methods take a `ctx` and may block, since a desktop may ask the
+user to unlock its store, and the wait for that prompt ends with `ctx`.
+
+- Values by key: `Write(ctx, key, value)`, `Read(ctx, key)` (the value, whether there is one, the error), `ContainsKey`, `Delete`,
+  `ReadAll` and `DeleteAll` (every value of the app; not its credentials).
+- Credentials: `Credential{Service, Username, Password}`; `SaveCredential` adds one or replaces the password of the same service and
+  username; `ReadCredential(ctx, service, username)`; `Credentials(ctx, service)` lists them without their passwords (an empty service
+  lists every service's), in order; `DeleteCredential`.
+- An item has attributes: `application` (the app's ID, `RunAppOpts.AppID`, else the program's name) and `key` for a value, or
+  `application`, `service` and `username` for a credential. A label that a person can read names it in the system's tool:
+  `<app ID>: <key>`, or `<service> (<username>)`. The platform side is `internal/platform.Secrets` (`Search`, `Get`, `Put` and `Delete`,
+  by attributes: an item matches when its attributes include those asked for), chosen by `processSecrets`.
+- A value is never put in an error's metadata, an error's message or a log, by any layer.
+
+Errors: `SecureStorageUnavailable` (no store: the metadata `platform`, and `install` where something can be installed; its message says
+what), `SecureStorageLocked` (the user closed the prompt that unlocks the store, or `ctx` ended first, whose error is then the cause) and
+`SecureStorageFailed` (any other failure, with the metadata `reason`), as `platform.TagSecureStorage*`, re-exported by `securestorage`.
+
+### 33.2 Linux: the Secret Service
+
+`internal/platform/linux/secretservice` speaks the freedesktop.org Secret Service API over the session bus with godbus and no C library.
+GNOME Keyring, KWallet from KDE Frameworks 5.97 (with its Secret Service on) and KeePassXC provide it.
+
+- Each call connects (without a session bus, `SecureStorageUnavailable`, and no bus is started), opens a session and closes both when
+  it ends, so a keyring that starts or restarts later is found by the next call.
+- The session is always encrypted: `dh-ietf1024-sha256-aes128-cbc-pkcs7` (Diffie-Hellman of RFC 2409's second Oakley group, the
+  shared secret padded to the 128 bytes of the prime, HKDF-SHA256 with no salt and no info to an AES-128 key, AES-128-CBC with PKCS#7
+  padding and a random IV for each secret), from Go's standard library. The plain session is never used, so no secret crosses the bus
+  in the clear.
+- A value is written to the `default` collection (made with `CreateCollection` when the alias names none) as an item with
+  `replace` true; reads, searches and deletes look through every collection (`SearchItems` of the service). Locked items and collections
+  are unlocked with `Unlock`, and a prompt is shown with `Prompt("")` after a subscription to its `Completed` signal; a dismissed prompt
+  is `SecureStorageLocked`, and one left until `ctx` ends is dismissed and is `SecureStorageLocked` with the context's error as cause.
+- The bus's errors keep their tag's place as the cause: a missing service (`ServiceUnknown`, `NameHasNoOwner`, `Disconnected`) is
+  `SecureStorageUnavailable`, whose message names GNOME Keyring, KWallet and KeePassXC and, in a Flatpak, the permission
+  `--talk-name=org.freedesktop.secrets`; `org.freedesktop.Secret.Error.IsLocked` is `SecureStorageLocked`.
+- Items are text (`text/plain`).
+
+### 33.3 Tests
+
+`securestorage`'s tests run every call over the test store (`internal/platform/fake.Secrets`), the credentials beside the keys, the
+routes of every call when the store is unavailable or locked, and a log of every error of the failing stores, searched for the values.
+`secretservice`'s run the client against a fake Secret Service on a private `dbus-daemon` (the session's encryption both ways, the
+prompts, a locked collection, a missing one, the service missing), a known answer of the session key whose shared secret starts with a
+zero byte, and, with the build tag `glutter_secrets`, the real `gnome-keyring-daemon` on a private bus with a temporary home whose login
+keyring the test makes and unlocks (300 sessions, so that a key made differently on the two sides would show). `gluttertest` has
+`tester.SecureStorage()` (`Items`, `SetUnavailable`, `SetLocked`).

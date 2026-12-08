@@ -159,3 +159,6 @@ func processPaths(appID string) platform.Paths { return winpaths.New(appID) }
 func processPrefs(appID string) platform.Prefs {
 	return prefsfile.New(processPaths(appID), prefsfile.FS{})
 }
+
+// processSecrets is the secret store of Windows: none yet. TODO(step 81.2): Credential Manager.
+func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "windows"} }

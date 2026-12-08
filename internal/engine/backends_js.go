@@ -211,3 +211,6 @@ func processPaths(string) platform.Paths { return platform.UnavailablePaths{Name
 
 // processPrefs is the settings store of a page: its localStorage (step 80.2).
 func processPrefs(string) platform.Prefs { return web.NewPrefs() }
+
+// processSecrets is the secret store of a page: it has none (step 81.1), since nothing a page keeps is hidden from its own scripts.
+func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "web"} }

@@ -7,7 +7,7 @@
 # that commit: the pinned Flutter of SPEC §25 is 3.47.7, abaf9c523780a608bd46686fd5e53740a07077f8, and a machine that
 # starts from nothing sets it so that it ports from the same sources as the others), the
 # material-color-utilities repository, Skia (at Flutter's pinned revision), flutter_svg (at the commit pinned
-# below), SDL 3 (at the release tag pinned below), meshoptimizer, dr_libs, stb and flutter/packages (pinned below) into reference/, then records the
+# below), SDL 3 (at the release tag pinned below), meshoptimizer, dr_libs, stb, flutter/packages and flutter_secure_storage (pinned below) into reference/, then records the
 # exact commits in reference/VERSION.
 # Later runs: reference/VERSION exists, so exactly the recorded commits are
 # checked out. To move to a newer Flutter, delete reference/ and run again.
@@ -69,6 +69,13 @@ FLUTTER_PACKAGES_URL="https://github.com/flutter/packages"
 FLUTTER_PACKAGES_DIR="$REF/flutter_packages"
 FLUTTER_PACKAGES_COMMIT="59b7e185598c193e1b86d2f221ff47ac6d7725f5"
 FLUTTER_PACKAGES_PATHS=(packages/path_provider packages/shared_preferences)
+
+# flutter_secure_storage (BSD-3-Clause), the reference of the package securestorage (SPEC §20, step 81.1): its API names and its
+# platform packages, at the release tag pinned below.
+FSS_URL="https://github.com/juliansteenbakker/flutter_secure_storage"
+FSS_DIR="$REF/flutter_secure_storage"
+FSS_TAG="v10.3.4"
+FSS_PATHS=(flutter_secure_storage flutter_secure_storage_platform_interface flutter_secure_storage_linux flutter_secure_storage_windows flutter_secure_storage_darwin flutter_secure_storage_web)
 
 # SDL 3 (zlib), the reference of the packages gpu, gamepad, audio and sensors (SPEC §27, §28, D32): the shape of the GPU
 # descriptors, the gamepad mappings, the audio backends and the sensors. Nothing is imported or vendored from it.
@@ -209,6 +216,16 @@ write_flutter_packages_version() {
   } >>"$VERSION_FILE"
 }
 
+# write_fss_version appends the flutter_secure_storage lines to reference/VERSION.
+write_fss_version() {
+  {
+    echo "flutter_secure_storage_repository=$FSS_URL"
+    echo "flutter_secure_storage_tag=$FSS_TAG"
+    echo "flutter_secure_storage_commit=$(git -C "$FSS_DIR" rev-parse HEAD)"
+    echo "flutter_secure_storage_date=$(commit_date "$FSS_DIR")"
+  } >>"$VERSION_FILE"
+}
+
 # ensure_sdl COMMIT clones SDL 3 at SDL_TAG (a shallow clone of the tag) when it is missing, then pins to COMMIT when
 # one is recorded.
 ensure_sdl() {
@@ -309,6 +326,12 @@ if [[ -f "$VERSION_FILE" ]]; then
     # An older reference/VERSION: record the pinned flutter/packages.
     write_flutter_packages_version
   fi
+  fss_commit="$(read_version flutter_secure_storage_commit)"
+  ensure_repo "$FSS_URL" "$FSS_DIR" "$FSS_TAG" "$fss_commit" "${FSS_PATHS[@]}"
+  if [[ -z "$fss_commit" ]]; then
+    # An older reference/VERSION: record the pinned flutter_secure_storage.
+    write_fss_version
+  fi
   sdl_commit="$(read_version sdl_commit)"
   ensure_sdl "$sdl_commit"
   if [[ -z "$sdl_commit" ]]; then
@@ -357,6 +380,8 @@ else
   write_cupertino_icons_version
   ensure_repo "$FLUTTER_PACKAGES_URL" "$FLUTTER_PACKAGES_DIR" "" "$FLUTTER_PACKAGES_COMMIT" "${FLUTTER_PACKAGES_PATHS[@]}"
   write_flutter_packages_version
+  ensure_repo "$FSS_URL" "$FSS_DIR" "$FSS_TAG" "" "${FSS_PATHS[@]}"
+  write_fss_version
   ensure_sdl ""
   write_sdl_version
   ensure_meshopt ""
@@ -401,6 +426,12 @@ done
 for p in "${FLUTTER_PACKAGES_PATHS[@]}" LICENSE; do
   if [[ ! -e "$FLUTTER_PACKAGES_DIR/$p" ]]; then
     log "error: missing in reference/flutter_packages: $p"
+    missing=1
+  fi
+done
+for p in "${FSS_PATHS[@]}"; do
+  if [[ ! -e "$FSS_DIR/$p" ]]; then
+    log "error: missing in reference/flutter_secure_storage: $p"
     missing=1
   fi
 done

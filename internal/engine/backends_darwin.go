@@ -149,3 +149,6 @@ func processPaths(string) platform.Paths { return platform.UnavailablePaths{Name
 
 // processPrefs is the settings store of a macOS app: none yet (step 80.2). TODO(step 85.1): NSUserDefaults.
 func processPrefs(string) platform.Prefs { return platform.UnavailablePrefs{Name: "macos"} }
+
+// processSecrets is the secret store of a macOS app: none yet (step 81.1). TODO(step 86.1): the Keychain.
+func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "macos"} }

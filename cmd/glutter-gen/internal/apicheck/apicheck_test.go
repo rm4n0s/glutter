@@ -196,7 +196,7 @@ type C struct{}
 			want: []string{RuleDocRef + " pkg.C"},
 		},
 		{
-			name: "the references of packages pathprovider and prefs",
+			name: "the references of packages pathprovider, prefs and securestorage",
 			src: `package pkg
 
 // A is from path_provider.
@@ -213,6 +213,11 @@ type B struct{}
 //
 // See path_provider: nothing
 type C struct{}
+
+// D is from flutter_secure_storage.
+//
+// flutter_secure_storage: flutter_secure_storage.dart FlutterSecureStorage
+type D struct{}
 `,
 			want: []string{RuleDocRef + " pkg.C"},
 		},

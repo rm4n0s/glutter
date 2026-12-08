@@ -18,6 +18,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/platform/linux"
 	"github.com/rm4n0s/glutter/internal/platform/linux/filemap"
 	"github.com/rm4n0s/glutter/internal/platform/linux/fontconfig"
+	"github.com/rm4n0s/glutter/internal/platform/linux/secretservice"
 	"github.com/rm4n0s/glutter/internal/platform/linux/wayland"
 	"github.com/rm4n0s/glutter/internal/platform/linux/x11"
 	"github.com/rm4n0s/glutter/internal/platform/linux/xdgpaths"
@@ -232,3 +233,6 @@ func processPaths(appID string) platform.Paths { return xdgpaths.New(appID, xdgp
 func processPrefs(appID string) platform.Prefs {
 	return prefsfile.New(processPaths(appID), prefsfile.FS{})
 }
+
+// processSecrets is the secret store of the Linux desktop: the Secret Service on the session bus (step 81.1).
+func processSecrets() platform.Secrets { return secretservice.New() }

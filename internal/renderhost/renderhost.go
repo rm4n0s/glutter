@@ -35,6 +35,8 @@ type Host struct {
 	PathService platform.Paths
 	// PrefService is the settings store of the fake app, or nil: the host implements platform.PrefsHost with it.
 	PrefService platform.Prefs
+	// SecretService is the secret store of the fake app, or nil: the host implements platform.SecretsHost with it.
+	SecretService platform.Secrets
 
 	mu     sync.Mutex
 	posted []func()
@@ -534,6 +536,9 @@ func (h *Host) Paths() platform.Paths { return h.PathService }
 
 // Prefs implements platform.PrefsHost: the settings store of the fake app, nil when the test has none.
 func (h *Host) Prefs() platform.Prefs { return h.PrefService }
+
+// Secrets implements platform.SecretsHost: the secret store of the fake app, nil when the test has none.
+func (h *Host) Secrets() platform.Secrets { return h.SecretService }
 
 // AddReleaseHook implements platform.AudioHost and platform.SensorsHost: fn runs when RunReleaseHooks does, as the engine's runs when the app ends.
 func (h *Host) AddReleaseHook(fn func()) {

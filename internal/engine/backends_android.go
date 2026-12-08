@@ -179,3 +179,6 @@ func processPaths(string) platform.Paths { return android.NewPaths() }
 // processPrefs is the settings store of the app on Android: its SharedPreferences FlutterSharedPreferences, through the Java side
 // (step 80.2).
 func processPrefs(string) platform.Prefs { return android.NewPrefs() }
+
+// processSecrets is the secret store of Android: none yet. TODO(step 81.2): the Android Keystore.
+func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "android"} }

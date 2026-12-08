@@ -54,3 +54,6 @@ func processPaths(string) platform.Paths { return platform.UnavailablePaths{Name
 
 // processPrefs is the settings store of a system that Glutter has no platform for: none.
 func processPrefs(string) platform.Prefs { return platform.UnavailablePrefs{Name: "other"} }
+
+// processSecrets is the secret store of a system that Glutter has no platform for: none.
+func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "other"} }

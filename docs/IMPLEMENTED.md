@@ -7658,3 +7658,38 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - The plan now has every Linux milestone first: M81 secrets and passwords (1.25), M82 Opus, M83 the web's start, M84 video.
   - The Mac's milestones come after them (M85 to M88; the owner's choice of 2026-12-08). M81 is next here.
 - **Deviations and follow-ups:** none.
+
+## 81.1 The API, the test store, and Linux's Secret Service
+
+- **Date:** 2026-12-08
+- **Branch:** feat/step-81.1-securestorage-linux
+- **Summary:** `securestorage` keeps secrets in the Linux desktop's Secret Service, and in memory under `gluttertest`.
+  - `securestorage` has `flutter_secure_storage`'s API: `Of(bc)`, `ForApp(appID)`, `Write`, `Read` (value, ok, error), `ContainsKey`, `Delete`, `ReadAll` and `DeleteAll`.
+  - It adds credentials: `Credential{Service, Username, Password}`, `SaveCredential` (adds or replaces), `ReadCredential`, `Credentials(ctx, service)` (no passwords) and `DeleteCredential`.
+  - An item has the attributes `application` and `key`, or `application`, `service` and `username`. Its label is `<app ID>: <key>` or `<service> (<username>)`. `ReadAll` and `DeleteAll` leave the credentials alone.
+  - `internal/platform.Secrets` is the platform interface: `Search`, `Get`, `Put` and `Delete` by attributes. `UnavailableSecrets` is used on the web, Windows and Android until 81.2, and on Apple's systems until 86.1. The three tags are `SecureStorageUnavailable`, `SecureStorageLocked` and `SecureStorageFailed`.
+  - `internal/platform/linux/secretservice` talks to the Secret Service over godbus, with no C library. Every session is encrypted (`dh-ietf1024-sha256-aes128-cbc-pkcs7`, standard library only): the shared secret is padded to 128 bytes, then HKDF-SHA256 and AES-128-CBC.
+  - It writes to the `default` collection and makes that collection when it is missing. It unlocks through prompts, subscribing before `Prompt` is called. A dismissed prompt is `SecureStorageLocked`; so is a prompt left until `ctx` ends, which is then dismissed and keeps the context's error as the cause. The plain session is never used.
+  - Bus errors become the store's tags, with the bus error kept as the cause: a missing service is `SecureStorageUnavailable`, and its message says what to install (also the Flatpak permission); `IsLocked` is `SecureStorageLocked`. This follows `desktop`'s precedent and has `errcheck.allow` entries.
+  - `fake.Secrets`, `renderhost.Host.SecretService` and `gluttertest`'s `Tester.SecureStorage()` (`Items`, `SetUnavailable`, `SetLocked`) are the test store.
+  - `scripts/fetch-reference.sh` fetches `flutter_secure_storage` v10.3.4. The step adds `third_party/flutter_secure_storage/LICENSE` (BSD-3-Clause, German Saprykin 2017), a NOTICE entry and a row in SPEC §20. `apicheck` now accepts `// flutter_secure_storage:`.
+  - SPEC has §33 and two rows in §12.10. CLAUDE.md has the `glutter_secrets` command and a layout line.
+- **Main files:** `securestorage/securestorage.go`, `internal/platform/secrets.go`, `internal/platform/linux/secretservice/{secretservice.go,crypt.go}`, `internal/platform/fake/secrets.go`, `gluttertest/securestorage.go`, `internal/engine/backends_*.go`, `internal/engine/audio.go`.
+- **Tests:**
+  - `securestorage`:
+    - every call over the test store (a table);
+    - the credentials beside the keys, with two apps kept apart, and the labels;
+    - the route of every call when the store is unavailable or locked (20 routes);
+    - a JSON log of every error of the failing stores (the test store, and the Linux store without a bus), searched for the values;
+    - `Of` under the tester, and the app's name.
+  - `secretservice`:
+    - a known-answer session key computed in Python, whose shared secret starts with a zero byte;
+    - AES-CBC both ways, with the routes of a bad IV, partial blocks, a wrong key and bad padding;
+    - peer values out of range;
+    - every call against a fake Secret Service on a private `dbus-daemon`: the encryption both ways, no clear text on the bus, every session closed;
+    - the prompts (a locked collection unlocked with and without a prompt, a missing collection made through a prompt, a dismissed unlock prompt, a dismissed create prompt, a prompt left until the deadline, `IsLocked`);
+    - no session bus, a bus that cannot be reached, and no service.
+  - `glutter_secrets`: `TestSecureStorageRealGnomeKeyring` runs the real `gnome-keyring-daemon` (`--foreground --components=secrets --unlock`; with `--start` it makes no login keyring) on a private bus with a temporary home. It writes, replaces, searches and deletes, and reads back over 300 sessions ✅.
+- **Checks:** every suite of rule 8, run one after another on this branch ✅: gofmt, `go vet`, golangci-lint, apicheck, errcheck (two entries for the re-tagged bus errors), uintptrcheck, the race tests in both modes, the build and tests with `CGO_ENABLED=0`, the web's build, vet and Node tests in both modes, `scripts/check-android.sh`, the Windows builds (amd64, arm64), vet and the four lint runs, `scripts/test-windows.sh` in both modes, and the `glutter_secrets` test.
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:** SPEC §12.10: `Read` returns ok instead of `null`; one item per value in the system's own store, not the plugin's formats.

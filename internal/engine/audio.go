@@ -50,3 +50,11 @@ func (h *handler) Prefs() platform.Prefs { return processPrefs(h.appID) }
 //
 // Flutter: no counterpart
 func PrefsFor(appID string) platform.Prefs { return processPrefs(appID) }
+
+// Secrets implements platform.SecretsHost: the secret store of the platform (step 81.1).
+func (h *handler) Secrets() platform.Secrets { return processSecrets() }
+
+// SecretsFor returns the secret store of the platform the program runs on, for code that has no binding (securestorage.ForApp).
+//
+// Flutter: no counterpart
+func SecretsFor() platform.Secrets { return processSecrets() }
