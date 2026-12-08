@@ -15,6 +15,7 @@ import (
 	"github.com/rm4n0s/glutter/cmd/glutter-gen/internal/gamepaddb"
 	"github.com/rm4n0s/glutter/cmd/glutter-gen/internal/icons"
 	"github.com/rm4n0s/glutter/cmd/glutter-gen/internal/keys"
+	"github.com/rm4n0s/glutter/cmd/glutter-gen/internal/opustables"
 	"github.com/rm4n0s/glutter/cmd/glutter-gen/internal/reexport"
 	"github.com/rm4n0s/glutter/cmd/glutter-gen/internal/shaders"
 	"github.com/rm4n0s/glutter/cmd/glutter-gen/internal/uintptrcheck"
@@ -31,6 +32,7 @@ var commands = map[string]func(args []string) error{
 	"copywith":      copywith.Run,
 	"errcheck":      errcheck.Run,
 	"audiochannels": audiochannels.Run,
+	"opustables":    opustables.Run,
 	"gamepaddb":     gamepaddb.Run,
 	"icons":         icons.Run,
 	"gpushaders":    shaders.RunGPU,

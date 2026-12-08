@@ -99,6 +99,18 @@ stb (public domain or MIT)
   Copyright (c) 2017 Sean Barrett
   License text: third_party/stb/LICENSE
 
+libopus (BSD-3-Clause)
+  The Opus decoder of audio/internal/opus is ported from libopus 1.6.1 (its
+  floating-point decoder: celt, silk and src). The code is translated to Go
+  and changed, and each ported file says so and names the libopus files it
+  comes from. Opus is subject to the royalty-free patent licenses of the
+  Xiph.Org Foundation, Microsoft and Broadcom, listed in the license text.
+  https://opus-codec.org/ (https://github.com/xiph/opus)
+  Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin,
+  Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding,
+  Erik de Castro Lopo, Mozilla, Amazon
+  License text: third_party/opus/LICENSE
+
 material-color-utilities (Apache-2.0)
   The Material 3 color algorithms are ported from
   https://github.com/material-foundation/material-color-utilities

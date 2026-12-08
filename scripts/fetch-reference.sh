@@ -7,7 +7,7 @@
 # that commit: the pinned Flutter of SPEC §25 is 3.47.7, abaf9c523780a608bd46686fd5e53740a07077f8, and a machine that
 # starts from nothing sets it so that it ports from the same sources as the others), the
 # material-color-utilities repository, Skia (at Flutter's pinned revision), flutter_svg (at the commit pinned
-# below), SDL 3 (at the release tag pinned below), meshoptimizer, dr_libs, stb, flutter/packages and flutter_secure_storage (pinned below) into reference/, then records the
+# below), SDL 3 (at the release tag pinned below), meshoptimizer, dr_libs, stb, flutter/packages, flutter_secure_storage, libopus and the Opus test vectors (pinned below) into reference/, then records the
 # exact commits in reference/VERSION.
 # Later runs: reference/VERSION exists, so exactly the recorded commits are
 # checked out. To move to a newer Flutter, delete reference/ and run again.
@@ -105,6 +105,20 @@ STB_URL="https://github.com/nothings/stb"
 STB_DIR="$REF/stb"
 STB_COMMIT="6b5799bae8a1fe3792691ef4b72ae26434c3e799"
 STB_FILES=(stb_vorbis.c LICENSE)
+
+# libopus (BSD-3-Clause, with the royalty-free patent licenses of its COPYING), the reference of the Opus decoder of audio/ogg (SPEC
+# §28.3, M82): the CELT and SILK decoders and src/opus_decoder.c, ported to Go (the decoder only, in floating point), at the release
+# tag pinned below.
+OPUS_URL="https://github.com/xiph/opus"
+OPUS_DIR="$REF/opus"
+OPUS_TAG="v1.6.1"
+OPUS_PATHS=(celt silk src include)
+
+# The test vectors of RFC 8251 (the Opus decoder's conformance): a tarball of opus-codec.org, checked against the SHA-256 below and
+# unpacked into reference/opus_testvectors. The tests of audio/internal/opus skip without them.
+OPUS_VECTORS_URL="https://opus-codec.org/static/testvectors/opus_testvectors-rfc8251.tar.gz"
+OPUS_VECTORS_DIR="$REF/opus_testvectors"
+OPUS_VECTORS_SHA256="6b26a22f9ba87b2b836906a9bb7afec5f8e54d49553b1200382520ee6fedfa55"
 
 MCU_URL="https://github.com/material-foundation/material-color-utilities"
 MCU_DIR="$REF/material-color-utilities"
@@ -285,6 +299,38 @@ write_stb_version() {
   } >>"$VERSION_FILE"
 }
 
+# write_opus_version appends the libopus lines to reference/VERSION.
+write_opus_version() {
+  {
+    echo "opus_repository=$OPUS_URL"
+    echo "opus_tag=$OPUS_TAG"
+    echo "opus_commit=$(git -C "$OPUS_DIR" rev-parse HEAD)"
+    echo "opus_date=$(commit_date "$OPUS_DIR")"
+    echo "opus_testvectors=$OPUS_VECTORS_URL"
+    echo "opus_testvectors_sha256=$OPUS_VECTORS_SHA256"
+  } >>"$VERSION_FILE"
+}
+
+# ensure_opus_vectors downloads the test vectors of RFC 8251 when they are missing, checks their SHA-256 and unpacks them.
+ensure_opus_vectors() {
+  if [[ -d "$OPUS_VECTORS_DIR" ]]; then
+    return
+  fi
+  local tmp
+  tmp="$(mktemp -d)"
+  log "Downloading $OPUS_VECTORS_URL"
+  curl -fsSL --retry 3 -o "$tmp/vectors.tar.gz" "$OPUS_VECTORS_URL"
+  if ! echo "$OPUS_VECTORS_SHA256  $tmp/vectors.tar.gz" | sha256sum -c --quiet -; then
+    log "error: the Opus test vectors do not have the pinned SHA-256"
+    rm -rf "$tmp"
+    exit 1
+  fi
+  mkdir -p "$tmp/out"
+  tar -xzf "$tmp/vectors.tar.gz" -C "$tmp/out" --no-same-owner --no-same-permissions
+  mv "$tmp/out" "$OPUS_VECTORS_DIR"
+  rm -rf "$tmp"
+}
+
 mkdir -p "$REF"
 
 if [[ -f "$VERSION_FILE" ]]; then
@@ -356,6 +402,13 @@ if [[ -f "$VERSION_FILE" ]]; then
     # An older reference/VERSION: record the pinned stb.
     write_stb_version
   fi
+  opus_commit="$(read_version opus_commit)"
+  ensure_repo "$OPUS_URL" "$OPUS_DIR" "$OPUS_TAG" "$opus_commit" "${OPUS_PATHS[@]}"
+  ensure_opus_vectors
+  if [[ -z "$opus_commit" ]]; then
+    # An older reference/VERSION: record the pinned libopus.
+    write_opus_version
+  fi
 else
   ensure_repo "$FLUTTER_URL" "$FLUTTER_DIR" "$FLUTTER_BRANCH" "${GLUTTER_FLUTTER_COMMIT:-}" "${FLUTTER_PATHS[@]}" "${FLUTTER_OPTIONAL_PATHS[@]}"
   ensure_repo "$MCU_URL" "$MCU_DIR" "" "" "${MCU_PATHS[@]}"
@@ -390,6 +443,9 @@ else
   write_drlibs_version
   ensure_repo "$STB_URL" "$STB_DIR" "" "$STB_COMMIT"
   write_stb_version
+  ensure_repo "$OPUS_URL" "$OPUS_DIR" "$OPUS_TAG" "" "${OPUS_PATHS[@]}"
+  ensure_opus_vectors
+  write_opus_version
 fi
 
 # Every sparse path must exist; Flutter reorganizes its repository sometimes.
@@ -456,6 +512,12 @@ done
 for p in "${STB_FILES[@]}"; do
   if [[ ! -e "$STB_DIR/$p" ]]; then
     log "error: missing in reference/stb: $p"
+    missing=1
+  fi
+done
+for p in "${OPUS_PATHS[@]}" COPYING; do
+  if [[ ! -e "$OPUS_DIR/$p" ]]; then
+    log "error: missing in reference/opus: $p"
     missing=1
   fi
 done

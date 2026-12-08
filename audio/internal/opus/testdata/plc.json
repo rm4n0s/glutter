@@ -1,0 +1,36 @@
+[
+	{
+		"Name": "plc-testvector01-mono",
+		"Vector": "01",
+		"Channels": 1,
+		"Packets": 30,
+		"Lost": [
+			3,
+			10,
+			11,
+			17,
+			18,
+			19,
+			20,
+			21,
+			22,
+			23,
+			24
+		]
+	},
+	{
+		"Name": "plc-testvector01-stereo",
+		"Vector": "01",
+		"Channels": 2,
+		"Packets": 12,
+		"Lost": [
+			2,
+			5,
+			6,
+			7,
+			8,
+			9,
+			10
+		]
+	}
+]
