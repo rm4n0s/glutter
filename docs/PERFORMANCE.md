@@ -1868,3 +1868,49 @@ The 2D comparison on Linux (1280x800, scale 1), 1.21.2 against the tip in one se
 
 No number is worse beyond the spread of its runs; `gles` draws the changing texts in two thirds of the time (the glyph path of step
 77.2), and the memory of the process is the same (79 to 101 MB with `vulkan`, 119 to 146 with `gles`).
+
+## MP3 and Ogg on every platform (step 78.4)
+
+The decoders of `audio/mp3` and `audio/ogg`, measured on 2026-12-08. The speed is how many seconds of sound a second of decoding
+gives (realtime-x); a stream needs 1, and the step asked for at least 4 under Node. Each number is one run.
+
+The files of `internal/codecplay` (a sine of 440 Hz, three seconds of 48 kHz stereo; the MP3 at 192 kbit/s, the Ogg file at
+quality 5), decoded in `examples/dev/codecplay` while it plays them with `Device.Play`, the time spent in `Read`:
+
+| Where | MP3 | Ogg |
+|---|---|---|
+| Linux, natively (a release build; two runs, PulseAudio and ALSA) | 286 to 305 | 506 to 623 |
+| Windows under Wine (a release build; Wine's clock, not a Windows PC's) | 868 | 1,800 |
+| Chromium, WebAssembly (the debug build of the browser test) | 92 | 141 |
+| The Android emulator (x86_64, on this machine's CPU; a release build) | 223 | 149 |
+
+The benchmarks of the packages (`BenchmarkDecode`, through a Decoder, steps 78.2 and 78.3), natively and under Node
+(`scripts/test-wasm.sh -run '^$' -bench Decode ./audio/mp3 ./audio/ogg`):
+
+| File | Natively | Node |
+|---|---|---|
+| MP3, 44.1 kHz stereo, variable rate, 3 s | 289 | 97 |
+| MP3, 48 kHz stereo, 320 kbit/s | 383 | 50 |
+| MP3, 22 kHz mono | 1,410 | 210 |
+| Ogg, 44.1 kHz stereo at quality 0, 40 s | 685 | 98 |
+| Ogg, 44.1 kHz stereo at quality 10 (0.15 s: mostly the setup) | 200 | 47 |
+| Ogg, 22 kHz 5.1 (0.12 s: mostly the setup) | 118 | 28 |
+
+The slowest, a short 5.1 file under Node, is 28 times real time, so no decoder had to be made faster.
+
+The CPU time of the whole process of `examples/dev/codecplay` on Linux while it plays a file, from `/proc/<pid>/stat` (two runs):
+the decoder's goroutine, the stream's conversion and mixing, the backend's thread, the run's look at the stream every 5 ms and the
+two frames of the lines it shows. The MP3 file starts while the app still draws its first frame, so its number holds the end of
+the start too; the Ogg file is the steady one.
+
+| File | CPU in its 3 s | Share of a core |
+|---|---|---|
+| MP3 | 200 to 240 ms | 6.7 to 8.0% |
+| Ogg | 110 to 130 ms | 3.7 to 4.3% |
+
+The commands:
+
+- Linux: `scripts/headless-audio.sh -- scripts/headless-x11.sh -- go test -tags glutter_audio -run PlaysAnMP3AndAnOgg -v ./internal/platform/linux/pulse`
+- Wine: `scripts/headless-audio.sh -- go test -tags 'glutter_wine glutter_audio' -p 1 -run PlaysAnMP3AndAnOgg -v ./internal/platform/windows/wasapi`
+- Chromium: `go test -tags 'glutter_browser debug_mode' -run TestBrowserAudioPlaysAnMP3AndAnOgg -v ./internal/platform/web`
+- The emulator: `go test -p 1 -tags 'glutter_android debug_mode' -run TestAudioPlaysAnMP3AndAnOgg -v ./internal/androidtest`

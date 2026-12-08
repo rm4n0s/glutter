@@ -3,10 +3,12 @@ package main
 //go:generate go run ./internal/genassets assets
 
 import (
+	"bytes"
 	"context"
 	"embed"
 
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/audio/ogg"
 	"github.com/rm4n0s/glutter/audio/wav"
 	"github.com/rm4n0s/glutter/model"
 	"github.com/rm4n0s/glutter/model/gltf"
@@ -15,13 +17,14 @@ import (
 // assetFS holds the character, the level, the music and the sound effects. internal/genassets makes them (go generate), from
 // numbers: they are public domain (assets/LICENSE.txt).
 //
-//go:embed assets/*.glb assets/*.wav
+//go:embed assets/*.glb assets/*.wav assets/*.ogg
 var assetFS embed.FS
 
-// assets are the files of the game, read.
+// assets are the files of the game, read. The music is kept as its file, which a decoder reads as it plays.
 type assets struct {
-	character, level         *model.Model
-	music, coin, jump, hitFX *wav.Audio
+	character, level  *model.Model
+	coin, jump, hitFX *wav.Audio
+	music             []byte
 }
 
 // loadAssets reads every asset of the game: the level and the character, which the world and the scene are made of, and the sounds.
@@ -34,7 +37,10 @@ func loadAssets(ctx context.Context) (*assets, error) {
 	if a.level, err = gltf.Load(ctx, assetFS, "assets/level.glb"); err != nil {
 		return nil, err
 	}
-	for name, dst := range map[string]**wav.Audio{"music": &a.music, "coin": &a.coin, "jump": &a.jump, "hit": &a.hitFX} {
+	if a.music, err = readAsset("assets/music.ogg"); err != nil {
+		return nil, err
+	}
+	for name, dst := range map[string]**wav.Audio{"coin": &a.coin, "jump": &a.jump, "hit": &a.hitFX} {
 		data, err := readAsset("assets/" + name + ".wav")
 		if err != nil {
 			return nil, err
@@ -44,6 +50,11 @@ func loadAssets(ctx context.Context) (*assets, error) {
 		}
 	}
 	return &a, nil
+}
+
+// musicDecoder makes a decoder of the music.
+func (a *assets) musicDecoder(ctx context.Context) (*ogg.Decoder, error) {
+	return ogg.NewDecoder(ctx, bytes.NewReader(a.music))
 }
 
 // readAsset reads a file that is built into the program.

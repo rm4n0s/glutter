@@ -74,6 +74,11 @@ func TestTheGameStartsWithItsSceneItsHUDAndItsMusic(t *testing.T) {
 		if dev == nil {
 			t.Fatal("the game opened no playback device")
 		}
+		// The music is decoded by a goroutine of its stream: the first part of it is queued in a moment.
+		deadline := time.Now().Add(5 * time.Second)
+		for s.snd.music.Queued() < 100*time.Millisecond && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
 		if e := energy(dev.Pull(4410, 441)); e < 1e-5 {
 			t.Errorf("the music is silent (energy %g)", e)
 		}

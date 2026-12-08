@@ -8,11 +8,14 @@ import (
 	"log"
 	"math"
 	"os"
+	"strings"
 	"sync"
 	"syscall/js"
 	"time"
 
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/audio"
+	"github.com/rm4n0s/glutter/internal/codecplay"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/web"
 	m "github.com/rm4n0s/glutter/material"
@@ -61,6 +64,13 @@ type observations struct {
 	// capture: the frames the handler got in two seconds and whether any of them was not silence.
 	CaptureFrames  int64 `json:"captureFrames"`
 	CaptureNonZero bool  `json:"captureNonZero"`
+
+	// codecs: the report of internal/codecplay (its lines), what the tap read 0.7 s and 1.7 s into each file (WindowFrames is the
+	// window), the underruns of the ring over the run, and the tag of the error of the run.
+	Report         []string  `json:"report"`
+	CodecPeaks     []float64 `json:"codecPeaks"`
+	CodecCrossings []int     `json:"codecCrossings"`
+	CodecError     string    `json:"codecError"`
 }
 
 // tone plays a sine of 440 Hz on every channel and records what it is asked.
@@ -229,6 +239,10 @@ func observe(p *probe) observations {
 	g := js.Global()
 	o.Isolated = g.Get("crossOriginIsolated").Truthy()
 	installScripts()
+	if o.Mode == "codecs" {
+		codecs(&o, p)
+		return o
+	}
 	var host platform.AudioHost
 	if !p.binding.PlatformDispatcher().HostAs(&host) || host.Audio() == nil {
 		o.OpenTag = "NoAudioService"
@@ -339,6 +353,57 @@ func play(o *observations, dev platform.AudioDevice, h *tone) {
 	}
 	time.Sleep(200 * time.Millisecond)
 	o.ClosedOrGone = js.Global().Get("__glutterAudio").Call("stats").Length() == 0 || statBool("closed")
+}
+
+// codecs plays the MP3 and the Ogg file of internal/codecplay through the public package (audio.Device.Play), as an app does, and
+// reads what the worklet plays with the tap twice in each file.
+func codecs(o *observations, p *probe) {
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	tapped := false
+	print := func(line string) {
+		log.Print(line)
+		mu.Lock()
+		defer mu.Unlock()
+		o.Report = append(o.Report, line)
+		if strings.HasPrefix(line, codecplay.ResultLine) {
+			// The device is still open at a result: its underruns so far.
+			o.Underruns = stat("underruns")
+		}
+		if !strings.HasPrefix(line, codecplay.StartLine) {
+			return
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			// The worklet node is made once its module has loaded, which a promise of the browser says: the tap waits for it.
+			reg := js.Global().Get("__glutterAudio")
+			waitFor(5*time.Second, func() bool { return reg.Get("nodes").Length() > 0 })
+			mu.Lock()
+			if !tapped && reg.Get("nodes").Length() > 0 {
+				tapped = true
+				o.WindowFrames = js.Global().Call("glutterTap", 0).Int()
+				o.Rate = int(reg.Get("context").Get("sampleRate").Float())
+			}
+			mu.Unlock()
+			for _, at := range []time.Duration{700 * time.Millisecond, time.Second} {
+				time.Sleep(at)
+				peak, crossings := measure()
+				mu.Lock()
+				o.CodecPeaks = append(o.CodecPeaks, peak)
+				o.CodecCrossings = append(o.CodecCrossings, crossings)
+				mu.Unlock()
+			}
+		}()
+	}
+	_, err := codecplay.Run(context.Background(), audio.ForBinding(p.binding), print)
+	wg.Wait()
+	done := codecplay.DoneLine
+	if err != nil {
+		o.CodecError = tagOf(err)
+		done += " err=" + o.CodecError
+	}
+	o.Report = append(o.Report, done)
 }
 
 func gesture(o *observations, dev platform.AudioDevice, h *tone) {

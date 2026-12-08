@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rm4n0s/glutter/internal/androidtool"
+	"github.com/rm4n0s/glutter/internal/codecplay"
 )
 
 // The audio of Android (SPEC §28.3, §28.8, step 31.6) on the emulator with audio hardware (glutter-37-audio: the emulator runs
@@ -230,4 +231,40 @@ func TestAudioCaptureAsksTheUserAndTakesTheRefusal(t *testing.T) {
 	}
 	// Playback goes on without the permission.
 	waitStats(ctx, t, e, appID, time.Minute, func(s stats) bool { return s.public > 0 })
+}
+
+// TestAudioPlaysAnMP3AndAnOgg: examples/dev/codecplay plays the MP3 and the Ogg file of internal/codecplay through the public package
+// (Device.Play, step 78.4) on the emulator's AAudio: each decodes to its frames and its tone on the phone's CPU, and plays for its
+// three seconds without the stream running dry. The emulator sends the sound to a null device, so what is checked is the report of
+// the app, not a recording.
+func TestAudioPlaysAnMP3AndAnOgg(t *testing.T) {
+	e := Shared(t, "glutter-37-audio")
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	defer cancel()
+	appID := installAppWith(ctx, t, e, "./examples/dev/codecplay", androidtool.BuildOptions{})
+	t.Cleanup(func() { _, _ = e.ADB.Output(context.Background(), "shell", "am", "force-stop", appID) })
+	if err := e.Launch(ctx, appID, map[string]string{"GLUTTER_RENDERER": "soft"}); err != nil {
+		t.Fatal(Describe(err))
+	}
+	deadline := time.Now().Add(2 * time.Minute)
+	for {
+		log := mustLog(ctx, t, e, appID)
+		results, done, errTag := codecplay.Parse(log)
+		if done {
+			if errTag != "" || len(results) != 2 {
+				t.Fatalf("the run: error %q, %d results\n%s", errTag, len(results), log)
+			}
+			for _, r := range results {
+				for _, p := range r.Problems() {
+					t.Error(p)
+				}
+				t.Logf("%s: decoded at %.0f times real time, played in %v", r.Name, r.Realtime(), time.Duration(r.PlayNanos))
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no end of the run in two minutes:\n%s", log)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }

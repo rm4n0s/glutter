@@ -427,6 +427,54 @@ func TestConverterQueueAndFlush(t *testing.T) {
 	}
 }
 
+func TestAFlushedSoundIsReadToItsEnd(t *testing.T) {
+	// A flushed sound ends with an empty queue, whatever the rate: the frames after the last output frame's position are less
+	// than one output frame and are dropped, as SDL drops the rest of a flushed track (step 78.4: a stream of 48 kHz on a device
+	// of 44.1 kHz kept one frame queued for ever, so a player never saw its sound end).
+	tests := []struct {
+		name             string
+		srcRate, dstRate int
+		speed            float64
+		frames           int
+	}{
+		{"48 kHz to 44.1 kHz", 48000, 44100, 1, 96000},
+		{"44.1 kHz to 48 kHz", 44100, 48000, 1, 44100},
+		{"22.05 kHz to 48 kHz", 22050, 48000, 1, 22051},
+		{"48 kHz to 8 kHz", 48000, 8000, 1, 48007},
+		{"a speed of 1.5", 48000, 48000, 1.5, 48000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := NewConverter(tt.srcRate, 2, tt.dstRate, 2)
+			c.SetSpeed(tt.speed)
+			c.Put(make([]float32, 2*tt.frames))
+			c.Flush()
+			buf := make([]float32, 2*441)
+			total := 0
+			for range 1000 {
+				n := c.Read(buf, 441)
+				total += n
+				if n == 0 {
+					break
+				}
+			}
+			if c.QueuedFrames() != 0 {
+				t.Errorf("%d frames are left queued after the end of a flushed sound", c.QueuedFrames())
+			}
+			want := float64(tt.frames) * float64(tt.dstRate) / float64(tt.srcRate) / tt.speed
+			if math.Abs(float64(total)-want) > 2 {
+				t.Errorf("%d frames out, want about %.0f", total, want)
+			}
+			// The next sound starts at the start of its own frames.
+			c.Put(tone(1000, tt.srcRate, 2, 4000, 0.5))
+			c.Flush()
+			if n := c.Read(buf, 441); n == 0 {
+				t.Error("the sound after the end gave nothing")
+			}
+		})
+	}
+}
+
 func TestConverterStreamsForALongTime(t *testing.T) {
 	// A second after another second after another: the queue is used up and compacted many times, and the output stays continuous.
 	const src, dst = 44100, 48000

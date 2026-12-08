@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/internal/codecplay"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/webtest"
 	"github.com/rm4n0s/glutter/internal/webtool"
@@ -55,33 +56,37 @@ func cleanupAudioSite() {
 
 // audioObservations mirrors what audiotest posts.
 type audioObservations struct {
-	Mode              string   `json:"mode"`
-	Isolated          bool     `json:"isolated"`
-	OpenTag           string   `json:"openTag"`
-	Rate              int      `json:"rate"`
-	Channels          int      `json:"channels"`
-	Shared            bool     `json:"shared"`
-	States            []string `json:"states"`
-	Peak              float64  `json:"peak"`
-	Crossings         int      `json:"crossings"`
-	WindowFrames      int      `json:"windowFrames"`
-	FramesPerSecond   float64  `json:"framesPerSecond"`
-	Underruns         float64  `json:"underruns"`
-	Overruns          float64  `json:"overruns"`
-	PausedPeak        float64  `json:"pausedPeak"`
-	PausedFrames      float64  `json:"pausedFrames"`
-	ResumedPeak       float64  `json:"resumedPeak"`
-	ResumedFrames     float64  `json:"resumedFrames"`
-	StressUnderruns   float64  `json:"stressUnderruns"`
-	StressPeak        float64  `json:"stressPeak"`
-	CloseError        string   `json:"closeError"`
-	ClosedOrGone      bool     `json:"closedOrGone"`
-	ContextState      string   `json:"contextState"`
-	ResumeBefore      int      `json:"resumeBefore"`
-	ResumeAfter       int      `json:"resumeAfter"`
-	FramesWhileWaited int64    `json:"framesWhileWaited"`
-	CaptureFrames     int64    `json:"captureFrames"`
-	CaptureNonZero    bool     `json:"captureNonZero"`
+	Mode              string    `json:"mode"`
+	Isolated          bool      `json:"isolated"`
+	OpenTag           string    `json:"openTag"`
+	Rate              int       `json:"rate"`
+	Channels          int       `json:"channels"`
+	Shared            bool      `json:"shared"`
+	States            []string  `json:"states"`
+	Peak              float64   `json:"peak"`
+	Crossings         int       `json:"crossings"`
+	WindowFrames      int       `json:"windowFrames"`
+	FramesPerSecond   float64   `json:"framesPerSecond"`
+	Underruns         float64   `json:"underruns"`
+	Overruns          float64   `json:"overruns"`
+	PausedPeak        float64   `json:"pausedPeak"`
+	PausedFrames      float64   `json:"pausedFrames"`
+	ResumedPeak       float64   `json:"resumedPeak"`
+	ResumedFrames     float64   `json:"resumedFrames"`
+	StressUnderruns   float64   `json:"stressUnderruns"`
+	StressPeak        float64   `json:"stressPeak"`
+	CloseError        string    `json:"closeError"`
+	ClosedOrGone      bool      `json:"closedOrGone"`
+	ContextState      string    `json:"contextState"`
+	ResumeBefore      int       `json:"resumeBefore"`
+	ResumeAfter       int       `json:"resumeAfter"`
+	FramesWhileWaited int64     `json:"framesWhileWaited"`
+	CaptureFrames     int64     `json:"captureFrames"`
+	CaptureNonZero    bool      `json:"captureNonZero"`
+	Report            []string  `json:"report"`
+	CodecPeaks        []float64 `json:"codecPeaks"`
+	CodecCrossings    []int     `json:"codecCrossings"`
+	CodecError        string    `json:"codecError"`
 }
 
 // audioSettings are the flags that Chromium is given (webtest.ExtraFlagsEnv).
@@ -203,6 +208,40 @@ func TestBrowserAudioPlaysATone(t *testing.T) {
 					t.Errorf("close: error %q, closed or gone %v", o.CloseError, o.ClosedOrGone)
 				}
 			})
+		}
+	})
+}
+
+// TestBrowserAudioPlaysAnMP3AndAnOgg: the MP3 and the Ogg file of internal/codecplay play through the public package (step 78.4):
+// each decodes to its frames and its tone in the page, plays for its three seconds without the stream running dry, and the tap
+// reads the tone from the worklet; the ring never runs dry.
+func TestBrowserAudioPlaysAnMP3AndAnOgg(t *testing.T) {
+	eachAudioBrowser(t, func(t *testing.T, b webtest.Browser) {
+		o := runAudio(t, b, "codecs", true, autoplay)
+		results, done, errTag := codecplay.Parse(strings.Join(o.Report, "\n"))
+		if o.CodecError != "" || errTag != "" || !done || len(results) != 2 {
+			t.Fatalf("the run: error %q, done %v, %d results\n%s", o.CodecError, done, len(results), strings.Join(o.Report, "\n"))
+		}
+		for _, r := range results {
+			for _, p := range r.Problems() {
+				t.Error(p)
+			}
+			t.Logf("%s: decoded at %.0f times real time, played in %v", r.Name, r.Realtime(), time.Duration(r.PlayNanos))
+		}
+		if len(o.CodecPeaks) != 4 {
+			t.Fatalf("%d readings of the tap, want two for each file", len(o.CodecPeaks))
+		}
+		want := int(2 * codecplay.ToneHz * float64(o.WindowFrames) / float64(o.Rate))
+		for i, peak := range o.CodecPeaks {
+			if peak < 0.45 || peak > 0.55 {
+				t.Errorf("reading %d: the peak is %.3f, want 0.5", i, peak)
+			}
+			if c := o.CodecCrossings[i]; c < want-2 || c > want+2 {
+				t.Errorf("reading %d: the sound changes sign %d times in %d frames, want %d (440 Hz)", i, c, o.WindowFrames, want)
+			}
+		}
+		if o.Underruns != 0 {
+			t.Errorf("the ring ran dry %v times", o.Underruns)
 		}
 	})
 }

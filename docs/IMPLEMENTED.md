@@ -7396,3 +7396,56 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - The links of the chained test files get their own serial numbers: ffmpeg's bit-exact files all have the same one, and RFC 3533 asks for one per link.
   - The test files are about 1 MB. The 40 s file is larger than the 128 KB the reader of the pages keeps, so that its seeks reach the reader.
   - Step 78.4 plays MP3 and Ogg files on every platform.
+
+## 78.4 MP3 and Ogg on every platform
+
+- **Date:** 2026-12-08
+- **Branch:** feat/step-78.4-codecs-everywhere
+- **Summary:**
+  - **The shared check.** `internal/codecplay` holds a sine of 440 Hz in an MP3 file and an Ogg file. Its generator makes both from numbers with `ffmpeg` (`go generate ./internal/codecplay`). `Run` plays them one after the other with `Device.Play` and reports, for each, the frames the decoder gave, the tone fitted to them, any jumps, the time spent decoding, and any moment the stream had nothing queued before the decoder's end. The report is lines of text that an app prints and a test parses back.
+  - **The app.** `examples/dev/codecplay` runs the check in an app. Every platform's test runs this app, or the browser test app's new mode `codecs`, with the pattern `-run PlaysAnMP3AndAnOgg`.
+  - **What each platform checks.** Linux and Windows under Wine record the sink's monitor of the private audio server. Chromium reads the worklet's output with its tap. On the emulator, whose sound goes to a null device, the test reads the app's report from its log.
+  - **A library bug found in Chromium.** A stream that resamples (48 kHz on the browser's 44.1 kHz) kept its last input frame queued forever after `Flush`, so a player never saw a sound end. The converter of `internal/audiocvt` now drops the frames after the last output frame's position and starts its position again at 0, as SDL does when it pops a flushed track. `TestAFlushedSoundIsReadToItsEnd` and the 44.1 kHz case of the fake-device run failed before the fix.
+  - **game3d's music.** `examples/game3d` plays its music from an Ogg file (27 KB instead of 345 KB) with `Device.Play` and `Loop`. Its generator encodes the music with `ffmpeg`, so `go generate ./examples/game3d` needs it from now on. The glTF and WAV files came out the same bytes as before.
+  - **Speeds.** The speeds and the CPU of a playback are in `docs/PERFORMANCE.md`. No decoder needed to be faster: the slowest is 28 times real time under Node.
+- **Main files:** `internal/codecplay/codecplay.go`, `internal/codecplay/internal/gen/main.go`, `examples/dev/codecplay/main.go`, `internal/platform/linux/pulse/codecplay_live_test.go`, `internal/platform/windows/wasapi/codecplay_wine_host_test.go`, `internal/platform/web/audiotest/run_js.go`, `internal/platform/web/audio_browser_test.go`, `internal/androidtest/audio_device_test.go`, `internal/audiocvt/converter.go`, `examples/game3d/{sound,assets}.go`, `examples/game3d/internal/genassets/main.go`, `docs/{SPEC,PERFORMANCE,MANUAL-CHECKS}.md`.
+- **Tests:**
+  - **Results by platform** (each ran here and passed):
+
+    | Platform | Test | Result |
+    |---|---|---|
+    | Linux, PulseAudio and ALSA | `TestLivePlaysAnMP3AndAnOgg` | The monitor heard the tone in the middle of each file, with no jump. The server showed the stream as each backend's own. |
+    | Windows under Wine (WASAPI to winepulse) | `TestWinePlaysAnMP3AndAnOgg` | As on Linux. |
+    | Chromium | `TestBrowserAudioPlaysAnMP3AndAnOgg` | Peaks 0.485, and 41 sign changes in 2,048 frames at 44.1 kHz. The ring never ran dry. |
+    | Android emulator, AAudio | `TestAudioPlaysAnMP3AndAnOgg` | The app's report is right. |
+
+    On every platform each file gave 144,000 frames with the tone, played for 3.0 s, and its stream never ran dry. The other browser audio tests ran again and passed. Firefox has no recording of a page's audio in its test (SPEC §28.8).
+  - **`codecplay`:**
+    - `TestTheFilesHoldTheTone`.
+    - `TestRunPlaysEachFileOnTheFakeDevice`: on the tester's device and on one of 44.1 kHz.
+    - `TestReportLinesRoundTrip`, `TestProblemsNameWhatIsWrong`, `TestHeardNamesWhatIsWrong`.
+    - `TestErrorsHaveTheirRoutes`: `CodecPlayTimedOut`, with the context's end as its cause.
+    - The generator's three routes.
+  - **`audiocvt`:** `TestAFlushedSoundIsReadToItsEnd`, five ratios and speeds. Two of them failed before the fix.
+  - **`game3d`:**
+    - Its tests, with the race detector, twice. The music test waits for the stream to be filled.
+    - The first frame under Wine.
+    - The memory tests of `audio` and `viewport3d`.
+    - The generator's three routes.
+  - **Speeds** (realtime-x, the time in `Read` while the app plays):
+
+    | Where | MP3 | Ogg |
+    |---|---|---|
+    | Linux | 286 to 305 | 506 to 623 |
+    | Wine | 868 | 1,800 |
+    | Chromium, WebAssembly | 92 | 141 |
+    | Android emulator | 223 | 149 |
+
+    The whole app on Linux took 3.7 to 4.3% of a core while the Ogg file played.
+- **Checks:** gofmt, `go vet ./...`, `golangci-lint run` (also for Windows amd64 and arm64, with and without `glutter_wine`), errcheck, apicheck, uintptrcheck, `CGO_ENABLED=0 go build ./...` and `go test ./...`, the tests in both modes with `-race` (the docs tests build the README's Go blocks), the web's build, vet and `scripts/test-wasm.sh` in both modes, `scripts/check-android.sh`, the Windows builds, vet and `scripts/test-windows.sh` in both modes: all pass. The playback tests of the step ran on Linux (PulseAudio and ALSA), under Wine, in Chromium and on the emulator, as the Tests say.
+- **Proof:** none.
+- **Manual checks:** `docs/MANUAL-CHECKS.md` § 78.4: `examples/game3d`'s music on a Windows PC, an Android phone and a phone's Chrome and Firefox.
+- **Deviations and follow-ups:**
+  - The emulator's test reads the app's report, not a recording.
+  - The converter's fix brings the port in line with SDL.
+  - The Mac's part is M79: `-run PlaysAnMP3AndAnOgg` on macOS and in the Simulator.

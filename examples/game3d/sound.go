@@ -48,17 +48,13 @@ func newSounds(ctx context.Context, sys *audio.System, a *assets) (*sounds, erro
 		st.SetGain(effectVolume)
 		s.fx[name] = &effect{stream: st, samples: w.Samples}
 	}
-	// The music is a stream of a callback that the device's thread calls: it copies the loop, over and over, and touches nothing else.
-	music := a.music
-	pos := 0
-	s.music = dev.NewCallbackStream(music.Format, func(out []float32) {
-		for i := range out {
-			out[i] = music.Samples[pos]
-			if pos++; pos == len(music.Samples) {
-				pos = 0
-			}
-		}
-	})
+	// The music is an Ogg Vorbis file that a goroutine of the stream decodes as it plays, and starts again at its end with no gap.
+	music, err := a.musicDecoder(ctx)
+	if err != nil {
+		_ = dev.Close()
+		return nil, err
+	}
+	s.music = dev.Play(music, audio.PlayOpts{Loop: true, OnError: func(err error) { slog.Error("the music stopped", "err", err) }})
 	s.applyVolume()
 	return s, nil
 }

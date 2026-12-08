@@ -168,6 +168,7 @@ func (c *Converter) Read(dst []float32, frames int) int {
 	}
 	n := min(frames, c.Available())
 	if n == 0 {
+		c.endFlushed()
 		return 0
 	}
 	in := int(ResamplerInputFrames(int64(n), rate, c.offset))
@@ -199,5 +200,18 @@ func (c *Converter) Read(dst []float32, frames int) int {
 		ConvertChannels(dst, resampled, ch, c.dstCh, n)
 	}
 	c.r += in * c.srcCh
+	if c.Available() == 0 {
+		c.endFlushed()
+	}
 	return n
+}
+
+// endFlushed ends a flushed sound from which no more output frames can be made: the frames still queued come after the position
+// of the last output frame, less than one output frame, and are dropped, and the position starts again at 0 for the next sound,
+// as SDL pops a flushed track whose available frames are 0 (SDL_GetAudioStreamDataInternal) and zeroes its resample offset.
+func (c *Converter) endFlushed() {
+	if c.flushed {
+		c.r = c.w
+		c.offset = 0
+	}
 }

@@ -1557,3 +1557,45 @@ that a tap lands on the row drawn under it, and that two frames of a list scroll
 
 Answers:
 - The phone, the browsers and the result: _(not yet recorded)_
+
+## 78.4 MP3 and Ogg on a real Windows PC, phone and phone's browser
+
+MP3 and Ogg Vorbis files now play through the same plain-Go decoders on every platform, and `examples/game3d` plays its music
+from an Ogg file as it decodes it (`Device.Play`, looped). On the Linux machine a sine in an MP3 and an Ogg file was played through
+the public package and recorded from the audio server on Linux (PulseAudio and ALSA) and under Wine (WASAPI), read back from the
+browser's audio in Chromium, and checked from the app's own report on the Android emulator (whose sound goes nowhere): the right
+tone, every frame, no gap. What only real hardware shows is how it sounds.
+
+1. On a Windows PC, from the module root on the Linux machine:
+
+   ```sh
+   go run ./cmd/glutter-windows build -o game3d.exe ./examples/game3d
+   ```
+
+   Copy `game3d.exe` to the PC and start it. A pass: the music (a loop of four chords with bass and an arpeggio, eight seconds)
+   plays at once, goes round with no click or gap where it starts again, gets quieter when Esc pauses the game, and stops with the
+   menu's Music switch; a coin and a jump still sound over it. When it fails, send back Windows's version, the sound device, and
+   what is wrong (silence, a click at each loop, stutter).
+
+2. On an Android phone connected with USB debugging, from the module root:
+
+   ```sh
+   go run ./cmd/glutter-android run ./examples/game3d
+   ```
+
+   A pass is as on the PC, and the music stops when the app goes to the background and goes on when it comes back. When it fails,
+   send back the phone's model, Android's version and what is wrong.
+
+3. On the Linux machine, with the phone on the same network:
+
+   ```sh
+   go run ./cmd/glutter-web serve -addr :8080 ./examples/game3d
+   ```
+
+   Open `http://<the machine's address>:8080` in the phone's Chrome and Firefox and tap the page once (a browser starts sound
+   after a gesture). A pass is as on the PC. When it fails, send back the browser and its version and what is wrong.
+
+Answers:
+- Windows PC: _(not yet recorded)_
+- Android phone: _(not yet recorded)_
+- The phone's browsers: _(not yet recorded)_
