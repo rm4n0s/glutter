@@ -6618,7 +6618,9 @@ This milestone is for the agent on the owner's Mac (Apple silicon; rule 8 has th
 
 ## M80: Settings and app folders (1.24)
 
-This milestone is for the Linux machine, after M79. On 2026-12-08 the owner asked for what Flutter's two most used plugins give, `shared_preferences` and `path_provider`, which every app of the owner wrote for itself. Their API names and behavior are ported from flutter/packages (BSD-3-Clause, `reference/flutter_packages`, fetched by `scripts/fetch-reference.sh` as `cupertino_icons` is), so a Flutter developer finds them; their doc comments end with `// shared_preferences: <file> <Name>` and `// path_provider: <file> <Name>`, which `glutter-gen apicheck` accepts as it accepts `flutter_svg`'s. The data of each platform stays where Flutter's plugin of that platform keeps it, so that an app ported from Flutter finds the settings its users already have. macOS and iOS are M81, the Mac's.
+The milestones of the Linux machine come first (M80 to M84) and the Mac's after them (M85 to M88), so that neither agent waits for the other in the middle (the owner's choice, 2026-12-08). The Linux agent publishes each of its milestones and stops at M85; the Mac's agent then does M85 to M88 in order.
+
+This milestone is for the Linux machine, after M79 (the Mac's). On 2026-12-08 the owner asked for what Flutter's two most used plugins give, `shared_preferences` and `path_provider`, which every app of the owner wrote for itself. Their API names and behavior are ported from flutter/packages (BSD-3-Clause, `reference/flutter_packages`, fetched by `scripts/fetch-reference.sh` as `cupertino_icons` is), so a Flutter developer finds them; their doc comments end with `// shared_preferences: <file> <Name>` and `// path_provider: <file> <Name>`, which `glutter-gen apicheck` accepts as it accepts `flutter_svg`'s. The data of each platform stays where Flutter's plugin of that platform keeps it, so that an app ported from Flutter finds the settings its users already have. macOS and iOS are M85, the Mac's, after the Linux milestones.
 
 ### 80.1 `pathprovider`: the folders of an app
 
@@ -6654,34 +6656,18 @@ This milestone is for the Linux machine, after M79. On 2026-12-08 the owner aske
 **Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 80.3: on a Windows PC and an Android phone, a setting of `examples/todo` (which keeps its list with `prefs` from this step) is there after a restart.
 **Done when:** the default "Done when". Release **1.24** (`v1.24.0` on the commit of `step-80.3`), and M80 is published.
 
-## M81: Settings and app folders on the Mac
+## M81: Secrets and passwords (1.25)
 
-This milestone is for the agent on the owner's Mac (rule 8 has the list "On a Mac"): the Linux machine cannot do it, and its agent stops before it. M80 is published first.
-
-### 81.1 `pathprovider` and `prefs` on macOS and iOS
-
-**Goal:** both packages work on macOS and iOS, with the data where `path_provider_foundation` and `shared_preferences_foundation` keep it.
-**Read:** steps 80.1 and 80.2; `reference/flutter_packages/packages/path_provider/path_provider_foundation` and `shared_preferences/shared_preferences_foundation`; the Objective-C bridge of the macOS and iOS ports.
-**Tasks:**
-1. The folders from `NSFileManager`'s `URLsForDirectory` (Application Support with the bundle id as the plugin adds it, Caches, Documents, Downloads, Library), and `NSTemporaryDirectory`.
-2. `prefs` on `NSUserDefaults` (`standardUserDefaults`, the `flutter.` prefix of the plugin), so that a Flutter app's settings are read.
-3. Tests as on Linux: `TestMacOSPathProviderFolders`, `TestMacOSPrefsKeepAcrossARestart`, and the same two in the Simulator (`iostest`).
-**Tests:** the four, and the checks "On a Mac".
-**Proof:** none. **Manual checks:** none.
-**Done when:** the default "Done when" with the checks "On a Mac". A version (1.24.1) if the library changes.
-
-## M82: Secrets and passwords (1.25)
-
-This milestone is for the Linux machine, after M81. On 2026-12-08 the owner asked for the CRUD of usernames and passwords, kept where each system keeps secrets, and decided with the agent:
+This milestone is for the Linux machine, after M80. On 2026-12-08 the owner asked for the CRUD of usernames and passwords, kept where each system keeps secrets, and decided with the agent:
 - the API is that of Flutter's `flutter_secure_storage` plugin (`juliansteenbakker/flutter_secure_storage`; its license is checked when `scripts/fetch-reference.sh` fetches it at a pinned release into `reference/flutter_secure_storage`, and kept in `third_party/flutter_secure_storage/LICENSE` with a NOTICE entry and a row of SPEC §20): strings by key, and a small layer of credentials (a service, a username and a password) over it for the CRUD;
 - each system's own store, used the standard way, so that its tools show the items (Seahorse, KWallet's manager, Windows' Credential Manager, Keychain Access); not the formats that `flutter_secure_storage` wrote, which change between its versions;
 - no secret ever falls back to a plain file: where the system has no store (a Linux session without a Secret Service, the web) the calls fail with `SecureStorageUnavailable`;
 - on Windows, Credential Manager (not files encrypted with DPAPI);
 - the web has no secure store (`PasswordCredential` is Chromium's only and fills login forms; a WebCrypto key kept by the page protects nothing from the page's own scripts), so a page gets `SecureStorageUnavailable`.
 
-The package is `securestorage`; its doc comments end with `// flutter_secure_storage: <file> <Name>`, which `glutter-gen apicheck` is taught to accept. M83, after it, is the Mac's (the Keychain).
+The package is `securestorage`; its doc comments end with `// flutter_secure_storage: <file> <Name>`, which `glutter-gen apicheck` is taught to accept. M86, after the Linux milestones, is the Mac's (the Keychain).
 
-### 82.1 The API, the test store, and Linux's Secret Service
+### 81.1 The API, the test store, and Linux's Secret Service
 
 **Goal:** `securestorage.Of(bc)` (and `securestorage.ForApp(appID)` for code without a `BuildContext`) keeps secrets on the Linux desktop through the Secret Service, and in memory under `gluttertest`.
 **Why:** an app that logs in to a service needs a place for the user's password or token that other users and a copied disk cannot read.
@@ -6695,10 +6681,10 @@ The package is `securestorage`; its doc comments end with `// flutter_secure_sto
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 82.2 Windows' Credential Manager and Android's Keystore
+### 81.2 Windows' Credential Manager and Android's Keystore
 
 **Goal:** the same API on Windows and on Android, in each system's own store.
-**Read:** step 82.1; `reference/flutter_secure_storage` (its Windows and Android packages); `CredWriteW`, `CredReadW`, `CredEnumerateW`, `CredDeleteW` and `CREDENTIALW`; Android's `KeyStore` (`AndroidKeyStore`), `KeyGenParameterSpec` and `Cipher` (AES/GCM/NoPadding); SPEC §24 and §25; `internal/androidtool` (the Java embedding, its `classes.dex` and the manifest).
+**Read:** step 81.1; `reference/flutter_secure_storage` (its Windows and Android packages); `CredWriteW`, `CredReadW`, `CredEnumerateW`, `CredDeleteW` and `CREDENTIALW`; Android's `KeyStore` (`AndroidKeyStore`), `KeyGenParameterSpec` and `Cipher` (AES/GCM/NoPadding); SPEC §24 and §25; `internal/androidtool` (the Java embedding, its `classes.dex` and the manifest).
 **Tasks:**
 1. Windows: generic credentials of Credential Manager through `win32` (`CRED_TYPE_GENERIC`, `CRED_PERSIST_LOCAL_MACHINE`), named `<app ID>/<key>` and, for a credential, with its username in `UserName`; a value over Credential Manager's 2,560 bytes fails with `SecureStorageFailed` and the reason; the Go mirror of `CREDENTIALW` with its layout test against mingw-w64's headers.
 2. Android: a Java class of the embedding (operations of its own, answered through `Native.desktopResult` as step 80.1's) that keeps an AES-256-GCM key in the Android Keystore (hardware-backed where the phone has it; no user authentication asked) and the values encrypted with it, each with its own nonce, in the app's `SharedPreferences` file `glutter_secure_storage`; a value that cannot be decrypted (the key was lost, or a backup was restored on another phone) is reported as missing and removed; `glutter-android`'s manifest leaves that file out of the backups; the `classes.dex` made again.
@@ -6706,7 +6692,7 @@ The package is `securestorage`; its doc comments end with `// flutter_secure_sto
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 82.3 The web, `examples/passwords`, the documentation, and 1.25
+### 81.3 The web, `examples/passwords`, the documentation, and 1.25
 
 **Tasks:**
 1. The web: every call fails with `SecureStorageUnavailable` (no secret is kept by a page).
@@ -6714,27 +6700,14 @@ The package is `securestorage`; its doc comments end with `// flutter_secure_sto
 3. `docs/GUIDE.md` (a section "Secrets and passwords", Flutter's code beside the Go), `README.md` ("What is new in 1.25"), SPEC (a section for the package: the store of each platform, what each protects from and what it does not, the errors; and a D-row for the decisions above).
 **Tests:** Node and the browsers (`-run SecureStorage`): `SecureStorageUnavailable` for every call; `examples/passwords`' widget tests over the test store; every suite of rule 8.
 **Proof:** a screenshot of `examples/passwords` on Linux.
-**Manual checks:** `docs/MANUAL-CHECKS.md` § 82.3: on a GNOME desktop, a KDE desktop, a Windows PC and an Android phone, a password saved with `examples/passwords` is there after a restart and shows in the system's own tool (Seahorse, KWallet's manager, Credential Manager; Android has none).
-**Done when:** the default "Done when". Release **1.25** (`v1.25.0` on the commit of `step-82.3`), and M82 is published.
+**Manual checks:** `docs/MANUAL-CHECKS.md` § 81.3: on a GNOME desktop, a KDE desktop, a Windows PC and an Android phone, a password saved with `examples/passwords` is there after a restart and shows in the system's own tool (Seahorse, KWallet's manager, Credential Manager; Android has none).
+**Done when:** the default "Done when". Release **1.25** (`v1.25.0` on the commit of `step-81.3`), and M81 is published.
 
-## M83: Secrets and passwords on the Mac
+## M82: Ogg Opus (1.26)
 
-This milestone is for the agent on the owner's Mac (rule 8 has the list "On a Mac"): the Linux machine cannot do it, and its agent stops before it. M82 is published first.
+This milestone is for the Linux machine, after M81. On 2026-12-08 the owner asked for Opus after MP3 and Ogg Vorbis (M78). Opus is the codec of voice and of most new Ogg files; its decoder is ported from libopus (BSD-3-Clause, with the royalty-free patent licenses that come with it; `reference/opus`, fetched at a pinned release by `scripts/fetch-reference.sh`; `third_party/opus/LICENSE` and a NOTICE entry; each ported file says that it comes from libopus and that it is changed). Only the decoder, in floating point, as libopus builds it without `FIXED_POINT`; the encoder is not in Glutter. M87, after it, is the Mac's.
 
-### 83.1 `securestorage` on macOS and iOS through the Keychain
-
-**Goal:** the API of M82 on macOS and iOS, in the Keychain.
-**Read:** steps 82.1 to 82.3; `reference/flutter_secure_storage` (its Darwin package); Keychain Services (`SecItemAdd`, `SecItemCopyMatching`, `SecItemUpdate`, `SecItemDelete`, `kSecClassGenericPassword`); the Objective-C bridge of the macOS and iOS ports.
-**Tasks:** generic passwords with `kSecAttrService` the app's ID (and the credential's service) and `kSecAttrAccount` the key (or the username), accessible after the first unlock; on macOS the data-protection keychain where the app is signed with an access group, and the login keychain otherwise (the guide says which a build gets); `TestMacOSSecureStorageKeepsAcrossARestart` and `iostest.TestIOSSecureStorageKeepsAcrossARestart`, as the emulator's test.
-**Tests:** the two, and the checks "On a Mac".
-**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 83.1: a password of `examples/passwords` shows in Keychain Access.
-**Done when:** the default "Done when" with the checks "On a Mac". A version (1.25.1) if the library changes.
-
-## M84: Ogg Opus (1.26)
-
-This milestone is for the Linux machine, after M83. On 2026-12-08 the owner asked for Opus after MP3 and Ogg Vorbis (M78). Opus is the codec of voice and of most new Ogg files; its decoder is ported from libopus (BSD-3-Clause, with the royalty-free patent licenses that come with it; `reference/opus`, fetched at a pinned release by `scripts/fetch-reference.sh`; `third_party/opus/LICENSE` and a NOTICE entry; each ported file says that it comes from libopus and that it is changed). Only the decoder, in floating point, as libopus builds it without `FIXED_POINT`; the encoder is not in Glutter. M85, after it, is the Mac's.
-
-### 84.1 The CELT decoder
+### 82.1 The CELT decoder
 
 **Goal:** the CELT layer of Opus (music and wide bands) decodes as libopus decodes it.
 **Read:** RFC 6716 (section 4.3), RFC 8251 (its updates); `reference/opus/celt` (`celt_decoder.c`, `bands.c`, `quant_bands.c`, `vq.c`, `cwrs.c`, `rate.c`, `entdec.c`, `mdct.c`, `kiss_fft.c`, `pitch.c`, `modes.c`, `static_modes_float.h`).
@@ -6743,7 +6716,7 @@ This milestone is for the Linux machine, after M83. On 2026-12-08 the owner aske
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 84.2 The SILK decoder and the hybrid mode
+### 82.2 The SILK decoder and the hybrid mode
 
 **Goal:** every Opus packet decodes: SILK (speech), CELT and both together.
 **Read:** RFC 6716 (sections 4.2 and 4.5); `reference/opus/silk` (the decoder's files and the float tables), `reference/opus/src/opus_decoder.c`.
@@ -6752,7 +6725,7 @@ This milestone is for the Linux machine, after M83. On 2026-12-08 the owner aske
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 84.3 Ogg Opus in `audio/ogg`
+### 82.3 Ogg Opus in `audio/ogg`
 
 **Goal:** `audio/ogg` decodes Ogg Opus files as it decodes Ogg Vorbis, through `Decode`, `DecodeBytes` and `NewDecoder`.
 **Read:** RFC 7845 (Ogg Opus); step 78.3; `reference/opus` `src/opus_multistream_decoder.c`.
@@ -6761,60 +6734,47 @@ This milestone is for the Linux machine, after M83. On 2026-12-08 the owner aske
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 84.4 Opus on every platform, and 1.26
+### 82.4 Opus on every platform, and 1.26
 
 **Goal:** an Ogg Opus file plays on every platform this machine runs; release 1.26.
 **Tasks:** the playback tests of step 78.4 with an Opus file (`-run PlaysAnOpus`); the speed of the decoder natively, under Node and on the emulator in `docs/PERFORMANCE.md` (a decoder slower than four times real time under Node is made faster in this step); `docs/GUIDE.md`, `README.md` ("What is new in 1.26"), SPEC §28.3.
 **Tests:** the playback tests on Linux, Windows (Wine), Chromium and the emulator; every suite of rule 8.
 **Proof:** none. **Manual checks:** none.
-**Done when:** the default "Done when". Release **1.26** (`v1.26.0` on the commit of `step-84.4`), and M84 is published.
+**Done when:** the default "Done when". Release **1.26** (`v1.26.0` on the commit of `step-82.4`), and M82 is published.
 
-## M85: Opus on the Mac
+## M83: A web app that starts sooner and weighs less (1.27)
 
-This milestone is for the agent on the owner's Mac: the Linux machine cannot do it, and its agent stops before it. M84 is published first.
+This milestone is for the Linux machine, after M82. On 2026-12-08 the owner asked for a web app that starts faster and downloads less: on a phone the first impression is the download and the start of `app.wasm`, before any frame (M77 made the frames cheaper). It also takes the gap that 1.21 left: WebGPU draws the scene of 2,000 texts at a quarter of WebGL 2's frames a second (139 against 509; `docs/PERFORMANCE.md`, "1.21 against 1.20").
 
-### 85.1 Opus on macOS, in the Simulator, and on arm64
+### 83.1 What a web app downloads and does before its first frame
 
-**Goal:** the test vectors pass on Apple silicon, and an Opus file plays on macOS and in the Simulator.
-**Why:** a fused multiply-add of arm64 changes the floats of a decoder (step 74.1); `opus_compare`'s threshold allows some, and the test says whether it is within it.
-**Tasks:** the unit tests of `audio/internal/opus` and `audio/ogg` on arm64 (a vector over the threshold is fixed in the decoder, with a version); `TestMacOSPlaysAnOpus` and `iostest.TestIOSPlaysAnOpus` as step 79.1's tests; the results in `docs/MANUAL-CHECKS.md`.
-**Tests:** those, and the checks "On a Mac".
-**Proof:** none. **Manual checks:** none.
-**Done when:** the default "Done when" with the checks "On a Mac". No version unless the library changes.
-
-## M86: A web app that starts sooner and weighs less (1.27)
-
-This milestone is for the Linux machine, after M85. On 2026-12-08 the owner asked for a web app that starts faster and downloads less: on a phone the first impression is the download and the start of `app.wasm`, before any frame (M77 made the frames cheaper). It also takes the gap that 1.21 left: WebGPU draws the scene of 2,000 texts at a quarter of WebGL 2's frames a second (139 against 509; `docs/PERFORMANCE.md`, "1.21 against 1.20").
-
-### 86.1 What a web app downloads and does before its first frame
-
-**Goal:** the size of each part of `app.wasm` and the time of each part of the start, measured, and the targets of M86 set from them.
+**Goal:** the size of each part of `app.wasm` and the time of each part of the start, measured, and the targets of M83 set from them.
 **Read:** SPEC §23 (the web), §15 (the "Web" table); `cmd/glutter-web` (`build`, `perf`), `internal/webtool`, `internal/webtest/perf.go`, `scripts/perf-web.sh`, `examples/program_size_test.go`; step 77.1's `benchmarks/ui/androidweb`.
 **Tasks:**
 1. The size of `app.wasm` of the counter, the gallery and `game3d`, raw, gzip and brotli, by package (`go tool nm -size -sort size` of the wasm build, summed by package; the embedded files, fonts above all, apart), in a table of `docs/PERFORMANCE.md`.
 2. The time from the request of the page to its first frame, cold and with the files in the cache, in desktop Chromium and Firefox and in the emulator's Chrome and Firefox (`benchmarks/ui/androidweb`, a mode `start`), split into the download, the compilation of the module, Go's `init` functions (the largest by name, from a CPU profile of the start under Node), the first build and layout, and the first frame.
-3. From the numbers, the targets of 86.2 to 86.4, written into this file under each step before it starts (for example: the counter's `app.wasm` as brotli under a size, its first frame in the emulator's Firefox under a time).
+3. From the numbers, the targets of 83.2 to 83.4, written into this file under each step before it starts (for example: the counter's `app.wasm` as brotli under a size, its first frame in the emulator's Firefox under a time).
 **Tests:** `glutter-web perf` reports the parts of the start (a test of its report).
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 86.2 Less to download
+### 83.2 Less to download
 
-**Goal:** the targets of size that 86.1 set.
-**Tasks:** what 86.1 found is fixed where it is (the likely parts: tables built by `init` or kept by reflection, fonts that are embedded whole where a page could fetch them when a text needs them, the Material and Cupertino icon fonts, unused code that `go build` keeps); `glutter-web build` writes `app.wasm.br` and `app.wasm.gz` beside `app.wasm` and `glutter-web serve` sends them with `Content-Encoding` (and the guide says how to serve them from any server); the files get names with a hash of their contents, served with `Cache-Control: immutable`, so that a second visit downloads nothing. A tool that is not Go (such as binaryen's `wasm-opt`) is used only if `glutter-web build` works without it, and only after asking the owner (rule 7).
+**Goal:** the targets of size that 83.1 set.
+**Tasks:** what 83.1 found is fixed where it is (the likely parts: tables built by `init` or kept by reflection, fonts that are embedded whole where a page could fetch them when a text needs them, the Material and Cupertino icon fonts, unused code that `go build` keeps); `glutter-web build` writes `app.wasm.br` and `app.wasm.gz` beside `app.wasm` and `glutter-web serve` sends them with `Content-Encoding` (and the guide says how to serve them from any server); the files get names with a hash of their contents, served with `Cache-Control: immutable`, so that a second visit downloads nothing. A tool that is not Go (such as binaryen's `wasm-opt`) is used only if `glutter-web build` works without it, and only after asking the owner (rule 7).
 **Tests:** `examples/program_size_test.go` gets the web sizes, with a limit for each example a little above the new size; `webtool`: the compressed files and the hashed names; a browser test that the page loads from the compressed files.
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 86.3 A first frame sooner
+### 83.3 A first frame sooner
 
-**Goal:** the targets of time that 86.1 set.
-**Tasks:** `WebAssembly.instantiateStreaming` with the module downloading while the page loads (`<link rel="preload">`), the work of `init` that 86.1 found moved to when it is needed, the fonts of the first frame first and the others after it, and a first frame drawn as soon as the tree is built (no wait for what the frame does not show). Each change measured with 86.1's tools.
+**Goal:** the targets of time that 83.1 set.
+**Tasks:** `WebAssembly.instantiateStreaming` with the module downloading while the page loads (`<link rel="preload">`), the work of `init` that 83.1 found moved to when it is needed, the fonts of the first frame first and the others after it, and a first frame drawn as soon as the tree is built (no wait for what the frame does not show). Each change measured with 83.1's tools.
 **Tests:** the browser tests that measure the start (`glutter-web perf`) within the targets in Chromium; the tests of the moved `init` work.
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 86.4 WebGPU draws text as fast as WebGL 2
+### 83.4 WebGPU draws text as fast as WebGL 2
 
 **Goal:** the scene of 2,000 texts in Chromium with WebGPU at least at WebGL 2's frames a second (509 in 1.21's session).
 **Why:** in 1.21 WebGPU drew it at 139: a browser with WebGPU (Chrome on Android, desktop Chrome) takes the slower path for a page of text.
@@ -6824,18 +6784,18 @@ This milestone is for the Linux machine, after M85. On 2026-12-08 the owner aske
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 86.5 Measured again, and 1.27
+### 83.5 Measured again, and 1.27
 
-**Tasks:** 86.1's tables on the final code; the 2D comparison on the web of `docs/BENCHMARKS.md` (1.26 against the tip); `README.md` ("What is new in 1.27"), SPEC §23 and §15.
+**Tasks:** 83.1's tables on the final code; the 2D comparison on the web of `docs/BENCHMARKS.md` (1.26 against the tip); `README.md` ("What is new in 1.27"), SPEC §23 and §15.
 **Tests:** none new; every suite of rule 8.
-**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 86.5: the start of the gallery on a phone's Firefox and Chrome, cold and cached.
-**Done when:** the default "Done when". Release **1.27** (`v1.27.0` on the commit of `step-86.5`), and M86 is published.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 83.5: the start of the gallery on a phone's Firefox and Chrome, cold and cached.
+**Done when:** the default "Done when". Release **1.27** (`v1.27.0` on the commit of `step-83.5`), and M83 is published.
 
-## M87: Video (1.28)
+## M84: Video (1.28)
 
-This milestone is for the Linux machine, after M86. On 2026-12-08 the owner asked for video. A decoder of video in plain Go is not realistic (H.264, VP9 and AV1 each need a hardware decoder or years of work), so each platform's own player decodes, and its frames reach the renderer as textures; the sound plays through the platform's player too, which keeps it in step with the picture. The API is that of Flutter's `video_player` package (BSD-3-Clause, `reference/flutter_packages/packages/video_player`): `VideoPlayerController` (`NewVideoPlayerControllerFile`, `...Asset`, `...NetworkURL`), `Initialize`, `Play`, `Pause`, `SeekTo`, `SetLooping`, `SetVolume`, `SetPlaybackSpeed`, `Value` (`VideoPlayerValue`: duration, position, size, playing, buffering, looping, the error), the widgets `VideoPlayer`, `VideoProgressIndicator` and `ClosedCaption`; the doc comments end with `// video_player: <file> <Name>`. Which codecs play depends on the platform, and SPEC says so in a table (for example H.264 in MP4 and VP9 in WebM everywhere but where a Linux machine lacks GStreamer's plugins). No new Go dependency: the players are system libraries and APIs, called as the rest of each platform is. M88, after it, is the Mac's.
+This milestone is for the Linux machine, after M83. On 2026-12-08 the owner asked for video. A decoder of video in plain Go is not realistic (H.264, VP9 and AV1 each need a hardware decoder or years of work), so each platform's own player decodes, and its frames reach the renderer as textures; the sound plays through the platform's player too, which keeps it in step with the picture. The API is that of Flutter's `video_player` package (BSD-3-Clause, `reference/flutter_packages/packages/video_player`): `VideoPlayerController` (`NewVideoPlayerControllerFile`, `...Asset`, `...NetworkURL`), `Initialize`, `Play`, `Pause`, `SeekTo`, `SetLooping`, `SetVolume`, `SetPlaybackSpeed`, `Value` (`VideoPlayerValue`: duration, position, size, playing, buffering, looping, the error), the widgets `VideoPlayer`, `VideoProgressIndicator` and `ClosedCaption`; the doc comments end with `// video_player: <file> <Name>`. Which codecs play depends on the platform, and SPEC says so in a table (for example H.264 in MP4 and VP9 in WebM everywhere but where a Linux machine lacks GStreamer's plugins). No new Go dependency: the players are system libraries and APIs, called as the rest of each platform is. M88, after the Linux milestones, is the Mac's.
 
-### 87.1 The API, the frames as textures, and a fake player
+### 84.1 The API, the frames as textures, and a fake player
 
 **Goal:** a `VideoPlayer` widget shows the frames that a player gives, in step with the frame clock, on every renderer, with a fake player for the tests.
 **Read:** `reference/flutter_packages/packages/video_player` (the app-facing package and its platform interface); SPEC §9 (renderers), §27.2 (`gpu`); `internal/gpu/explicit` `TextureRegistry`, `internal/gpu/gles` `texture_layer.go` (how texture layers draw an outside texture today); `ui` `TextureLayer`.
@@ -6848,7 +6808,7 @@ This milestone is for the Linux machine, after M86. On 2026-12-08 the owner aske
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 87.2 Test videos, and video on Linux through GStreamer
+### 84.2 Test videos, and video on Linux through GStreamer
 
 **Goal:** a video plays on the Linux desktop with Vulkan and OpenGL ES.
 **Read:** GStreamer's `playbin` and `appsink` documentation; `internal/platform/linux/dl` and the purego rules (SPEC §8.1: no variadic function, so `g_object_set_property` with a `GValue`, not `g_object_set`; callbacks made once).
@@ -6860,7 +6820,7 @@ This milestone is for the Linux machine, after M86. On 2026-12-08 the owner aske
 **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 87.3 Video in the browser
+### 84.3 Video in the browser
 
 **Goal:** a video plays in Chromium and Firefox with WebGPU and WebGL 2.
 **Read:** SPEC §23 (no wait for a promise on the UI goroutine); `internal/platform/web`; the `<video>` element, `requestVideoFrameCallback`, WebGL 2's `texImage2D` of a video and WebGPU's `copyExternalImageToTexture`.
@@ -6869,42 +6829,84 @@ This milestone is for the Linux machine, after M86. On 2026-12-08 the owner aske
 **Proof:** none. **Manual checks:** none.
 **Done when:** the default "Done when".
 
-### 87.4 Video on Android
+### 84.4 Video on Android
 
 **Goal:** a video plays on Android with Vulkan and OpenGL ES.
 **Read:** SPEC §24; `internal/platform/android` and the Java embedding (`internal/androidtool`, its checked-in `classes.dex`); Android's `MediaPlayer` (or `MediaCodec` and `MediaExtractor`), `ImageReader` and `AHardwareBuffer`.
 **Tasks:** a Java class that plays with `MediaPlayer` into an `ImageReader`'s surface, whose images reach Go as `AHardwareBuffer`s and are imported into Vulkan (`VK_ANDROID_external_memory_android_hardware_buffer`) or OpenGL ES (`EGL_ANDROID_get_native_client_buffer` and an external image), with a copy through pixels where the import is not offered; the sound through `MediaPlayer`; the `classes.dex` made again.
 **Tests:** the emulator (`-run PlaysAVideo`, `vulkan` and `gles`): as on Linux; a video of a codec the emulator has not (AV1 on an image without it) gets `VideoUnsupported`.
-**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 87.4: `examples/video` on a real phone, each test video.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 84.4: `examples/video` on a real phone, each test video.
 **Done when:** the default "Done when".
 
-### 87.5 Video on Windows
+### 84.5 Video on Windows
 
 **Goal:** a video plays on Windows with Direct3D 12.
 **Read:** SPEC §25; `internal/platform/windows/win32` (COM); Media Foundation's `IMFMediaEngine` and `TransferVideoFrame`.
 **Tasks:** `IMFMediaEngine` through `win32` (a COM callback object made once, as the others), frames transferred into pixels and uploaded into a Direct3D 12 texture (a later step may share a Direct3D 11 texture without a copy; this one copies), the sound through the engine; the layout tests of the new structures against mingw-w64's headers.
 **Tests:** under Wine (`-run PlaysAVideo`): what Wine's Media Foundation plays of the test videos (Wine 11 plays through its GStreamer); what Wine cannot play is written in the SPEC table and left to the manual check.
-**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 87.5: `examples/video` on a Windows PC, each test video.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 84.5: `examples/video` on a Windows PC, each test video.
 **Done when:** the default "Done when".
 
-### 87.6 `examples/video`, the documentation, and 1.28
+### 84.6 `examples/video`, the documentation, and 1.28
 
 **Tasks:** `examples/video` (a player with the progress bar, play and pause, a seek, the test videos as assets); `docs/GUIDE.md` (a section "Video", Flutter's code beside the Go), `README.md` ("What is new in 1.28"), SPEC's table of codecs and platforms, the memory and the CPU of a playback of the 1080p video on each platform in `docs/PERFORMANCE.md`, and a leak test of an hour of looping (`LEAKTEST_SCALE`).
 **Tests:** `examples/video`'s tests; every suite of rule 8.
 **Proof:** a screenshot of `examples/video` on Linux, in Chromium, under Wine and on the emulator.
 **Manual checks:** none new.
-**Done when:** the default "Done when". Release **1.28** (`v1.28.0` on the commit of `step-87.6`), and M87 is published.
+**Done when:** the default "Done when". Release **1.28** (`v1.28.0` on the commit of `step-84.6`), and M84 is published.
+
+## M85: Settings and app folders on the Mac
+
+This milestone is for the agent on the owner's Mac (rule 8 has the list "On a Mac"): the Linux machine cannot do it, and its agent stops before it. It comes after every Linux milestone (M84 is published first).
+
+### 85.1 `pathprovider` and `prefs` on macOS and iOS
+
+**Goal:** both packages work on macOS and iOS, with the data where `path_provider_foundation` and `shared_preferences_foundation` keep it.
+**Read:** steps 80.1 and 80.2; `reference/flutter_packages/packages/path_provider/path_provider_foundation` and `shared_preferences/shared_preferences_foundation`; the Objective-C bridge of the macOS and iOS ports.
+**Tasks:**
+1. The folders from `NSFileManager`'s `URLsForDirectory` (Application Support with the bundle id as the plugin adds it, Caches, Documents, Downloads, Library), and `NSTemporaryDirectory`.
+2. `prefs` on `NSUserDefaults` (`standardUserDefaults`, the `flutter.` prefix of the plugin), so that a Flutter app's settings are read.
+3. Tests as on Linux: `TestMacOSPathProviderFolders`, `TestMacOSPrefsKeepAcrossARestart`, and the same two in the Simulator (`iostest`).
+**Tests:** the four, and the checks "On a Mac".
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" with the checks "On a Mac". A version (the next patch of the latest release) if the library changes.
+
+## M86: Secrets and passwords on the Mac
+
+This milestone is for the agent on the owner's Mac (rule 8 has the list "On a Mac"): the Linux machine cannot do it, and its agent stops before it. It comes after every Linux milestone (M84 is published first).
+
+### 86.1 `securestorage` on macOS and iOS through the Keychain
+
+**Goal:** the API of M81 on macOS and iOS, in the Keychain.
+**Read:** steps 81.1 to 81.3; `reference/flutter_secure_storage` (its Darwin package); Keychain Services (`SecItemAdd`, `SecItemCopyMatching`, `SecItemUpdate`, `SecItemDelete`, `kSecClassGenericPassword`); the Objective-C bridge of the macOS and iOS ports.
+**Tasks:** generic passwords with `kSecAttrService` the app's ID (and the credential's service) and `kSecAttrAccount` the key (or the username), accessible after the first unlock; on macOS the data-protection keychain where the app is signed with an access group, and the login keychain otherwise (the guide says which a build gets); `TestMacOSSecureStorageKeepsAcrossARestart` and `iostest.TestIOSSecureStorageKeepsAcrossARestart`, as the emulator's test.
+**Tests:** the two, and the checks "On a Mac".
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 86.1: a password of `examples/passwords` shows in Keychain Access.
+**Done when:** the default "Done when" with the checks "On a Mac". A version (the next patch of the latest release) if the library changes.
+
+## M87: Opus on the Mac
+
+This milestone is for the agent on the owner's Mac: the Linux machine cannot do it, and its agent stops before it. It comes after every Linux milestone (M84 is published first).
+
+### 87.1 Opus on macOS, in the Simulator, and on arm64
+
+**Goal:** the test vectors pass on Apple silicon, and an Opus file plays on macOS and in the Simulator.
+**Why:** a fused multiply-add of arm64 changes the floats of a decoder (step 74.1); `opus_compare`'s threshold allows some, and the test says whether it is within it.
+**Tasks:** the unit tests of `audio/internal/opus` and `audio/ogg` on arm64 (a vector over the threshold is fixed in the decoder, with a version); `TestMacOSPlaysAnOpus` and `iostest.TestIOSPlaysAnOpus` as step 79.1's tests; the results in `docs/MANUAL-CHECKS.md`.
+**Tests:** those, and the checks "On a Mac".
+**Proof:** none. **Manual checks:** none.
+**Done when:** the default "Done when" with the checks "On a Mac". A version (the next patch of the latest release) only if the library changes.
 
 ## M88: Video on the Mac
 
-This milestone is for the agent on the owner's Mac: the Linux machine cannot do it, and its agent stops before it. M87 is published first.
+This milestone is for the agent on the owner's Mac: the Linux machine cannot do it, and its agent stops before it. It comes after every Linux milestone (M84 is published first).
 
 ### 88.1 Video on macOS and iOS through AVFoundation
 
 **Goal:** a video plays on macOS and in the iOS Simulator with Metal.
-**Read:** steps 87.1 to 87.6; `reference/flutter_packages/packages/video_player/video_player_avfoundation`; the Objective-C bridge of the macOS and iOS ports; `AVPlayer`, `AVPlayerItemVideoOutput`, `CVMetalTextureCache`.
+**Read:** steps 84.1 to 84.6; `reference/flutter_packages/packages/video_player/video_player_avfoundation`; the Objective-C bridge of the macOS and iOS ports; `AVPlayer`, `AVPlayerItemVideoOutput`, `CVMetalTextureCache`.
 **Tasks:** `AVPlayer` with an `AVPlayerItemVideoOutput` whose `CVPixelBuffer`s become Metal textures through `CVMetalTextureCache` (no copy), the sound through `AVPlayer`; `TestMacOSPlaysAVideo` and `iostest.TestIOSPlaysAVideo` as the Linux test; the codecs of Apple's platforms in SPEC's table.
 **Tests:** the two, and the checks "On a Mac".
 **Proof:** a screenshot of `examples/video` on macOS.
 **Manual checks:** `docs/MANUAL-CHECKS.md` § 88.1: `examples/video` on a real iPhone.
-**Done when:** the default "Done when" with the checks "On a Mac". A version (1.28.1) if the library changes.
+**Done when:** the default "Done when" with the checks "On a Mac". A version (the next patch of the latest release) if the library changes.

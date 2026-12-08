@@ -144,5 +144,5 @@ func defaultShaderCacheDir(getenv func(string) string) string {
 // Flutter: no counterpart
 func SystemFontMapper() text.FileMapper { return nil }
 
-// processPaths is the folders service of a macOS app: none yet (step 80.1). TODO(step 81.1): NSFileManager's folders.
+// processPaths is the folders service of a macOS app: none yet (step 80.1). TODO(step 85.1): NSFileManager's folders.
 func processPaths(string) platform.Paths { return platform.UnavailablePaths{Name: "macos"} }
