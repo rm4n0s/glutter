@@ -192,3 +192,63 @@ func TestGolden(t *testing.T) {
 	ts.PumpAndSettle()
 	ts.MatchesGolden("todo")
 }
+
+// waitFor runs what the goroutines of the page posted, and frames, until cond holds.
+func waitFor(t *testing.T, ts *gluttertest.Tester, what string, cond func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); !cond(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not happen", what)
+		}
+		ts.FlushPosted()
+		ts.Pump(time.Millisecond)
+	}
+}
+
+// The list that the settings keep is shown in the place of the first one.
+func TestTheSavedListIsShown(t *testing.T) {
+	useLinux(t)
+	ts := gluttertest.New(t, gluttertest.Opts{Size: m.Size{Width: 560, Height: 520}})
+	ts.Prefs().SetMockInitialValues(map[string]any{
+		tasksKey: []string{`{"title":"Water the plants","done":true}`, `{"title":"Read","done":false}`},
+	})
+	ts.PumpWidget(NewTodoApp())
+	waitFor(t, ts, "the saved list", func() bool { return equal(titles(ts), []string{"Water the plants", "Read"}) })
+	if !pageState(ts).tasks[0].Done || pageState(ts).tasks[1].Done {
+		t.Errorf("the done marks are not the saved ones")
+	}
+	if n := ts.Count(gluttertest.ByText("To-do: 1 left")); n != 1 {
+		t.Errorf("the app bar shows the count %d times, want once", n)
+	}
+}
+
+// Each change of the list is saved.
+func TestAChangeIsSaved(t *testing.T) {
+	ts := newTester(t)
+	ts.EnterText(gluttertest.ByType[*m.TextField](), "Pay rent")
+	ts.Tap(gluttertest.ByText("Add"))
+	ts.Tap(gluttertest.First(gluttertest.ByType[*m.Checkbox]()))
+	ts.Pump(50 * time.Millisecond)
+	want := []string{`{"title":"Buy milk","done":true}`, `{"title":"Write the report","done":false}`,
+		`{"title":"Call the bank","done":false}`, `{"title":"Pay rent","done":false}`}
+	waitFor(t, ts, "the save", func() bool {
+		saved, _ := ts.Prefs().Values()[tasksKey].([]string)
+		return equal(saved, want)
+	})
+}
+
+// Without a settings store (a browser in private mode) the list works, and is not kept.
+func TestTheListWorksWithoutSettings(t *testing.T) {
+	useLinux(t)
+	ts := gluttertest.New(t, gluttertest.Opts{Size: m.Size{Width: 560, Height: 520}})
+	ts.Prefs().SetUnavailable(true)
+	ts.PumpWidget(NewTodoApp())
+	ts.EnterText(gluttertest.ByType[*m.TextField](), "Pay rent")
+	ts.Tap(gluttertest.ByText("Add"))
+	ts.Pump(50 * time.Millisecond)
+	time.Sleep(20 * time.Millisecond)
+	ts.FlushPosted()
+	if got := titles(ts); len(got) != 4 {
+		t.Errorf("tasks = %v", got)
+	}
+}

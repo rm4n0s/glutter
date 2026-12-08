@@ -41,3 +41,12 @@ func (h *handler) Paths() platform.Paths { return processPaths(h.appID) }
 //
 // Flutter: no counterpart
 func PathsFor(appID string) platform.Paths { return processPaths(appID) }
+
+// Prefs implements platform.PrefsHost: the settings store of the app, named after its application ID (step 80.2).
+func (h *handler) Prefs() platform.Prefs { return processPrefs(h.appID) }
+
+// PrefsFor returns the settings store of the platform the program runs on, for an app with the application ID, for code that has no
+// binding (prefs.AsyncForApp).
+//
+// Flutter: no counterpart
+func PrefsFor(appID string) platform.Prefs { return processPrefs(appID) }

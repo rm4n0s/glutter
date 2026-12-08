@@ -150,6 +150,7 @@ type Tester struct {
 	audiosvc  *fake.Audio
 	sensorsvc *fake.Sensors
 	pathsvc   *fake.Paths
+	prefsvc   *fake.Prefs
 	gpu       *GPURecorder
 	d         *ui.PlatformDispatcher
 	start     time.Time
@@ -209,6 +210,8 @@ func New(tb TB, opts ...Opts) *Tester {
 	t.host.SensorService = t.sensorsvc
 	t.pathsvc = fake.NewPaths(tb.Cleanup)
 	t.host.PathService = t.pathsvc
+	t.prefsvc = fake.NewPrefs()
+	t.host.PrefService = t.prefsvc
 	tb.Cleanup(t.host.RunReleaseHooks)
 	t.host.Pads = pads.New(t.padsvc, pads.Opts{Keys: t.padKey})
 	if err := t.host.Pads.Start(); err != nil {

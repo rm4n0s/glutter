@@ -88,6 +88,7 @@ func TestMain(m *testing.M) {
 	cleanupPadSite()
 	cleanupAudioSite()
 	cleanupSensorSite()
+	cleanupPrefsSite()
 	os.Exit(code)
 }
 

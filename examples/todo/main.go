@@ -1,7 +1,9 @@
 // Command todo is a to-do list in a table. A field and an Add button at the top add a
 // task; each row of the DataTable has a checkbox that marks the task done, its title, and an
 // Edit and a Delete button. Edit opens a dialog with the title in a text field, and Delete
-// removes the row. It uses only package material, imported as m.
+// removes the row. The list is kept with package prefs (the settings of the app, where Flutter's
+// shared_preferences keeps them), so it is there when the app starts again; the first start shows
+// three tasks to begin with. It uses package material, imported as m, and package prefs.
 //
 // Run it with: go run ./examples/todo
 //
@@ -14,13 +16,25 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
 
 	m "github.com/rm4n0s/glutter/material"
+	"github.com/rm4n0s/glutter/prefs"
 )
+
+// tasksKey is the setting that keeps the list: one JSON object a task.
+const tasksKey = "tasks"
+
+// storedTask is a task as the setting keeps it.
+type storedTask struct {
+	Title string `json:"title"`
+	Done  bool   `json:"done"`
+}
 
 func main() {
 	err := m.RunApp(NewTodoApp(), m.RunAppOpts{
@@ -71,6 +85,8 @@ type todoPageState struct {
 	tasks  []*Task
 	nextID int
 	field  *m.TextEditingController
+	// changed says that the user changed the list before the saved one was read: the saved one is then not shown.
+	changed bool
 }
 
 func (s *todoPageState) InitState() {
@@ -79,6 +95,57 @@ func (s *todoPageState) InitState() {
 		s.tasks = append(s.tasks, &Task{ID: s.nextID, Title: title})
 		s.nextID++
 	}
+	s.load()
+}
+
+// load reads the saved list and shows it in the place of the first one.
+func (s *todoPageState) load() {
+	p := prefs.Async(s.Context())
+	var saved []string
+	var found bool
+	s.GoErr(func(ctx context.Context) error {
+		var err error
+		saved, found, err = p.GetStringList(ctx, tasksKey)
+		return err
+	}, func(err error) {
+		if err != nil {
+			slog.Warn("the saved tasks could not be read", "err", err)
+			return
+		}
+		if !found || s.changed {
+			return
+		}
+		s.SetState(func() {
+			s.tasks = s.tasks[:0]
+			for _, item := range saved {
+				var st storedTask
+				if json.Unmarshal([]byte(item), &st) != nil {
+					continue
+				}
+				s.tasks = append(s.tasks, &Task{ID: s.nextID, Title: st.Title, Done: st.Done})
+				s.nextID++
+			}
+		})
+	})
+}
+
+// save writes the list, after each change of it.
+func (s *todoPageState) save() {
+	s.changed = true
+	items := make([]string, 0, len(s.tasks))
+	for _, t := range s.tasks {
+		b, err := json.Marshal(storedTask{Title: t.Title, Done: t.Done})
+		if err != nil {
+			continue
+		}
+		items = append(items, string(b))
+	}
+	p := prefs.Async(s.Context())
+	s.GoErr(func(ctx context.Context) error { return p.SetStringList(ctx, tasksKey, items) }, func(err error) {
+		if err != nil {
+			slog.Warn("the tasks could not be saved", "err", err)
+		}
+	})
 }
 
 func (s *todoPageState) Dispose() { s.field.Dispose() }
@@ -94,6 +161,7 @@ func (s *todoPageState) add() {
 		s.nextID++
 		s.field.SetText("")
 	})
+	s.save()
 }
 
 // remove deletes the task.
@@ -106,6 +174,7 @@ func (s *todoPageState) remove(t *Task) {
 			}
 		}
 	})
+	s.save()
 }
 
 // edit opens the dialog for the task and renames it with the answer: a blank or cancelled
@@ -123,7 +192,10 @@ func (s *todoPageState) edit(t *Task) {
 			if title == "" {
 				return
 			}
-			s.SetState(func() { t.Title = title })
+			s.SetState(func() {
+				t.Title = title
+				s.save()
+			})
 		case <-ctx.Done():
 		}
 	})
@@ -140,6 +212,7 @@ func (s *todoPageState) Build(bc m.BuildContext) m.Widget {
 		rows[i] = m.NewDataRow([]m.DataCell{
 			m.NewDataCell(m.NewCheckbox(m.Some(t.Done), func(v m.Opt[bool]) {
 				s.SetState(func() { t.Done = v.OrElse(false) })
+				s.save()
 			})),
 			m.NewDataCell(m.NewText(t.Title, m.TextOpts{Style: titleStyle(bc, t)})),
 			m.NewDataCell(m.NewRow([]m.Widget{

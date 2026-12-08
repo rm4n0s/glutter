@@ -51,3 +51,6 @@ func SystemFontMapper() text.FileMapper { return nil }
 
 // processPaths is the folders service of a system that Glutter has no platform for: none.
 func processPaths(string) platform.Paths { return platform.UnavailablePaths{Name: "other"} }
+
+// processPrefs is the settings store of a system that Glutter has no platform for: none.
+func processPrefs(string) platform.Prefs { return platform.UnavailablePrefs{Name: "other"} }

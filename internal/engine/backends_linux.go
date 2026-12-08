@@ -21,6 +21,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/platform/linux/wayland"
 	"github.com/rm4n0s/glutter/internal/platform/linux/x11"
 	"github.com/rm4n0s/glutter/internal/platform/linux/xdgpaths"
+	"github.com/rm4n0s/glutter/internal/prefsfile"
 	"github.com/rm4n0s/glutter/internal/text"
 )
 
@@ -226,3 +227,8 @@ func SystemFontMapper() text.FileMapper { return filemap.Mapper{} }
 // processPaths is the folders service of the app on the Linux desktop: XDG and user-dirs.dirs, as path_provider_linux has them
 // (step 80.1).
 func processPaths(appID string) platform.Paths { return xdgpaths.New(appID, xdgpaths.Env{}) }
+
+// processPrefs is the settings store of the app on the Linux desktop: shared_preferences.json in its support folder (step 80.2).
+func processPrefs(appID string) platform.Prefs {
+	return prefsfile.New(processPaths(appID), prefsfile.FS{})
+}

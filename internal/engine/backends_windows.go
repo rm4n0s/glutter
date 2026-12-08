@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/windows"
 	"github.com/rm4n0s/glutter/internal/platform/windows/winpaths"
+	"github.com/rm4n0s/glutter/internal/prefsfile"
 	"github.com/rm4n0s/glutter/internal/text"
 	"github.com/rm4n0s/glutter/internal/text/winfonts"
 )
@@ -153,3 +154,8 @@ func SystemFontMapper() text.FileMapper { return nil }
 // processPaths is the folders service of the app on Windows: the known folders, with the product name of the program, as
 // path_provider_windows has them (step 80.1).
 func processPaths(appID string) platform.Paths { return winpaths.New(appID) }
+
+// processPrefs is the settings store of the app on Windows: shared_preferences.json in its support folder (step 80.2).
+func processPrefs(appID string) platform.Prefs {
+	return prefsfile.New(processPaths(appID), prefsfile.FS{})
+}

@@ -7594,3 +7594,45 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - On Windows, a program without a product name gets the app's ID before the program's name (the step's choice; path_provider_windows has no ID).
   - SPEC's section of the two packages and the D-row are step 80.3's.
   - The fix branch before this step removed `codecplay`, the 36 MB macOS binary that step 79.1 committed by mistake, and ignores it.
+
+## 80.2 `prefs`: the settings of an app
+
+- **Date:** 2026-12-08
+- **Branch:** feat/step-80.2-prefs
+- **Summary:** The new package `prefs` keeps an app's settings (booleans, integers, doubles, strings and lists of strings) with the API of Flutter's shared_preferences:
+  - `prefs.Async(bc)` gives `SharedPreferencesAsync`: `GetKeys`, `GetAll`, the five getters, `ContainsKey`, the five setters, `Remove` and `Clear`, with `FilterOpts{AllowList}`. It reads the store at each call, so it sees what another process wrote.
+  - `prefs.WithCache(ctx, bc, SharedPreferencesWithCacheOptions{AllowList})` gives `SharedPreferencesWithCache`. It reads once and answers from memory, writing through; `ReloadCache` reads again, and a key outside its allow list panics with `PrefsKeyNotAllowed`.
+  - `AsyncForApp` and `WithCacheForApp` serve code without a `BuildContext`.
+  - Every key is stored with `flutter.` before it, as the `SharedPreferences` class that most Flutter apps use stores it.
+  - **Where the settings are kept**, where Flutter's plugins keep them:
+    - **Linux and Windows** (`internal/prefsfile`, plain Go): `shared_preferences.json` in the support folder of step 80.1, a JSON object as Dart's `json.encode` writes it (`internal/prefsjson`: a double keeps its fraction or exponent, `1.0`, `1e+21`, so it reads back as a double). Each write reads the file again, then writes a temporary file in the same folder and renames it over the old one. A file that is not settings is `PrefsCorrupt` with its path, and the next write replaces it; one that cannot be read is `PrefsUnavailable` and is not replaced. Values that the store does not read (a null, another program's object) are kept by a write.
+    - **Android:** the new `Preferences.java` (operations 32 to 34, on a thread of its own, answered through `Native.desktopResult`) over the SharedPreferences `FlutterSharedPreferences`, with shared_preferences_android's encodings. On reading: a double behind `DOUBLE_PREFIX`, a list behind `JSON_LIST_PREFIX`, an older serialized list (read with only the classes of a list), a `BigInteger`, an `int` or `Float` of an older version, and a `Set`. On writing: a long, a boolean, a double as `DOUBLE_PREFIX` plus Java's `Double.toString`, and a list as JSON. A string that starts with one of those prefixes is refused, as the plugin refuses it. `classes.dex` was made again.
+    - **The web** (`web.SettingsStore`): `localStorage`, each value as JSON. A browser that refuses its storage (private mode, storage off, a full quota) is `PrefsUnavailable`.
+    - **macOS and iOS:** `UnavailablePrefs` until step 85.1.
+  - **Tests:** `gluttertest`'s `Tester.Prefs()` is in memory, with `SetMockInitialValues`, `Values` and `SetUnavailable`.
+  - **`examples/todo`** keeps its list with `prefs`: one JSON object a task under the key `tasks`, read at start and written after each change; the first start still shows the three sample tasks.
+  - **A bug found and fixed in the web store:** a browser with storage turned off throws from the getter of `window.localStorage`. syscall/js catches an exception only in a call, so a throwing `js.Value.Get` crashed the program ("unexpected return pc"). The store reads it with `Reflect.get(globalThis, "localStorage")`, a call, and the exception becomes `PrefsUnavailable`.
+- **Main files:** `prefs/{prefs,with_cache}.go` (new), `internal/platform/prefs.go` (new), `internal/prefsjson` (new), `internal/prefsfile` (new), `internal/platform/android/prefs.go` (new), `internal/androidtool/java/.../Preferences.java` (new), `GlutterActivity.java`, `internal/androidtool/classes.dex`, `internal/platform/web/prefs{,_js}.go` (new), `internal/platform/web/prefstest` (new), `internal/engine/backends_*.go` (`processPrefs`), `internal/engine/audio.go` (`handler.Prefs`, `PrefsFor`), `internal/platform/fake/prefs.go` (new), `internal/renderhost/renderhost.go`, `gluttertest/{tester,prefs}.go`, `examples/todo/main.go`, `examples/dev/android-prefs` (new), `docs/SPEC.md` §12.10.
+- **Tests:**
+  - `prefs.TestAsync` (13 cases) and `TestWithCache` (10 cases with no filter, the same 10 with an allow list, the panic outside it, and one more that only allowed keys are read), each over the in-memory store and the desktop file. Also `TestAsyncKeysAndTypes`, `TestTheTestersStore` and `TestErrorRoutes` (4 routes).
+  - `prefsjson`: values and Dart's doubles (12 cases), the round trip, Flutter's file.
+  - `prefsfile`:
+    - Flutter's file, made by hand from shared_preferences_linux's source, is read.
+    - The file is written as Flutter writes it, and the values the store does not read are kept.
+    - A failed rename leaves the old file and no temporary file.
+    - A corrupt file (3 cases) is `PrefsCorrupt` and is replaced by the next write.
+    - Two processes write in turn, and the error routes (4) are tested.
+  - `android`: the decoding of Flutter's encodings, the encoding of each type, the refused prefixes, the three operations played on the host, and the error routes (6).
+  - `web`: localStorage as shared_preferences_web wrote it, the writes, and the error routes (4).
+  - `examples/todo`: `TestTheSavedListIsShown`, `TestAChangeIsSaved`, `TestTheListWorksWithoutSettings`.
+  - **Wine:** `winpaths.TestWinePrefsKeepAcrossARestart`, with `shared_preferences.json` in `%APPDATA%\<id>` of the prefix, Flutter's file read, written by one store and read by another: passed.
+  - **Emulator tests:** `androidtest.TestAndroidPrefsKeepAcrossARestart` on Android 16 and 8. A `FlutterSharedPreferences.xml` with shared_preferences_android's encodings is put into the app's data with `run-as`. The app reads it (7 values, the `BigInteger` `zz` as 1295), writes one value of each type, removes one, is stopped, starts again and reads them all, and the file keeps the plugin's encodings. Passed on both, 111 s.
+  - **Chromium and Firefox:** `web.TestBrowserPrefs`: localStorage as shared_preferences_web writes it is read, prefs' values are stored as that plugin stores them, and they are there after the page is loaded again. `TestBrowserPrefsRefused`: a localStorage that throws is `PrefsUnavailable`. Both passed in both browsers.
+  - Flutter test cases ported: 34, from shared_preferences_async_test.dart (13 of "Async", 10 of "withCache", 11 of "withCache with filter").
+- **Checks:** gofmt ✅ · go vet ✅ · golangci-lint ✅ (also for Windows amd64 and arm64, with and without `glutter_wine`) · errcheck ✅ · apicheck ✅ · uintptrcheck ✅ · go test -race in both modes ✅ (190 packages each) · CGO_ENABLED=0 build ✅ · CGO_ENABLED=0 test ✅ · the wasm build and vet ✅ · `scripts/test-wasm.sh` in both modes ✅ · `scripts/check-android.sh` ✅ · the Windows builds and vet ✅ · `scripts/test-windows.sh` in both modes ✅ · the Wine, emulator and browser tests above ✅. The suites ran one after another, with nothing beside them.
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - SPEC §12.10 has four new rows: the `flutter.` prefix on every platform; an integer read as a double, and a value of another type as no value; the panic outside the allow list; and step 80.1's `PathUnavailable` in the place of path_provider's `null`.
+  - The older serialized lists of shared_preferences_android are read by the Java side but not tested (making one by hand needs Java's serialization).
+  - Other `js.Value.Get` calls of a getter that can throw may exist in the web platform; this step fixed the one of `localStorage`.
+  - SPEC's section of the two packages is step 80.3's.

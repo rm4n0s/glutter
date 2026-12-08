@@ -175,3 +175,7 @@ func SystemFontMapper() text.FileMapper { return filemap.Mapper{} }
 // processPaths is the folders service of the app on Android: the folders of its Context, from the Java side (step 80.1). The app's
 // ID is its package, which Android puts in the folders itself.
 func processPaths(string) platform.Paths { return android.NewPaths() }
+
+// processPrefs is the settings store of the app on Android: its SharedPreferences FlutterSharedPreferences, through the Java side
+// (step 80.2).
+func processPrefs(string) platform.Prefs { return android.NewPrefs() }

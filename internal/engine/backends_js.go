@@ -208,3 +208,6 @@ func SystemFontMapper() text.FileMapper { return nil }
 
 // processPaths is the folders service of a page: it has none (step 80.1), since a page has no file system.
 func processPaths(string) platform.Paths { return platform.UnavailablePaths{Name: "web"} }
+
+// processPrefs is the settings store of a page: its localStorage (step 80.2).
+func processPrefs(string) platform.Prefs { return web.NewPrefs() }

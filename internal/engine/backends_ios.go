@@ -115,3 +115,6 @@ func SystemFontMapper() text.FileMapper { return nil }
 
 // processPaths is the folders service of an iOS app: none yet (step 80.1). TODO(step 85.1): NSFileManager's folders.
 func processPaths(string) platform.Paths { return platform.UnavailablePaths{Name: "ios"} }
+
+// processPrefs is the settings store of an iOS app: none yet (step 80.2). TODO(step 85.1): NSUserDefaults.
+func processPrefs(string) platform.Prefs { return platform.UnavailablePrefs{Name: "ios"} }
