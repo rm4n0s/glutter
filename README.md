@@ -204,6 +204,20 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
 }
 ```
 
+**What is new in 1.23.** MP3 and Ogg Vorbis files, and an audio player.
+
+![The audio player: the wave of a track with its playhead, and the bars of its spectrum](docs/implemented-proof-images/78.5-audioplayer-linux-spectrum.png)
+
+- **`audio/mp3` and `audio/ogg`** read MP3 (MPEG-1, 2 and 2.5, Layers I to III) and Ogg Vorbis files in plain Go, ported from
+  dr_mp3 and stb_vorbis, on every platform, with no C library. They are 28 to 1,800 times faster than real time (the slowest, a short
+  5.1 file under Node), and a playing Ogg file takes about 4% of a core for the whole app on Linux.
+- **`Device.Play`** plays a decoder as it is read, a quarter of a second ahead of the device, so a song of minutes holds a few hundred
+  KB, not tens of MB; it loops from a frame with no gap (an Ogg file's `LOOPSTART`), starts at a frame (`PlayOpts.StartFrame`) and
+  allocates nothing while it plays. `Stream.Position` says which frame the device takes next.
+- **`examples/audioplayer`** plays MP3, Ogg and WAV files and draws them as they play: the wave of the track with a playhead that a
+  tap or a drag moves, the bars of the spectrum with their peaks, and an oscilloscope (`go run ./examples/audioplayer`).
+- The music of Coin Run (`examples/game3d`) is an Ogg file of 27 KB where its WAV was 345 KB.
+
 **What is new in 1.22.** Web apps scroll faster on a phone, in Firefox above all
 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md) has the numbers).
 - A list lays out its rows at whole device pixels of the screen, as browsers do, so a scroll by any amount (a finger, a fling, a

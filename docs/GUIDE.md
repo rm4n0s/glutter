@@ -1850,9 +1850,9 @@ func runWithoutPads(app m.Widget) error {
 ## 21. Audio
 
 `audio.Of(bc)` is the sound of the app. Open a device, make a stream for each sound, and put samples into it: the streams of
-a device are mixed, converted to the device's format and clipped for you. Glutter reads WAV files (`audio/wav`); other codecs
-(Ogg Vorbis, MP3, Opus) are not in Glutter: decode them yourself and put the samples. Flutter has no audio of its own, so this
-package is Glutter's. On Linux the sound goes through PulseAudio (which PipeWire serves on current desktops), or through ALSA
+a device are mixed, converted to the device's format and clipped for you. Glutter reads WAV, MP3 and Ogg Vorbis files (`audio/wav`,
+`audio/mp3`, `audio/ogg`) and plays them as they are read (`Device.Play`). Flutter has no audio of its own, so this package is
+Glutter's. On Linux the sound goes through PulseAudio (which PipeWire serves on current desktops), or through ALSA
 where no PulseAudio server answers (`GLUTTER_AUDIO_BACKEND=pulse` or `alsa` picks one); nothing is loaded until the app lists or
 opens a device, and an app never starts a sound server. On Windows it is WASAPI (shared mode, the default device followed when
 the user changes it), on Android AAudio, and on the web an AudioWorklet that `glutter-web` puts in the build. Where the system has no
@@ -1929,8 +1929,93 @@ func main() { _ = &beeper{} }
   work for the page (the frames travel as messages). The buffer is 100 ms (`DeviceOpts.BufferFrames` changes it). `OpenCapture`
   waits for the user's answer to the browser's question: call it from a goroutine that is not the UI one. A page plays on the
   browser's default output.
-- **WAV files.** `wav.Decode(ctx, r)` gives `Audio{Format, Samples}` for PCM of 8, 16, 24 and 32 bits and float, ready for
-  `Put`; `Format` is the format to make the stream with. A file that is not one gives `WAVInvalid` with a message.
+- **Sound files.** `audio/wav`, `audio/mp3` (MPEG-1, 2 and 2.5, Layers I to III) and `audio/ogg` (Ogg Vorbis) read them, in
+  plain Go on every platform. Each has two ways in. `NewDecoder(ctx, r)` gives an `audio.Decoder`, read as it plays: hand it to
+  `dev.Play(dec)`, which makes a stream and keeps a quarter of a second decoded ahead of the device on a goroutine of its own (three
+  minutes of stereo music would be 63 MB of samples held whole). `DecodeBytes(data)` (or `Decode(ctx, r)`) gives the whole sound,
+  `Audio{Format, Samples}`, ready for `Put`: the way for a short effect that plays again and again. A file that is not one gives
+  `WAVInvalid`, `MP3Invalid` or `OggInvalid` with a `reason`. Opus is not read yet.
+
+```go
+package main
+
+import (
+	"bytes"
+	"context"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/rm4n0s/glutter/audio"
+	"github.com/rm4n0s/glutter/audio/mp3"
+	"github.com/rm4n0s/glutter/audio/ogg"
+	"github.com/rm4n0s/glutter/audio/wav"
+)
+
+// playSong plays an MP3 file as it is read. The stream owns the decoder: it closes it, and the file, when the song ends or the
+// stream is closed.
+func playSong(ctx context.Context, dev *audio.Device, path string) (*audio.Stream, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	dec, err := mp3.NewDecoder(ctx, f)
+	if err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return dev.Play(dec, audio.PlayOpts{OnError: func(err error) { /* on the UI thread: show it */ }}), nil
+}
+
+// playMusic loops an Ogg file with no gap, from the frame that its LOOPSTART comment gives (0, its start, when it has none).
+func playMusic(ctx context.Context, dev *audio.Device, data []byte) (*audio.Stream, error) {
+	dec, err := ogg.NewDecoder(ctx, bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	start, _ := strconv.ParseInt(dec.Tags().Get("LOOPSTART"), 10, 64)
+	return dev.Play(dec, audio.PlayOpts{Loop: true, LoopStart: start}), nil
+}
+
+// effect is a short sound decoded whole, played again from its start each time.
+type effect struct {
+	st      *audio.Stream
+	samples []float32
+}
+
+func newEffect(dev *audio.Device, data []byte) (*effect, error) {
+	a, err := wav.DecodeBytes(data)
+	if err != nil {
+		return nil, err
+	}
+	return &effect{st: dev.NewStream(a.Format), samples: a.Samples}, nil
+}
+
+func (e *effect) play() error {
+	e.st.Clear() // over what is left of the last time
+	if err := e.st.Put(e.samples); err != nil {
+		return err
+	}
+	e.st.Flush()
+	return nil
+}
+
+// elapsed is where a played song is, for a player's playhead.
+func elapsed(st *audio.Stream, format audio.Format) time.Duration {
+	return format.Duration(int(st.Position()))
+}
+
+func main() { _, _, _, _ = playSong, playMusic, newEffect, elapsed }
+```
+
+- **A player.** `st.Position()` is the frame that the device takes next: for a stream of `Play`, a frame of the decoder, which
+  starts at `PlayOpts.StartFrame` and goes back to `LoopStart` at each loop, so it moves a playhead or picks the samples that a
+  meter shows. The device plays it 10 to 40 ms later (its buffer, which no backend reports). To seek, close the stream and play a
+  new decoder of the file with `StartFrame` (or `dec.SeekFrame` before `Play`). `Pause` and `Resume` of the device stop and go
+  on. A `LOOPLENGTH` that ends before the file wants a decoder that ends there: `examples/audioplayer` wraps its decoder in one,
+  which also keeps the last frames it gave for its pictures. That example is a whole player: MP3, Ogg and WAV files, the wave of
+  the track with a playhead that a tap or a drag moves, the bars of the spectrum and an oscilloscope, drawn by `CustomPainter`s
+  that a `Ticker` repaints with no rebuild (`go run ./examples/audioplayer`).
 - **Tests.** `gluttertest` has `tester.Audio()`: a speaker and a microphone that are the defaults, `AddDevice`, `RemoveDevice`,
   `SetDefault`, `SetUnavailable` and `FailOpen`, and the devices the app opened (`Playback()`, `Capture()`), on which the test
   plays the audio thread: `Pull(frames, chunk)` runs the callback and returns what would have been heard, `Push(frames)` is
@@ -2082,35 +2167,34 @@ func main() { _ = newPlayer }
   pose of an animation (chapter 19). The pose of an animation and a jump are the app's choice (the example's `world` picks
   `idle`, `run`, `jump` or `hit` from what the character does); there are no blend trees. A coin is an item of the level that
   the game turns and hides.
-- **Sound.** Open the device once and keep it. A looping music is a callback stream (the function that fills `out` runs on the
-  audio thread and touches nothing of the app); an effect is a stream of its own, started again with `Clear` and `Put`:
+- **Sound.** Open the device once and keep it. The music is an Ogg file that `Play` loops, read as it plays; an effect is a short
+  file decoded whole (`wav.DecodeBytes`) into a stream of its own, started again with `Clear` and `Put`:
 
 ```go
 package main
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 
 	"github.com/rm4n0s/glutter/audio"
-	"github.com/rm4n0s/glutter/audio/wav"
+	"github.com/rm4n0s/glutter/audio/ogg"
 	m "github.com/rm4n0s/glutter/material"
 )
 
-func startMusic(ctx context.Context, bc m.BuildContext, loop *wav.Audio) (*audio.Device, error) {
+func startMusic(ctx context.Context, bc m.BuildContext, music []byte) (*audio.Device, error) {
 	dev, err := audio.Of(bc).OpenPlayback(ctx)
 	if err != nil {
 		return nil, err // AudioUnavailable: a program with no sound plays on
 	}
-	pos := 0
-	music := dev.NewCallbackStream(loop.Format, func(out []float32) {
-		for i := range out {
-			out[i] = loop.Samples[pos]
-			if pos++; pos == len(loop.Samples) {
-				pos = 0
-			}
-		}
-	})
-	music.SetGain(0.3)
+	dec, err := ogg.NewDecoder(ctx, bytes.NewReader(music))
+	if err != nil {
+		_ = dev.Close()
+		return nil, err
+	}
+	st := dev.Play(dec, audio.PlayOpts{Loop: true, OnError: func(err error) { slog.Error("the music stopped", "err", err) }})
+	st.SetGain(0.3)
 	return dev, nil
 }
 

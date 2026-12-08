@@ -7493,3 +7493,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - An `AnimatedSwitcher` stands in for `AnimatedIcon`, which Material does not have yet.
   - "Open…" shows an error on the web and Android, which have no file chooser.
   - M79 runs the player on the Mac.
+
+## 78.6 The codecs documented, and 1.23
+
+- **Date:** 2026-12-08
+- **Branch:** feat/step-78.6-release
+- **Summary:** the last step of M78, and release 1.23.
+  - **`docs/GUIDE.md` §21 "Audio"** says that Glutter reads WAV, MP3 and Ogg Vorbis files, with a bullet on sound files (a decoder read as it plays with `Device.Play`, or the whole sound with `DecodeBytes` for an effect, and the error tags) and one on a player (`Stream.Position`, a seek with `StartFrame`, a `LOOPLENGTH`, and `examples/audioplayer`). It has a program that plays an MP3 file, loops an Ogg file from its `LOOPSTART`, plays an effect again and again, and gives the time of the playhead.
+  - **§23's game** plays its music as Coin Run now does, an Ogg file that `Play` loops, instead of a callback stream over a WAV.
+  - **`README.md`** has "What is new in 1.23", with the player's screenshot.
+  - **SPEC** has D41: the decoders are Glutter's own plain Go, why, and the speeds and memory of step 78.4. §28.3's line on decoding names them and `Device.Play`.
+- **Main files:** `docs/GUIDE.md`, `README.md`, `docs/SPEC.md`.
+- **Tests:** none new. The docs tests type-check the guide's two new Go blocks.
+- **Checks:** gofmt, `go vet ./...`, `golangci-lint run` (also for Windows amd64 and arm64, with and without `glutter_wine`), errcheck, apicheck, uintptrcheck, `CGO_ENABLED=0 go build ./...` and `go test ./...`, the tests in both modes with `-race` (the docs tests type-check the Go blocks of the README and the guide), the web's build, vet and `scripts/test-wasm.sh` in both modes, `scripts/check-android.sh`, the Windows builds, vet and `scripts/test-windows.sh` in both modes: all pass.
+- **Proof:** none. **Manual checks:** none new (§ 78.4 and § 78.5 have the real devices).
+- **Release:** `v1.23.0` on this step's commit. M78 is published with it. M79, the Mac's, is next for the agent on the Mac. M80 is next here.
