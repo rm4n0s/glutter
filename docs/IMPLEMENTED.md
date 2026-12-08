@@ -7636,3 +7636,25 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - The older serialized lists of shared_preferences_android are read by the Java side but not tested (making one by hand needs Java's serialization).
   - Other `js.Value.Get` calls of a getter that can throw may exist in the web platform; this step fixed the one of `localStorage`.
   - SPEC's section of the two packages is step 80.3's.
+
+## 80.3 Settings and folders documented, and 1.24
+
+- **Date:** 2026-12-08
+- **Branch:** feat/step-80.3-settings-docs
+- **Summary:** The documentation of `pathprovider` and `prefs`, and release 1.24.
+  - `docs/GUIDE.md` has a section "25. Settings and files". It sets Flutter's code beside the Go (a counter kept with `prefs`, its folder from `pathprovider`) and has tables of the folders and of the stores on each platform, the errors, and the tester's `Paths()` and `Prefs()`.
+  - `README.md` has "What is new in 1.24".
+  - SPEC has §32 "Settings and app folders": the API, the folder of each method on each platform, the stores and their encodings, the file written by a rename, the prefix, the `Reflect.get` of `localStorage`, the errors and the tests. It also has D42, the choice to keep the data where Flutter's plugins keep it, with the `flutter.` prefix everywhere.
+  - `docs/MANUAL-CHECKS.md` § 80.3: the list of `examples/todo` after a restart on a Windows PC and an Android phone.
+  - `CLAUDE.md`'s layout names the two packages and their platform code.
+- **Main files:** `docs/GUIDE.md`, `README.md`, `docs/SPEC.md` (§32, D42), `docs/MANUAL-CHECKS.md`, `CLAUDE.md`.
+- **Tests:** none new. The docs tests type-check the guide's new Go block (`TestGoBlocksCompile`).
+- **Checks:**
+  - This step changes only documents: its Go files are byte for byte those of `step-80.2`, whose suites all passed (step 80.2's entry).
+  - Run on this step: gofmt ✅, and the race tests of `./docs` (which type-check the Go blocks of the README and the guide) and `./examples` (which check SPEC's lists of examples) in both modes ✅.
+  - The other suites of rule 8 were not run again on documents alone.
+- **Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 80.3 is written; its answers are not yet recorded.
+- **Release:** `v1.24.0` on this step's commit. M80 is published with it.
+  - The plan now has every Linux milestone first: M81 secrets and passwords (1.25), M82 Opus, M83 the web's start, M84 video.
+  - The Mac's milestones come after them (M85 to M88; the owner's choice of 2026-12-08). M81 is next here.
+- **Deviations and follow-ups:** none.

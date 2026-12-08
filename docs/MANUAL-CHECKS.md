@@ -1662,3 +1662,36 @@ Answers:
   sixth second, so the device took the sound). The screenshots were taken at a device gain of 1e-4 (`GLUTTER_DEV_AUDIOPLAYER_GAIN`):
   the player draws what the decoder gives, before the gain, so they look as at full volume. Whether the bars move in time with what
   is heard was not listened to.
+
+## 80.3 Settings that stay on a real Windows PC and phone
+
+`examples/todo` keeps its list with `prefs` (1.24): a JSON file in the app's support folder on Windows, the app's
+`SharedPreferences` on Android. On the Linux machine the settings were written and read back across a restart under Wine and on the
+Android emulator (8 and 16), and the folders were checked there; what only real devices show is that they stay after the app is
+closed for real and started again.
+
+1. On a Windows PC, from the module root on the Linux machine:
+
+   ```sh
+   go run ./cmd/glutter-windows build -o todo.exe ./examples/todo
+   ```
+
+   Copy `todo.exe` to the PC and start it. Add a task ("Check 1.24"), mark "Buy milk" done and delete "Call the bank". Close the
+   window, start `todo.exe` again. A pass: the list is the one you left (the new task, "Buy milk" crossed out, no "Call the bank"),
+   and `%APPDATA%\todo\shared_preferences.json` (the folder is named after the product of the program, which
+   `glutter-windows build` sets to the package's name) holds it under
+   `flutter.tasks`. When it fails, send back Windows's version, what the list shows and the folders under `%APPDATA%`.
+
+2. On an Android phone connected with USB debugging, from the module root:
+
+   ```sh
+   go run ./cmd/glutter-android run ./examples/todo
+   ```
+
+   Make the same changes, then close the app from the recent apps (swipe it away) and start it again from the launcher; then
+   restart the phone and start it once more. A pass: the list is the one you left both times. When it fails, send back the phone's
+   model, Android's version and what the list shows.
+
+Answers:
+- Windows PC: _(not yet recorded)_
+- Android phone: _(not yet recorded)_

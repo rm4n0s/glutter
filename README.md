@@ -204,6 +204,17 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
 }
 ```
 
+**What is new in 1.24.** Settings and the folders of an app, where Flutter's plugins keep them.
+
+- **`pathprovider`** is Flutter's `path_provider`: `pathprovider.Of(bc).ApplicationSupportDirectory(ctx)` and the other folders
+  (temporary, documents, cache, downloads, and Android's shared storage), from XDG on Linux, the known folders on Windows and the
+  app's `Context` on Android. A page on the web has none.
+- **`prefs`** is Flutter's `shared_preferences`: `prefs.Async(bc)` and `prefs.WithCache(ctx, bc, opts)` keep booleans, integers,
+  doubles, strings and lists of strings. They are where the Flutter plugin of each platform keeps them (a JSON file in the support
+  folder on Linux and Windows, written so that a crash never leaves half of it; `SharedPreferences` on Android; `localStorage` on
+  the web), so an app ported from Flutter reads the settings its users already have.
+- **`examples/todo`** keeps its list across restarts. `gluttertest` has `tester.Paths()` and `tester.Prefs()`.
+
 **What is new in 1.23.** MP3 and Ogg Vorbis files, and an audio player.
 
 ![The audio player: the wave of a track with its playhead, and the bars of its spectrum](docs/implemented-proof-images/78.5-audioplayer-linux-spectrum.png)

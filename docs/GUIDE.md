@@ -2273,6 +2273,116 @@ func main() {
   the page, about 2 ms), a frame of the large title collapsing 25 microseconds, and a frame of a flinging picker 40 microseconds
   (`cupertino/bench_test.go`, `docs/PERFORMANCE.md`).
 
+## 25. Settings and files
+
+Two packages give what Flutter's two most used plugins give: `pathprovider` is `path_provider` (the folders of an app) and
+`prefs` is `shared_preferences` (its settings). The names are the plugins', and the data is kept where each plugin keeps it on
+each platform, so an app ported from Flutter finds the files and the settings its users already have.
+
+```dart
+// Flutter
+final dir = await getApplicationSupportDirectory();
+final prefs = SharedPreferencesAsync();
+await prefs.setInt('counter', 3);
+final counter = await prefs.getInt('counter'); // null when there is none
+```
+
+```go
+package main
+
+import (
+	"context"
+	"strconv"
+
+	m "github.com/rm4n0s/glutter/material"
+	"github.com/rm4n0s/glutter/pathprovider"
+	"github.com/rm4n0s/glutter/prefs"
+)
+
+type counterPage struct{ m.StatefulWidget }
+
+func (p *counterPage) CreateState() m.State { return &counterState{} }
+
+type counterState struct {
+	m.StateOf[*counterPage]
+	count int64
+	dir   string
+}
+
+// InitState reads the saved count; the calls take a ctx and may block, so they run in the work of GoErr.
+func (s *counterState) InitState() {
+	p, paths := prefs.Async(s.Context()), pathprovider.Of(s.Context())
+	var n int64
+	var dir string
+	s.GoErr(func(ctx context.Context) error {
+		var err error
+		if dir, err = paths.ApplicationSupportDirectory(ctx); err != nil {
+			return err // PathUnavailable (a page on the web), PathCreateFailed
+		}
+		n, _, err = p.GetInt(ctx, "counter") // ok is false when there is none
+		return err
+	}, func(err error) {
+		if err == nil {
+			s.SetState(func() { s.count, s.dir = n, dir })
+		}
+	})
+}
+
+// increment counts and saves; the error of the write is logged by GoErr's callback.
+func (s *counterState) increment() {
+	s.SetState(func() { s.count++ })
+	p, n := prefs.Async(s.Context()), s.count
+	s.GoErr(func(ctx context.Context) error { return p.SetInt(ctx, "counter", n) }, func(error) {})
+}
+
+func (s *counterState) Build(bc m.BuildContext) m.Widget {
+	return m.NewTextButton(s.increment, m.NewText("Clicked: "+strconv.FormatInt(s.count, 10)))
+}
+
+func main() { _ = &counterPage{StatefulWidget: m.NewStatefulWidgetBase()} }
+```
+
+**The folders.** `pathprovider.Of(bc)` (or `pathprovider.ForApp(appID)` before `RunApp`) has the methods of `path_provider`'s
+functions, each with a `ctx`:
+
+| Method | Linux | Windows | Android |
+|---|---|---|---|
+| `TemporaryDirectory` | `$TMPDIR` or `/tmp` | `%TEMP%` | the cache folder |
+| `ApplicationSupportDirectory` | `$XDG_DATA_HOME/<app ID>` | `%APPDATA%\<company>\<product>` | `files` |
+| `ApplicationDocumentsDirectory` | the user's documents (`XDG_DOCUMENTS_DIR`) | the user's Documents | `app_flutter` |
+| `ApplicationCacheDirectory` | `$XDG_CACHE_HOME/<app ID>` | `%LOCALAPPDATA%\<company>\<product>` | `cache` |
+| `DownloadsDirectory` | the user's downloads (`XDG_DOWNLOAD_DIR`) | the user's Downloads | the app's `Download` on shared storage |
+| `ExternalStorageDirectory`, `ExternalCacheDirectories` | — | — | the app's folders on shared storage |
+| `LibraryDirectory` | — | — | — (Apple only) |
+
+- The app's ID is `RunAppOpts.AppID`. On Linux a folder named after the program is kept when only it exists (the folder of an
+  older version without an ID, as `path_provider_linux` does). On Windows the company and product come from the version
+  resource of the program (`glutter-windows build` writes the product); without one the app's ID names the folder.
+- The support and cache folders, and Windows' temporary folder, are made when they are asked for.
+- A folder that the platform has not is `PathUnavailable` (where Flutter gives `null` or throws), with the metadata `folder`
+  and `platform`; a page on the web has none, since it has no file system. One that cannot be made is `PathCreateFailed`.
+
+**The settings.** `prefs.Async(bc)` is `SharedPreferencesAsync`: each call reads or writes the store, so it sees what another
+process of the app wrote. `prefs.WithCache(ctx, bc, prefs.SharedPreferencesWithCacheOptions{AllowList: ...})` is
+`SharedPreferencesWithCache`: it reads once, answers from memory and writes through. The values are `bool`, `int64`, `float64`,
+`string` and `[]string`; a getter returns the value, whether there is one, and the error.
+
+| Platform | Where the settings are |
+|---|---|
+| Linux, Windows | `shared_preferences.json` in the support folder above, a JSON object as Flutter writes it |
+| Android | the `SharedPreferences` named `FlutterSharedPreferences`, with the encodings of `shared_preferences_android` |
+| the web | the page's `localStorage`, each value as JSON |
+
+- Every key is stored with the prefix `flutter.`, as the `SharedPreferences` class of Flutter, which most apps use, stores it
+  (`SharedPreferencesAsync` does not prefix on Linux, Windows and the web; SPEC §12.10).
+- A desktop write goes to a temporary file that is then renamed over the old one, so a crash never leaves half a file. Two
+  processes of one app write in turn without a lock, as with Flutter.
+- Errors: `PrefsUnavailable` (a browser in private mode or with a full quota, a file that cannot be read), `PrefsCorrupt` (a
+  file that is not settings; the next write replaces it) and `PrefsWriteFailed`.
+- **Tests.** `gluttertest` keeps the folders under a temporary folder of the test (`tester.Paths().Root()`) and the settings in
+  memory: `tester.Prefs().SetMockInitialValues(map[string]any{"counter": 3})`, `Values()` and `SetUnavailable(true)`.
+  `examples/todo` keeps its list with `prefs`.
+
 ## For Flutter web developers
 
 If you know Flutter on the web, this is what is the same and what is not.
