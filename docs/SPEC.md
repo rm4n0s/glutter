@@ -2844,7 +2844,7 @@ Each milestone is broken into steps in `docs/IMPLEMENTATION.md` (written after t
 
 ## 19. Examples (`examples/`)
 
-`counter`, `layout` (Row/Column/Stack/Wrap), `animations`, `scrolling` (lists, grids, slivers), `navigation`, `editor` (text editing, clipboard, IME), `gallery` (all Material components, light/dark), `multiwindow`, `tray` (tray + notifications + file dialog), `custompaint`, `cupertino` (the Cupertino library: a list of Cupertino pages that push a page with the iOS parallax and back swipe, present a sheet that is dragged down to dismiss it, and show a modal popup; it grows with each step of M34; §31), `todo` (a DataTable of tasks with Edit and Delete buttons in each row), `svg` (SVG pictures with package `svg`: icons, a logo with gradients, text and a filter; §26), `gpu-triangle` (a lit cube that turns, drawn with package gpu into a gpu.View with depth and 4× multisampling, with a slider for the speed and a switch for the multisampling; §27.5; with the OpenGL ES, WebGL or software renderer it shows a line of text)., `cad` (a 3D viewer built with package viewport3d: an STL or OBJ opened with the file dialog (the web build opens a sample), a built-in part made by code, navigation, the view cube and the grid, the four display modes, a section plane dragged by a slider, a pick that shows the item and the world point in a side panel, and a distance between two picks drawn as a dimension with an Anchored label; §27.8 to §27.10)., `game3d` (Coin Run, a small 3D game that uses package gamepad, audio, viewport3d, model/gltf and PointerLock together: a skinned character (a glTF file) runs and jumps through a glTF level with PBR materials and a shadow, collects twelve coins and keeps out of the lava; it is played with a pad, the keyboard, a locked mouse or touch, has music and effects, rumbles the pad on a hit and has a Material pause menu that a pad drives through its key events; §28.5, §28.6). `audioplayer` (an audio player that plays MP3, Ogg Vorbis and WAV files with Device.Play and draws the sound with the animation framework: the wave of the track with a moving playhead, the bars of the spectrum, which fall back with peak marks, and an oscilloscope; it seeks on the wave, loops an Ogg file's LOOPSTART and LOOPLENGTH and opens a file with the file dialog where the platform has one; §28.3, step 78.5). `passwords` (a list of accounts, a service, a username and a password each, kept with package securestorage in the system's secret store, which the user adds, shows (the password hidden until asked), edits and deletes; it says so when the system has no store, as on the web; §33, step 81.3).
+`counter`, `layout` (Row/Column/Stack/Wrap), `animations`, `scrolling` (lists, grids, slivers), `navigation`, `editor` (text editing, clipboard, IME), `gallery` (all Material components, light/dark), `multiwindow`, `tray` (tray + notifications + file dialog), `custompaint`, `cupertino` (the Cupertino library: a list of Cupertino pages that push a page with the iOS parallax and back swipe, present a sheet that is dragged down to dismiss it, and show a modal popup; it grows with each step of M34; §31), `todo` (a DataTable of tasks with Edit and Delete buttons in each row), `svg` (SVG pictures with package `svg`: icons, a logo with gradients, text and a filter; §26), `gpu-triangle` (a lit cube that turns, drawn with package gpu into a gpu.View with depth and 4× multisampling, with a slider for the speed and a switch for the multisampling; §27.5; with the OpenGL ES, WebGL or software renderer it shows a line of text)., `cad` (a 3D viewer built with package viewport3d: an STL or OBJ opened with the file dialog (the web build opens a sample), a built-in part made by code, navigation, the view cube and the grid, the four display modes, a section plane dragged by a slider, a pick that shows the item and the world point in a side panel, and a distance between two picks drawn as a dimension with an Anchored label; §27.8 to §27.10)., `game3d` (Coin Run, a small 3D game that uses package gamepad, audio, viewport3d, model/gltf and PointerLock together: a skinned character (a glTF file) runs and jumps through a glTF level with PBR materials and a shadow, collects twelve coins and keeps out of the lava; it is played with a pad, the keyboard, a locked mouse or touch, has music and effects, rumbles the pad on a hit and has a Material pause menu that a pad drives through its key events; §28.5, §28.6). `audioplayer` (an audio player that plays MP3, Ogg Vorbis and WAV files with Device.Play and draws the sound with the animation framework: the wave of the track with a moving playhead, the bars of the spectrum, which fall back with peak marks, and an oscilloscope; it seeks on the wave, loops an Ogg file's LOOPSTART and LOOPLENGTH and opens a file with the file dialog where the platform has one; §28.3, step 78.5). `passwords` (a list of accounts, a service, a username and a password each, kept with package securestorage in the system's secret store, which the user adds, shows (the password hidden until asked), edits and deletes; it says so when the system has no store, as on the web; §33, step 81.3). `video` (a video player with package video: a video of its assets that loops, with a progress bar that seeks, a play and pause button and the time; when the platform has no player or no codec for the video, it says which codec and what to install; §34, steps 84.2 and 84.6).
 
 On the web (1.1) every example except `multiwindow` and `tray` builds and runs (§23), and on Android (1.6) too (§24). On Windows (1.8) every example builds and runs, `tray` and `multiwindow` included (§25): `examples/examples_test.go` builds each of them for `windows/amd64` and `windows/arm64` with `CGO_ENABLED=0` (skipped under `-short`), and a Wine test (`TestEveryExampleDrawsItsFirstFrameUnderWine`, `glutter_wine`) starts each under Wine and waits for its first frame. `examples/examples_test.go` also builds each example but `multiwindow` and `tray` for `android/arm64` (skipped without an NDK and under `-short`), and a device test (`TestEveryExampleDrawsItsFirstFrame`) starts each on the two emulators and waits for its first frame. In a window narrower than 600 logical pixels (a phone) the gallery keeps its list of pages in a drawer that the app bar's button opens, its sections shrink to the width of the screen and wrap, and the data table scrolls sideways.
 
@@ -5192,6 +5192,51 @@ later register it as a texture instead; step 84.1 copies pixels.
 
 The codecs that each platform plays are written here by the step that adds it.
 
+**Linux** (step 84.2, `internal/platform/linux/gst`, chosen by `processVideo` of the engine's `backends_linux.go`; the engine makes one
+player for its run, and GStreamer is loaded by the first `Open`, so an app without video never loads it). Flutter's `video_player`
+has no Linux implementation; this one is Glutter's own. `libgstreamer-1.0`, `libgstapp-1.0`, `libgstpbutils-1.0`, `libgobject-2.0`
+and `libglib-2.0` are called through purego (`GLUTTER_GSTREAMER_LIBRARY` overrides the path of the first); no variadic function is
+called, so properties are set with `g_object_set_property` and a `GValue`. Each player is a `playbin` (its subtitles off, since
+package `video` shows the captions itself) whose `video-sink` is an `appsink` of `video/x-raw,format=RGBA` (two buffers, the oldest
+dropped), and whose audio sink is playbin's choice: the system's (PipeWire, PulseAudio or ALSA), which also gives the clock, so
+GStreamer keeps the picture in step with the sound. A file plays by its `file://` URI (a path that is not absolute, or a file that
+is not there, fails at once); an asset's bytes go to a temporary file with the asset's extension, removed when the player closes;
+a URL plays through GStreamer's own source (`souphttpsrc`), and its `HTTPHeaders` reach it through `source-setup` (the callback,
+made once for the process) as `extra-headers` and `user-agent`. A goroutine of the player watches the bus (`gst_bus_timed_pop`, 10
+ms) and runs the commands that the UI thread queues, so no method blocks; the first `ASYNC_DONE` gives `Ready` (the duration, the
+size of the appsink's caps, the rotation of the `image-orientation` tag) and, for a file or an asset, `Buffered` of the whole video;
+`BUFFERING` pauses a playing stream until it is at 100% (`Buffering`); `EOS` seeks to the start of a looping video, or says
+`Ended` once the last frame was taken; `CLOCK_LOST` sets the pipeline to paused and back. Another goroutine takes the frames: the
+preroll while the player is paused (a pull of a sample in a paused pipeline drops the preroll, which would lose the frame of a
+seek) and the samples while it plays; the time of a frame is its stream time (`gst_segment_to_stream_time`: an MP4 with B-frames
+starts its PTS later), and a frame with the time of the frame before it is not said again. A frame is copied into a new `ui.Image`
+(a later step may import the decoder's dmabufs). Seeks are flushing and accurate, at the player's speed; a speed is a seek with that
+rate where the playback is. `Close` returns at once: the sink is quiet from then on, and the goroutine of the bus sets the pipeline
+to `NULL` and releases it once the frames' goroutine has ended.
+
+Errors on Linux: no GStreamer, a library of it that lacks a function, or no `playbin`, `appsink` or `videoconvert`, is
+`VideoUnsupported` at `Open` with `install` (`dnf install gstreamer1 gstreamer1-plugins-base; apt install libgstreamer1.0-0
+gstreamer1.0-plugins-base`); an error of the bus before the video is open is `VideoUnsupported` when GStreamer posted a
+missing-plugin message (its description is the `codec`, such as `H.264 (High Profile) decoder`, and `install` names the `dnf` and
+`apt` packages of that codec: `gstreamer1-plugin-openh264` and `gstreamer1-plugin-libav` or `gstreamer1.0-libav` for H.264 and AAC,
+`gstreamer1-plugins-good` for VP8 and VP9, `gstreamer1-plugins-bad-free` or `gstreamer1.0-plugins-bad` for AV1) or the error is
+`GST_STREAM_ERROR_CODEC_NOT_FOUND`, and `VideoOpenFailed` otherwise (a URL that does not answer, data that is no video; `reason`
+and `details` are GStreamer's); an error after it is `VideoPlaybackFailed`. Their routes start at the goroutine of the bus
+(`player.run->player.onMessage->player.busError.<Tag>`).
+
+| Codec (container) | Linux: the GStreamer plugin |
+|---|---|
+| H.264 (MP4), with AAC | `openh264dec` (gstreamer1-plugin-openh264) or `avdec_h264` (gstreamer1-plugin-libav); `qtdemux` (good) |
+| VP9 (WebM), with Opus | `vp9dec` (good) or `avdec_vp9` (libav); `matroskademux` (good); `opusdec` (base) |
+| AV1 (WebM), with Opus | `dav1ddec` or `av1dec` (bad); `matroskademux` (good); `opusdec` (base) |
+
+The test videos (`internal/videotest`, made by `go generate ./video`, which runs `internal/videotest/gen` with `ffmpeg`): two seconds
+at 30 frames a second in which each frame is `fake.VideoFrame` of its number (so `fake.VideoFrameNumber` reads it from a screenshot,
+and every frame reads back after the compression), with a sine of 440 Hz, as H.264 in MP4 (libx264 and AAC), VP9 in WebM (libvpx-vp9
+and Opus) and AV1 in WebM (libsvtav1 and Opus), at 320x240 and 1920x1080, with a key frame every second: 272 KB in all, CC0, and
+the same bytes on every run. `videotest.Files` embeds them for the apps of the device and browser tests; `examples/video` has its
+own copy in `assets/`, made the same way.
+
 ### 34.4 Errors
 
 - `VideoOpenFailed` (`platform.TagVideoOpenFailed`, re-exported as `video.TagVideoOpenFailed`): a source that cannot be opened (the
@@ -5220,6 +5265,24 @@ seeking and with an offset; the events of the player; the frames that are coales
 (`TestVideoPlayerShowsTheFrameOfTheTime`); a golden of three frames; the rotation; `VideoProgressIndicator` (5 cases ported from the
 package's tests, with the fractions and a tap that seeks); `ClosedCaption`; the value and the caption files (ported); the route and the
 value of every error; and `TestLeaksVideoPlayerControllers` (100 and 400 controllers opened, shown, played and disposed: the open
-players and the sources of frames stay at 0, the heap and the goroutines flat). The renderers' tests draw a source of frames in
+players and the sources of frames stay at 0, the heap and the goroutines flat). On Linux (step 84.2) `internal/platform/linux/gst`'s
+tests (they skip without GStreamer; their sound goes to a `fakesink`, and GStreamer gets a registry of its own in a temporary
+directory) play each test video (`-run PlaysAVideo`: the size and the length, the first frame before `Play`, the numbers of the
+frames that rise with their times, a time that is never more than 400 ms from the clock, three seeks to the middle of a frame that
+land on it, the end with the last frame, the loop without an end), at twice the speed, from an asset (its temporary file removed),
+from a URL of a local server (its requests have the headers), the route and the metadata of each error, a GStreamer that is not
+there, a child process whose GStreamer has only the plugins of `playbin` and the containers (each codec `VideoUnsupported` with
+its packages), players that are closed while they open (released, and quiet after `Close`), and the layout of the structures
+(`GValue`, `GError`, `GstMapInfo`), with the offsets that are read without a function (the type and the source of a message, the
+PTS of a buffer) checked against the library. The display test `TestDisplayPlaysAVideo` (`glutter_display`, under
+`scripts/headless-audio.sh` and `scripts/headless-x11.sh` or `scripts/headless-wayland.sh`; it skips without the private audio
+server) plays each test video in a window of its own with `vulkan` (lavapipe) and `gles`, reads back every frame that the renderer
+drew (`engine.CaptureEveryFrame`), and checks the numbers it shows while playing (they never go back, each is the number of the
+player's position or up to 5 frames behind it, and each was drawn within 400 ms of its time), after a seek, at the end and in a
+loop; before it measures, it plays, pauses and seeks once, because a CPU renderer makes the pipeline of each kind of frame on its
+first draw, which takes up to two seconds. `TestLeaksGStreamerPlayers` opens, shows, plays and closes players again and again: the players, the handles of the
+callback, the C blocks of package `dl`, the Go heap and the goroutines stay flat, and GStreamer's C heap may grow by at most 40 KB a
+player from N to 4N (it grows less and less: 36 KB a player over the first 50, 11 KB over the next 150, 1.7 KB from 200 to 800, with
+one malloc arena as with many: its caches and the heap's fragments, not a pipeline that stays). The renderers' tests draw a source of frames in
 `explicit` and `gles` (one texture written only when the frame changes, dropped after the idle frames) and in `soft`, and
 `shmwindow`'s show that a new frame damages its layer. `-run PlaysAVideo` selects the tests of each platform's player (84.2 to 84.5).

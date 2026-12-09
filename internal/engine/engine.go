@@ -118,6 +118,7 @@ type Config struct {
 	connectors   map[string]func() (connection, error)        // replaces the choice of backends_<goos>.go (key ""), or the Wayland ("wayland") or X11 ("x11") backend of the Linux desktop
 	newRenderer  func(cfg *Config, log *slog.Logger) renderer // replaces the choice of the renderer
 	candidates   func() []rendererCandidate                   // replaces the list of backends_<goos>.go
+	everyFrame   func(*image.RGBA)                            // gets every frame of the first window, read back (the display tests of video)
 	// renewSurface and redraw are set by Run, for the renderers: renewSurface replaces the
 	// native surface of the window that the handle names by a new one (the web's canvas keeps
 	// the first kind of context it was asked for, so a renderer that follows a failed one
@@ -469,6 +470,7 @@ type handler struct {
 	giveBackArmed bool
 	// texturesLogged says that the log told about texture layers that this renderer cannot draw (SPEC §27.4).
 	texturesLogged bool
+	video          platform.Video // the video player of the platform, made by the first Video (step 84.2)
 	frameStats     bool
 	stats          frameStats
 
@@ -1429,7 +1431,8 @@ func (h *handler) draw(w *window, scene *ui.Scene) error {
 	if h.r == nil {
 		h.r = h.newRenderer(h.cfg, h.log)
 	}
-	capture := w == h.first && h.captureDue
+	shotDue := w == h.first && h.captureDue
+	capture := shotDue || (w == h.first && h.cfg.everyFrame != nil)
 	h.captureDue = false
 	first := !h.drewOnce
 	h.drewOnce = true
@@ -1443,7 +1446,7 @@ func (h *handler) draw(w *window, scene *ui.Scene) error {
 		// without waiting, step 83.3): nothing was drawn, and the device's arrival asks for the frame
 		// again. This is not the first frame, and no failure.
 		h.drewOnce = !first
-		h.captureDue = h.captureDue || capture
+		h.captureDue = h.captureDue || shotDue
 		if first && h.frameStats && !h.waitLogged {
 			h.waitLogged = true
 			h.log.Info("startup", "stage", "first frame waits for the GPU device", "since_run", time.Since(h.runStart).Round(time.Millisecond))
@@ -1466,6 +1469,10 @@ func (h *handler) draw(w *window, scene *ui.Scene) error {
 		return err
 	}
 	if w != h.first {
+		return nil
+	}
+	if img != nil && !shotDue && h.cfg.everyFrame != nil {
+		h.cfg.everyFrame(img)
 		return nil
 	}
 	switch {

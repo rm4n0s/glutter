@@ -19,6 +19,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/platform/linux"
 	"github.com/rm4n0s/glutter/internal/platform/linux/filemap"
 	"github.com/rm4n0s/glutter/internal/platform/linux/fontconfig"
+	"github.com/rm4n0s/glutter/internal/platform/linux/gst"
 	"github.com/rm4n0s/glutter/internal/platform/linux/secretservice"
 	"github.com/rm4n0s/glutter/internal/platform/linux/wayland"
 	"github.com/rm4n0s/glutter/internal/platform/linux/x11"
@@ -240,8 +241,8 @@ func processPrefs(appID string) platform.Prefs {
 // processSecrets is the secret store of the Linux desktop: the Secret Service on the session bus (step 81.1).
 func processSecrets() platform.Secrets { return secretservice.New() }
 
-// processVideo is the video player of the platform (step 84.1, SPEC §34): none yet; a later step of M84 adds it.
-func processVideo() platform.Video { return platform.UnavailableVideo{Name: "linux"} }
+// processVideo is the video player of the Linux desktop: GStreamer, loaded by the first video (step 84.2, SPEC §34.3).
+func processVideo() platform.Video { return gst.New() }
 
 // processHTTP is the HTTP client of the Linux desktop: Go's net/http (step 83.2).
 func processHTTP() platform.HTTP { return netget.New(nil) }

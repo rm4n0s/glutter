@@ -8278,3 +8278,51 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - A frame is copied as pixels into each GPU renderer's texture. A platform that gives a GPU texture (Android's hardware buffers, a browser's video) may register it as a texture in its step.
   - `MixWithOthers` changes nothing: Glutter's platforms mix the sound of apps already.
   - The audio and video tracks, `contentUri`, the format hint, the view type, the web options and the display's sleep are not ported (SPEC §12.10).
+
+## 84.2 Test videos, and video on Linux through GStreamer
+
+- **Date:** 2026-12-10
+- **Branch:** `feat/step-84.2-video-linux`, merged into `main` by a fast-forward and tagged `step-84.2`.
+- **Summary:** a video plays on the Linux desktop with Vulkan and OpenGL ES. Six test videos count their frames. SPEC §34.3 has the Linux player, its errors and its table of codecs; §34.5 has its tests.
+  - **The test videos** (`internal/videotest`):
+    - Two seconds at 30 frames a second. Each frame is `fake.VideoFrame` of its number, so every frame's number reads back after the compression (checked for all 60 frames of each file), and the sound is a sine of 440 Hz.
+    - H.264 in MP4 (libx264, AAC), VP9 in WebM (libvpx-vp9, Opus) and AV1 in WebM (libsvtav1, Opus), at 320x240 and 1920x1080, with a key frame every second. 272 KB in all, CC0, made from numbers.
+    - `go generate ./video` runs `internal/videotest/gen` with ffmpeg, and gives the same bytes on every run.
+    - `Files` embeds them for the apps of the device and browser tests. `Path` finds them beside the package. `Videos` lists them with their MIME types.
+  - **The player** (`internal/platform/linux/gst`):
+    - GStreamer through purego: `libgstreamer-1.0` (`GLUTTER_GSTREAMER_LIBRARY` overrides it), `libgstapp`, `libgstpbutils`, `libgobject` and `libglib`. No variadic function: properties go through `g_object_set_property` with a `GValue`.
+    - A `playbin` with its subtitles off and an `appsink` of RGBA frames. The audio sink is the system's, which also gives the clock.
+    - A file plays by its URI. An asset plays from a temporary file with its extension, removed at `Close`. A URL plays through `souphttpsrc`, which gets the headers in `source-setup` (one callback for the process).
+    - One goroutine watches the bus and runs the queued commands, so no method blocks. Another takes the frames: the preroll while paused (a pull of a sample in a paused pipeline drops the preroll), the samples while playing.
+    - A frame's time is its stream time: the MP4's PTS start at 66 ms. The end is said after the last frame was taken. A position from GStreamer never replaces a later seek's.
+    - Flushing and accurate seeks. The speed is a seek at that rate. A looping video seeks to 0 at EOS. A network stream pauses while buffering. `CLOCK_LOST` sets the pipeline to paused and back.
+    - `Close` returns at once. The bus goroutine releases the pipeline after the frames goroutine ends.
+    - The engine makes one player for its run (`processVideo` in `backends_linux.go`). GStreamer is loaded by the first `Open`.
+  - **The errors:**
+    - No GStreamer, a library without a function, or no `playbin`, `appsink` or `videoconvert`: `VideoUnsupported` at `Open`, with the `dnf` and `apt` packages.
+    - A codec without its plugin: `VideoUnsupported`, the missing-plugin description as `codec`, and the packages of that codec.
+    - Other errors before the video is open: `VideoOpenFailed`, with GStreamer's `reason` and `details`. A relative path or a file that is not there fails at once.
+    - Errors after it is open: `VideoPlaybackFailed`.
+  - **The engine:** `engine.CaptureEveryFrame` (a test export: an unexported `Config.everyFrame` reads back every frame of the first window).
+  - **`examples/video`:** the 320x240 H.264 video as an asset, looping, with `VideoPlayer`, `VideoProgressIndicator` (scrubbing), a play and pause button, the position and the length, and the error with what to install. Step 84.6 makes it the full player. Its `assets/` are made by the same generator.
+  - **Other:** SPEC §19 and the README list `examples/video`. CLAUDE.md has the commands and the layout, and `./internal/platform/linux/gst` joins the memory tests.
+- **Tests:**
+  - `gst` (they skip without GStreamer; the sound goes to a `fakesink`; GStreamer gets a registry of its own in a temporary directory):
+    - `TestGStreamerPlaysAVideo`, for each of the 6 videos (`-run PlaysAVideo`): the size and the length, frame 0 before `Play`, numbers that rise with their times, each frame within 400 ms of the clock, three seeks to the middle of a frame that land on it, the end with frame 59, and the loop without an end.
+    - Twice the speed; an asset with its temporary file removed; a URL of a local server whose requests carry the header and the user agent.
+    - The route and the metadata of 5 errors, and a GStreamer that is not there.
+    - A child process whose GStreamer has only the plugins of `playbin` and the containers: H.264, VP9 and AV1 are each `VideoUnsupported`, with the codec and its packages.
+    - 8 players closed while they open: released, and quiet after `Close`.
+    - The layout of `GValue`, `GError` and `GstMapInfo`, and the offsets read without a function (a message's type and source, a buffer's PTS) checked against the library.
+    - `TestLeaksGStreamerPlayers`: after 60 players, players, handles and C blocks flat; the C heap within 40 KB a player.
+  - The display test `TestDisplayPlaysAVideo` (`glutter_display`, under `scripts/headless-audio.sh` and `scripts/headless-x11.sh` or `scripts/headless-wayland.sh`; it skips without the private audio server):
+    - The 6 videos × `vulkan` (lavapipe) and `gles` × Wayland and X11: 24 cases, all passing.
+    - From every frame the renderer drew: the numbers never go back, each is the player's position or up to 5 frames behind it, and each was drawn within 400 ms of its time. Then the seek to frame 45, the end on frame 59, and the loop.
+    - It warms up first (play, pause, seek), because llvmpipe makes the pipeline of each kind of frame on its first draw, which takes up to two seconds.
+  - `examples/video`: the page plays and loops, the button pauses and plays, the position and the length are shown, and a codec it cannot play shows the error.
+- **Checks:** every Definition-of-done check passes: gofmt, vet, lint, apicheck, errcheck, uintptrcheck, the race tests in both modes, the cgo-free build and tests, the wasm build, vet and tests in both modes, the Android check, the Windows builds, vet, the four lints and the Wine unit tests in both modes, and the browser tests. The display test passes all 24 cases on Wayland and X11. The first run found three things, now fixed and their packages run again in every configuration: SPEC §19 and the README did not list `examples/video` (`TestSpecListsTheExamplesThatAreNotForTheWeb`, `TestSpecListsEveryExampleThatRunsOnWindows`); under the whole suite with the race detector a 1080p video gave 11 frames in 0.8 s (the appsink drops a late frame), so the 1080p videos need 6 and the others still 12; and the leak test measured during GStreamer's fastest growth (41 KB a player under the race detector), so it now warms up with 60 players and then grows by about 19 KB a player, within its 40.
+- **Proof:** `docs/implemented-proof-images/84.2-video-linux.png`: `examples/video` on X11 with Vulkan (lavapipe), 2.3 s after the start. It shows frame 31 (its squares read 00011111) at 1.0 s of 2.0 s, with the progress bar at half. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - A frame is copied into a `ui.Image`. A later step may import the decoder's dmabufs.
+  - Flutter's `video_player` has no Linux implementation; this one is Glutter's own.
+  - GStreamer's C heap grows a little over hundreds of players, less and less (36, 11, then 1.7 KB a player), with one malloc arena as with many. Our counters stay flat.
