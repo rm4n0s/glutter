@@ -204,6 +204,17 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
 }
 ```
 
+**What is new in 1.26.** Ogg Opus files, the codec of voice and of most new Ogg files.
+
+- **`audio/ogg`** reads Ogg Opus files as it reads Ogg Vorbis, through the same `Decode`, `DecodeBytes` and `NewDecoder`: mono,
+  stereo, 5.1 and 7.1, at 48 kHz, with the pre-skip dropped, the end trimmed, the output gain applied, the tags read and a seek that
+  decodes 80 ms ahead, as RFC 7845 asks.
+- The decoder is plain Go ported from libopus 1.6.1 (CELT, SILK, the hybrid mode, concealment, in-band FEC and multiple streams),
+  with no C library, on every platform. On amd64 it gives libopus's samples bit for bit: every test vector of RFC 8251, and lost
+  packets too. It decodes at 84 times real time in Chromium, about 260 times natively and 399 on the Android emulator, and allocates
+  nothing while it plays.
+- **`examples/audioplayer`** opens `.opus` files too.
+
 **What is new in 1.25.** Secrets and passwords, in the system's own store.
 
 ![examples/passwords: three accounts read from GNOME Keyring, their passwords hidden](docs/implemented-proof-images/81.3-passwords-linux.png)

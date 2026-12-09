@@ -1,11 +1,11 @@
-// Command audioplayer is an audio player that shows the sound as it plays (step 78.5): it plays MP3, Ogg Vorbis and WAV files
-// with Device.Play, and draws with Glutter's animation the wave of the whole track with a playhead that moves, the bars of the
-// spectrum of what plays now, which rise at once and fall back like a level meter, with their peak marks, and, in its other view,
-// the shape of the wave at the playhead, like an oscilloscope. A tap or a drag on the wave seeks; the loop button plays an Ogg
-// file's LOOPSTART and LOOPLENGTH again and again (the whole track for a file without them); the next track starts when one ends.
-// It carries three tracks made from numbers (internal/gentracks, go generate), and "Open…" plays a file that the desktop's file
-// chooser gives (Linux, Windows and macOS; the web and Android have no file chooser, and the player says so). It uses only the
-// public packages.
+// Command audioplayer is an audio player that shows the sound as it plays (step 78.5): it plays MP3, Ogg Vorbis, Ogg Opus (from
+// 1.26) and WAV files with Device.Play, and draws with Glutter's animation the wave of the whole track with a playhead that
+// moves, the bars of the spectrum of what plays now, which rise at once and fall back like a level meter, with their peak marks,
+// and, in its other view, the shape of the wave at the playhead, like an oscilloscope. A tap or a drag on the wave seeks; the
+// loop button plays an Ogg file's LOOPSTART and LOOPLENGTH again and again (the whole track for a file without them); the next
+// track starts when one ends. It carries three tracks made from numbers (internal/gentracks, go generate), and "Open…" plays a
+// file that the desktop's file chooser gives (Linux, Windows and macOS; the web and Android have no file chooser, and the player
+// says so). It uses only the public packages.
 //
 // Run it with: go run ./examples/audioplayer
 //
@@ -419,7 +419,7 @@ func (s *playerState) open() {
 	var picked track
 	s.GoErr(func(ctx context.Context) error {
 		res, err := desktop.OpenFiles(ctx, bc, desktop.OpenFilesOpts{Title: "Open a sound file", Filters: []desktop.FileFilter{
-			{Name: "Sound files", Patterns: []string{"*.mp3", "*.MP3", "*.ogg", "*.OGG", "*.oga", "*.wav", "*.WAV"}},
+			{Name: "Sound files", Patterns: []string{"*.mp3", "*.MP3", "*.ogg", "*.OGG", "*.oga", "*.opus", "*.OPUS", "*.wav", "*.WAV"}},
 		}})
 		if err != nil || res.Cancelled || len(res.Paths) == 0 {
 			return err

@@ -1914,3 +1914,49 @@ The commands:
 - Wine: `scripts/headless-audio.sh -- go test -tags 'glutter_wine glutter_audio' -p 1 -run PlaysAnMP3AndAnOgg -v ./internal/platform/windows/wasapi`
 - Chromium: `go test -tags 'glutter_browser debug_mode' -run TestBrowserAudioPlaysAnMP3AndAnOgg -v ./internal/platform/web`
 - The emulator: `go test -p 1 -tags 'glutter_android debug_mode' -run TestAudioPlaysAnMP3AndAnOgg -v ./internal/androidtest`
+
+## Opus on every platform (step 82.4)
+
+The Opus decoder of `audio/internal/opus` (ported from libopus 1.6.1, M82) and the Ogg Opus files of `audio/ogg`, measured on
+2026-12-09. The speed is how many seconds of sound a second of decoding gives (realtime-x); a stream needs 1, and the step asked for
+at least 4 under Node. Each number is one run.
+
+The Ogg Opus file of `internal/codecplay` (the sine of 440 Hz of step 78.4, three seconds of 48 kHz stereo, at 128 kbit/s), decoded
+in `examples/dev/codecplay` while it plays it with `Device.Play`, the time spent in `Read`:
+
+| Where | Opus |
+|---|---|
+| Linux, natively (a release build; two runs, PulseAudio and ALSA) | 261 |
+| Windows under Wine (a release build; Wine's clock, not a Windows PC's) | 376 |
+| Chromium, WebAssembly (the debug build of the browser test) | 84 |
+| The Android emulator (x86_64, on this machine's CPU; a release build) | 399 |
+
+The benchmarks of the packages, natively and under Node (`scripts/test-wasm.sh -run '^$' -bench Decode ./audio/ogg
+./audio/internal/opus`). The packets of the test vectors of RFC 8251 go straight to the decoder (`audio/internal/opus`), and the
+files of `audio/ogg` go through a Decoder, with its Ogg pages and its setup:
+
+| What | Natively | Node |
+|---|---|---|
+| The packets of vector 1 (CELT, stereo) | 115 to 270 | 45 |
+| The packets of vector 2 (SILK, mono) | 290 to 650 | 245 |
+| The packets of vector 10 (hybrid and CELT) | 120 to 290 | 126 |
+| Ogg Opus, stereo music at 32 kbit/s, 40 s | 172 to 399 | 59 |
+| Ogg Opus, stereo music at 510 kbit/s, 0.3 s | 95 to 129 | 25 |
+| Ogg Opus, 7.1 music at 320 kbit/s, 0.2 s (mostly the setup of five decoders) | 25 to 47 | 8.3 |
+| Ogg Opus, mono speech at 6 kbit/s (SILK), 0.5 s | 343 to 569 | 148 |
+
+The native ranges come from runs on different days and loads of this machine (Ryzen 9 6900HX). The slowest, the short 7.1 file
+under Node, is 8.3 times real time, so the decoder did not have to be made faster. CELT is the slowest layer under WebAssembly
+(its float loops have no SIMD there). A decoded packet allocates nothing (`TestDecodeAllocatesNothing`,
+`TestASteadyOpusReadAllocatesNothing`).
+
+The CPU time of the whole process of `examples/dev/codecplay` on Linux while it plays the Opus file, from `/proc/<pid>/stat` (two
+runs; the file starts while the app still draws its first frame, as the MP3 file of step 78.4 does): 220 to 250 ms in its 3 s, 7.3
+to 8.3% of a core.
+
+The commands:
+
+- Linux: `scripts/headless-audio.sh -- scripts/headless-x11.sh -- go test -tags glutter_audio -run PlaysAnOpus -v ./internal/platform/linux/pulse`
+- Wine: `scripts/headless-audio.sh -- go test -tags 'glutter_wine glutter_audio' -p 1 -run PlaysAnOpus -v ./internal/platform/windows/wasapi`
+- Chromium: `go test -tags 'glutter_browser debug_mode' -run TestBrowserAudioPlaysAnOpus -v ./internal/platform/web`
+- The emulator: `go test -p 1 -tags 'glutter_android debug_mode' -run TestAudioPlaysAnOpus -v ./internal/androidtest`

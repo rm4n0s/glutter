@@ -3,7 +3,7 @@
 package pulse_test
 
 // The playback of the decoders on Linux (step 78.4): examples/dev/codecplay plays the MP3 and the Ogg file of internal/codecplay
-// with Device.Play, through PulseAudio or through ALSA (which reaches the same private server through PipeWire's ALSA plug-in),
+// (and, for -run PlaysAnOpus, its Ogg Opus file; step 82.4) with Device.Play, through PulseAudio or through ALSA (which reaches the same private server through PipeWire's ALSA plug-in),
 // while the test records the monitor of the sink. It needs a display for the app, so it is run with
 //
 //	scripts/headless-audio.sh -- scripts/headless-x11.sh -- go test -tags glutter_audio -run PlaysAnMP3AndAnOgg -v ./internal/platform/linux/pulse
@@ -68,12 +68,20 @@ func buildCodecPlay(t *testing.T) string {
 	return exe
 }
 
-func TestLivePlaysAnMP3AndAnOgg(t *testing.T) {
+func TestLivePlaysAnMP3AndAnOgg(t *testing.T) { livePlays(t, nil) }
+
+// TestLivePlaysAnOpus plays the Ogg Opus file of internal/codecplay as TestLivePlaysAnMP3AndAnOgg plays the others (step 82.4).
+func TestLivePlaysAnOpus(t *testing.T) { livePlays(t, []string{codecplay.NameOpus}) }
+
+// livePlays runs examples/dev/codecplay with the files of names (none for codecplay.Files) through each backend, and checks what
+// the sink's monitor recorded of each and the app's report.
+func livePlays(t *testing.T, names []string) {
 	requireServer(t)
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		t.Skip("no display for the app: run this under scripts/headless-x11.sh too")
 	}
 	exe := buildCodecPlay(t)
+	files := codecplay.FilesNamed(names...)
 	// What the server shows of the stream of each backend: the client API of a PulseAudio client, the node of the ALSA plug-in.
 	for _, backend := range []struct{ name, api string }{{"pulse", `client.api = "pipewire-pulse"`}, {"alsa", `node.name = "alsa_playback.`}} {
 		t.Run(backend.name, func(t *testing.T) {
@@ -88,7 +96,8 @@ func TestLivePlaysAnMP3AndAnOgg(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, exe)
-			cmd.Env = append(os.Environ(), "GLUTTER_CODECPLAY_SYNC="+sync, "GLUTTER_AUDIO_BACKEND="+backend.name, "GLUTTER_RENDERER=soft")
+			cmd.Env = append(os.Environ(), "GLUTTER_CODECPLAY_SYNC="+sync, "GLUTTER_AUDIO_BACKEND="+backend.name, "GLUTTER_RENDERER=soft",
+				codecplay.FilesEnv+"="+strings.Join(names, ","))
 			var out strings.Builder
 			cmd.Stdout, cmd.Stderr = &out, &out
 			if err := cmd.Start(); err != nil {
@@ -97,11 +106,11 @@ func TestLivePlaysAnMP3AndAnOgg(t *testing.T) {
 			ended := make(chan error, 1)
 			go func() { ended <- cmd.Wait() }()
 			var cpuAt []time.Duration // the CPU time of the app when each file starts and at the end
-			for _, f := range codecplay.Files() {
+			for i, f := range files {
 				waitFile(t, filepath.Join(sync, f.Name), ended, &out)
 				cpuAt = append(cpuAt, cpuOf(t, cmd.Process.Pid))
 				start := rec.frames()
-				if f.Name == "mp3" {
+				if i == 0 {
 					if inputs := pactl(t, "list", "sink-inputs"); !strings.Contains(inputs, backend.api) {
 						t.Errorf("the stream is not the %s backend's (%s):\n%s", backend.name, backend.api, inputs)
 					}
@@ -114,7 +123,7 @@ func TestLivePlaysAnMP3AndAnOgg(t *testing.T) {
 			}
 			waitFile(t, filepath.Join(sync, "done"), ended, &out)
 			cpuAt = append(cpuAt, cpuOf(t, cmd.Process.Pid))
-			for i, f := range codecplay.Files() {
+			for i, f := range files {
 				// The app draws nothing while it plays, so its CPU time is the playback: the decoder's goroutine, the stream and the
 				// backend's thread.
 				t.Logf("%s: the app took %v of CPU in the %d s of its playback (%.1f%% of a core)", f.Name, cpuAt[i+1]-cpuAt[i], codecplay.Seconds,
@@ -133,7 +142,7 @@ func TestLivePlaysAnMP3AndAnOgg(t *testing.T) {
 				t.Fatal(err)
 			}
 			results, done, errTag := codecplay.Parse(string(report))
-			if !done || errTag != "" || len(results) != 2 {
+			if !done || errTag != "" || len(results) != len(files) {
 				t.Fatalf("the report: done %v, error %q, %d results\n%s", done, errTag, len(results), report)
 			}
 			for _, r := range results {

@@ -52,8 +52,16 @@ func (k *keeper) part(from, to int) []float32 {
 	return append([]float32(nil), k.left[from:min(to, len(k.left))]...)
 }
 
-func TestWinePlaysAnMP3AndAnOgg(t *testing.T) {
+func TestWinePlaysAnMP3AndAnOgg(t *testing.T) { winePlays(t, nil) }
+
+// TestWinePlaysAnOpus plays the Ogg Opus file of internal/codecplay as TestWinePlaysAnMP3AndAnOgg plays the others (step 82.4).
+func TestWinePlaysAnOpus(t *testing.T) { winePlays(t, []string{codecplay.NameOpus}) }
+
+// winePlays runs examples/dev/codecplay under Wine with the files of names (none for codecplay.Files), and checks what the sink's
+// monitor recorded of each and the app's report.
+func winePlays(t *testing.T, names []string) {
 	requireHostServer(t)
+	files := codecplay.FilesNamed(names...)
 	h, err := winetest.New("")
 	if err != nil {
 		t.Fatal(err)
@@ -90,7 +98,8 @@ func TestWinePlaysAnMP3AndAnOgg(t *testing.T) {
 	ended := make(chan result, 1)
 	work := func() {
 		run, err := h.Run(ctx, res.Exes[0].Path, winetest.RunOptions{
-			Env:     []string{"GLUTTER_RENDERER=soft", "GLUTTER_CODECPLAY_SYNC=" + wintool.WineLauncher{}.ProgramPath(sync)},
+			Env: []string{"GLUTTER_RENDERER=soft", "GLUTTER_CODECPLAY_SYNC=" + wintool.WineLauncher{}.ProgramPath(sync),
+				codecplay.FilesEnv + "=" + strings.Join(names, ",")},
 			Timeout: 4 * time.Minute,
 		})
 		ended <- result{run, err}
@@ -115,7 +124,7 @@ func TestWinePlaysAnMP3AndAnOgg(t *testing.T) {
 		t.Errorf("no %s in three minutes", name)
 		return false
 	}
-	for _, f := range codecplay.Files() {
+	for _, f := range files {
 		if !wait(f.Name) {
 			break
 		}
@@ -144,7 +153,7 @@ func TestWinePlaysAnMP3AndAnOgg(t *testing.T) {
 		t.Fatal(err)
 	}
 	results, done, errTag := codecplay.Parse(string(report))
-	if !done || errTag != "" || len(results) != 2 {
+	if !done || errTag != "" || len(results) != len(files) {
 		t.Fatalf("the report: done %v, error %q, %d results\n%s", done, errTag, len(results), report)
 	}
 	for _, r := range results {

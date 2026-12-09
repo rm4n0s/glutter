@@ -1,6 +1,7 @@
 // Command codecplay is a development example (step 78.4): a Material page that plays the MP3 and the Ogg file of
 // internal/codecplay (a sine of 440 Hz) through the public audio package, one after the other with Device.Play, and shows and logs
-// the report of each. The playback tests of the platforms start it: on Linux and under Wine the test records the monitor of the
+// the report of each. GLUTTER_CODECPLAY_FILES names other files of it, separated by commas: "opus" plays its Ogg Opus file alone
+// (step 82.4). The playback tests of the platforms start it: on Linux and under Wine the test records the monitor of the
 // audio server's sink while it plays, on the emulator the test reads its log. It may use internal packages.
 //
 // The lines it logs are those of internal/codecplay ("codecplay start name=<name>", "codecplay result ...", "codecplay done"). With
@@ -77,6 +78,7 @@ func (s *pageState) InitState() {
 			opts.Gain = v
 		}
 	}
+	opts.Files = codecplay.NamesFromEnv(os.Getenv(codecplay.FilesEnv))
 	s.GoErr(func(ctx context.Context) error {
 		_, err := codecplay.Run(ctx, sys, s.print, opts)
 		return err
@@ -124,7 +126,7 @@ func (s *pageState) finish(err error) {
 }
 
 func (s *pageState) Build(bc m.BuildContext) m.Widget {
-	items := []m.Widget{m.NewText("MP3 and Ogg through Device.Play", m.TextOpts{Style: m.ThemeOf(bc).TextTheme.TitleMedium})}
+	items := []m.Widget{m.NewText("The files of internal/codecplay through Device.Play", m.TextOpts{Style: m.ThemeOf(bc).TextTheme.TitleMedium})}
 	for _, line := range s.shown {
 		items = append(items, m.NewText(line))
 	}

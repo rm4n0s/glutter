@@ -16,7 +16,7 @@ import (
 )
 
 func TestTheFilesHoldTheTone(t *testing.T) {
-	for _, f := range Files() {
+	for _, f := range FilesNamed(NameMP3, NameOgg, NameOpus) {
 		t.Run(f.Name, func(t *testing.T) {
 			dec, err := f.Open(t.Context(), bytes.NewReader(f.Data))
 			if err != nil {
@@ -51,22 +51,57 @@ func TestRunPlaysEachFileOnTheFakeDevice(t *testing.T) {
 	// The device of the test's own rate, and one of 44.1 kHz, as a browser's often is: the stream resamples, and its end must still
 	// come (a resampled stream kept a frame queued after its flush once, and the run never saw a file end). With RunOpts.Gain the
 	// report is the same and the device plays the tone at the gain (the Mac's tests play at 1e-4, step 79.1).
+	// The Opus file alone is what the tests that -run PlaysAnOpus selects play (step 82.4).
 	tests := []struct {
-		name string
-		rate int
-		gain float64
-	}{{"the device of the test", 0, 0}, {"a device of 44.1 kHz", 44100, 0}, {"a gain of 1e-4", 0, 1e-4}}
+		name  string
+		rate  int
+		gain  float64
+		files []string
+	}{
+		{"the device of the test", 0, 0, nil},
+		{"a device of 44.1 kHz", 44100, 0, nil},
+		{"a gain of 1e-4", 0, 1e-4, nil},
+		{"the Opus file", 0, 0, []string{NameOpus}},
+		{"the Opus file on a device of 44.1 kHz", 44100, 0, []string{NameOpus}},
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if raceEnabled && len(tt.files) > 0 {
+				// Under the race detector Opus decodes at about six times real time, which beside the other cases and the rest of
+				// the suite can fall behind the device; the cases of the MP3 and the Ogg file check Run's goroutines there.
+				t.Skip("the Opus file plays on the fake device without the race detector")
+			}
 			t.Parallel()
-			runOnFakeDevice(t, tt.rate, tt.gain)
+			runOnFakeDevice(t, tt.rate, tt.gain, tt.files)
 		})
 	}
 }
 
+func TestFilesNamed(t *testing.T) {
+	tests := []struct {
+		names []string
+		want  []string
+	}{
+		{nil, []string{NameMP3, NameOgg}},
+		{[]string{NameOpus}, []string{NameOpus}},
+		{[]string{NameOpus, "flac", NameMP3}, []string{NameOpus, NameMP3}},
+		{NamesFromEnv(" opus, ,ogg "), []string{NameOpus, NameOgg}},
+		{NamesFromEnv(""), []string{NameMP3, NameOgg}},
+	}
+	for _, tt := range tests {
+		var got []string
+		for _, f := range FilesNamed(tt.names...) {
+			got = append(got, f.Name)
+		}
+		if strings.Join(got, ",") != strings.Join(tt.want, ",") {
+			t.Errorf("FilesNamed(%q) = %v, want %v", tt.names, got, tt.want)
+		}
+	}
+}
+
 // runOnFakeDevice runs Run on the fake device of a tester, or on one of its own at rate, pulled as a sound card takes the sound,
-// at a gain (0 is none), and checks the results and what the device played.
-func runOnFakeDevice(t *testing.T, rate int, gain float64) {
+// at a gain (0 is none), with the files of names (none for Files), and checks the results and what the device played.
+func runOnFakeDevice(t *testing.T, rate int, gain float64, names []string) {
 	ts := gluttertest.New(t)
 	ts.PumpWidget(widgets.NewSizedBox(nil))
 	const id = "fake-of-the-rate"
@@ -80,7 +115,7 @@ func runOnFakeDevice(t *testing.T, rate int, gain float64) {
 	var results []Result
 	work := errors.Async(func() error {
 		var err error
-		results, err = Run(t.Context(), sys, print, RunOpts{Gain: gain})
+		results, err = Run(t.Context(), sys, print, RunOpts{Gain: gain, Files: names})
 		return err
 	})
 	done := make(chan error, 1)
@@ -120,7 +155,8 @@ loop:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 2 {
+	files := FilesNamed(names...)
+	if len(results) != len(files) {
 		t.Fatalf("%d results: %v", len(results), lines)
 	}
 	for _, r := range results {
@@ -129,8 +165,13 @@ loop:
 		}
 	}
 	got, _, _ := Parse(strings.Join(lines, "\n"))
-	if len(got) != 2 || got[0].Name != "mp3" || got[1].Name != "ogg" {
-		t.Errorf("the printed results %+v", got)
+	if len(got) != len(files) {
+		t.Fatalf("the printed results %+v", got)
+	}
+	for i, f := range files {
+		if got[i].Name != f.Name {
+			t.Errorf("the printed results %+v", got)
+		}
 	}
 	// What the device played has the tone where it played, in the format of the device.
 	format := td.Format()

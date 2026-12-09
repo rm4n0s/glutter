@@ -1850,8 +1850,8 @@ func runWithoutPads(app m.Widget) error {
 ## 21. Audio
 
 `audio.Of(bc)` is the sound of the app. Open a device, make a stream for each sound, and put samples into it: the streams of
-a device are mixed, converted to the device's format and clipped for you. Glutter reads WAV, MP3 and Ogg Vorbis files (`audio/wav`,
-`audio/mp3`, `audio/ogg`) and plays them as they are read (`Device.Play`). Flutter has no audio of its own, so this package is
+a device are mixed, converted to the device's format and clipped for you. Glutter reads WAV, MP3, Ogg Vorbis and Ogg Opus files
+(`audio/wav`, `audio/mp3`, `audio/ogg`) and plays them as they are read (`Device.Play`). Flutter has no audio of its own, so this package is
 Glutter's. On Linux the sound goes through PulseAudio (which PipeWire serves on current desktops), or through ALSA
 where no PulseAudio server answers (`GLUTTER_AUDIO_BACKEND=pulse` or `alsa` picks one); nothing is loaded until the app lists or
 opens a device, and an app never starts a sound server. On Windows it is WASAPI (shared mode, the default device followed when
@@ -1929,12 +1929,14 @@ func main() { _ = &beeper{} }
   work for the page (the frames travel as messages). The buffer is 100 ms (`DeviceOpts.BufferFrames` changes it). `OpenCapture`
   waits for the user's answer to the browser's question: call it from a goroutine that is not the UI one. A page plays on the
   browser's default output.
-- **Sound files.** `audio/wav`, `audio/mp3` (MPEG-1, 2 and 2.5, Layers I to III) and `audio/ogg` (Ogg Vorbis) read them, in
+- **Sound files.** `audio/wav`, `audio/mp3` (MPEG-1, 2 and 2.5, Layers I to III) and `audio/ogg` (Ogg Vorbis and Ogg Opus) read them, in
   plain Go on every platform. Each has two ways in. `NewDecoder(ctx, r)` gives an `audio.Decoder`, read as it plays: hand it to
   `dev.Play(dec)`, which makes a stream and keeps a quarter of a second decoded ahead of the device on a goroutine of its own (three
   minutes of stereo music would be 63 MB of samples held whole). `DecodeBytes(data)` (or `Decode(ctx, r)`) gives the whole sound,
   `Audio{Format, Samples}`, ready for `Put`: the way for a short effect that plays again and again. A file that is not one gives
-  `WAVInvalid`, `MP3Invalid` or `OggInvalid` with a `reason`. Opus is not read yet.
+  `WAVInvalid`, `MP3Invalid` or `OggInvalid` with a `reason`. An Ogg Opus file (`.opus`, often `.ogg`) goes through the same
+  `ogg.NewDecoder` as a Vorbis one: it is always 48 kHz, its pre-skip is dropped and its output gain applied, and `Tags` has its
+  `OpusTags`. FLAC and AAC are not read.
 
 ```go
 package main

@@ -9,6 +9,7 @@
 //   - "capture": opens a recording and counts the frames (the browser of the test has a fake microphone, or none at all);
 //   - "codecs": plays the MP3 and the Ogg file of internal/codecplay through the public package (Device.Play, step 78.4) and reads
 //     what the worklet plays through the same tap.
+//   - "opus": the same with the Ogg Opus file of internal/codecplay alone (step 82.4).
 //
 // It only does something on the web; elsewhere it says so and exits. It is built by the tests with the web build tool
 // (webtool.Build), not run by hand.

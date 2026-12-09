@@ -239,8 +239,12 @@ func observe(p *probe) observations {
 	g := js.Global()
 	o.Isolated = g.Get("crossOriginIsolated").Truthy()
 	installScripts()
-	if o.Mode == "codecs" {
-		codecs(&o, p)
+	switch o.Mode {
+	case "codecs":
+		codecs(&o, p, nil)
+		return o
+	case "opus":
+		codecs(&o, p, []string{codecplay.NameOpus})
 		return o
 	}
 	var host platform.AudioHost
@@ -355,9 +359,9 @@ func play(o *observations, dev platform.AudioDevice, h *tone) {
 	o.ClosedOrGone = js.Global().Get("__glutterAudio").Call("stats").Length() == 0 || statBool("closed")
 }
 
-// codecs plays the MP3 and the Ogg file of internal/codecplay through the public package (audio.Device.Play), as an app does, and
-// reads what the worklet plays with the tap twice in each file.
-func codecs(o *observations, p *probe) {
+// codecs plays the files of internal/codecplay that names names (none for the MP3 and the Ogg file) through the public package
+// (audio.Device.Play), as an app does, and reads what the worklet plays with the tap twice in each file.
+func codecs(o *observations, p *probe, names []string) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	tapped := false
@@ -396,7 +400,7 @@ func codecs(o *observations, p *probe) {
 			}
 		}()
 	}
-	_, err := codecplay.Run(context.Background(), audio.ForBinding(p.binding), print)
+	_, err := codecplay.Run(context.Background(), audio.ForBinding(p.binding), print, codecplay.RunOpts{Files: names})
 	wg.Wait()
 	done := codecplay.DoneLine
 	if err != nil {

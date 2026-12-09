@@ -127,6 +127,7 @@ func TestKindOfFindsTheKindFromTheFirstBytes(t *testing.T) {
 		{"an ID3 tag", []byte("ID3\x04\x00"), kindMP3},
 		{"a frame", []byte{0xFF, 0xFB, 0x90, 0x00}, kindMP3},
 		{"an Ogg page", []byte("OggS\x00\x02"), kindOgg},
+		{"an Ogg page of Opus", append(append([]byte("OggS\x00\x02"), make([]byte, 20)...), "\x01\x13OpusHead"...), kindOpus},
 		{"a WAVE file", []byte("RIFF\x24\x00\x00\x00WAVEfmt "), kindWAV},
 		{"a RIFF file of another kind", []byte("RIFF\x24\x00\x00\x00AVI LIST"), kindUnknown},
 		{"text", []byte("hello"), kindUnknown},

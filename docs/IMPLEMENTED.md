@@ -7905,3 +7905,50 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **A fix of the generator.** `trimFloat` cut the zeros of a whole number, so the file `q10-44k-noise` was encoded at quality 1 (and 60 ms frames would have been 6). It now writes the number as it is. `q10-44k-noise` is at quality 10 again, and the other files are unchanged.
   - **The test data.** `testdata` grows to about 2 MB, and `opus.ogg` is gone: a FLAC file in Ogg is now the codec that is refused.
   - **For 82.4.** SPEC §28.3 is written in step 82.4, with the speed under Node and on the emulator.
+
+## 82.4 Opus on every platform, and 1.26
+
+- **Date:** 2026-12-09
+- **Branch:** feat/step-82.4-opus-platforms
+- **Summary:** an Ogg Opus file plays through `Device.Play` on every platform this machine runs. The speed of the decoder is measured natively, in Chromium, under Node and on the emulator. The docs say what 1.26 reads, and 1.26 is released.
+  - **The reproduction.** `internal/codecplay` has a third file, `sine440.opus`: the sine of 440 Hz of step 78.4 (three seconds of 48 kHz stereo) encoded by libopus at 128 kbit/s into Ogg, made by `go generate ./internal/codecplay`, as the others are.
+    - `FilesNamed`, `RunOpts.Files` and `FilesEnv` (`GLUTTER_CODECPLAY_FILES`, read by `examples/dev/codecplay`) name the files of a run. `Files` stays the MP3 and the Vorbis file.
+    - The browser's audio page has a mode `opus` beside `codecs`.
+  - **The tests of each platform** became a helper that takes the files, with a test that plays the Opus file alone beside the one that plays the others. `-run PlaysAnOpus` selects them everywhere:
+    - `TestLivePlaysAnOpus` (Linux: PulseAudio and ALSA, with the recording of the sink's monitor);
+    - `TestWinePlaysAnOpus` (WASAPI under Wine, recorded through `winepulse`);
+    - `TestBrowserAudioPlaysAnOpus` (Chromium, with the worklet's tap);
+    - `TestAudioPlaysAnOpus` (AAudio on the emulator, through the app's report).
+    The Mac's (`TestMacOSPlaysAnOpus`, `iostest.TestIOSPlaysAnOpus`) are M87's, which already lists them.
+  - **`examples/audioplayer`** opens `.opus` files in its file chooser. A file whose first Ogg page holds an `OpusHead` is labelled "Ogg Opus" (the Vorbis track keeps "Ogg Vorbis", so the goldens are unchanged).
+  - **The docs:**
+    - `docs/PERFORMANCE.md`, "Opus on every platform (step 82.4)";
+    - `docs/GUIDE.md`, the audio section: Ogg Opus through `ogg.NewDecoder`;
+    - `README.md`, "What is new in 1.26";
+    - SPEC: "Decided in M82" in §28.3, D41, the decoding line of §28.3 and the libopus row of §20;
+    - CLAUDE.md: the reproduction and the command of the playback tests.
+- **Files:**
+  - `internal/codecplay` (`codecplay.go`, its test, `gen.go`, `internal/gen`, `sine440.opus`) and `examples/dev/codecplay`;
+  - `internal/platform/linux/pulse/codecplay_live_test.go`, `internal/platform/windows/wasapi/codecplay_wine_host_test.go`, `internal/platform/web/audio_browser_test.go` and `audiotest`, `internal/androidtest/audio_device_test.go`;
+  - `examples/audioplayer`;
+  - `docs/PERFORMANCE.md`, `docs/GUIDE.md`, `README.md`, `docs/SPEC.md`, `CLAUDE.md`.
+- **Tests:**
+  - The playback tests, all run on this machine, for both `PlaysAnMP3AndAnOgg` and `PlaysAnOpus`:
+    - on Linux (`scripts/headless-audio.sh` and `scripts/headless-x11.sh`), with PulseAudio and ALSA: 261 times real time, 7.3 to 8.3% of a core;
+    - under Wine: 376 times real time;
+    - in Chromium: 84 times;
+    - on the emulator (`glutter-37-audio`): 399 times.
+    In each the file decodes to its 144,000 frames with the tone at 0.5 and no gap, and where the test records the sink, the device played it.
+  - `internal/codecplay`:
+    - `TestTheFilesHoldTheTone` takes the Opus file;
+    - `TestRunPlaysEachFileOnTheFakeDevice` has the Opus file alone, also on a device of 44.1 kHz;
+    - `TestFilesNamed`.
+    - Under the race detector the two Opus cases skip (`raceEnabled`, `race_test.go`): Opus decodes there at about six times real time, which fell behind the fake device once beside the other cases and the rest of the suite. The MP3 and Ogg cases check `Run`'s goroutines under the race detector, and the Opus file is checked by `TestTheFilesHoldTheTone`.
+  - `examples/audioplayer`'s `kindOf` has a case of an Opus page.
+  - The benchmarks of `audio/ogg` and `audio/internal/opus` under Node: the slowest, a 7.1 file of 0.2 s, is 8.3 times real time, over the step's floor of 4.
+- **Checks:** every suite of rule 8 on this branch ✅: gofmt, `go vet`, golangci-lint, apicheck, errcheck, uintptrcheck, the race tests in both modes, the build and tests with `CGO_ENABLED=0`, the web's build, vet and Node tests in both modes, `scripts/check-android.sh`, the Windows builds (amd64, arm64), vet and the four lint runs, `scripts/test-windows.sh` in both modes, and the benchmarks. In the first run both race suites failed in the Opus cases of `TestRunPlaysEachFileOnTheFakeDevice`: the stream ran dry once. Those cases now skip under the race detector (see Tests), and both race suites passed when run again in full. Also run: the playback tests of the four platforms (see Tests).
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - **No decoder made faster.** No decoder had to be made faster: the slowest under Node is 8.3 times real time. CELT is the slowest layer under WebAssembly (45 times real time for vector 1, against 115 to 270 natively).
+  - **The plan's command.** The plan's `-run PlaysAnOpus` is a test of its own on each platform, beside `PlaysAnMP3AndAnOgg`, so that each pattern plays only its files.
+- **Release:** `v1.26.0` on this step's commit. M82 is published with it. Next: M83, a web app that starts sooner and weighs less (1.27).

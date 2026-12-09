@@ -27,7 +27,7 @@ var trackFS embed.FS
 type track struct {
 	// name is what the list shows: the title of an Ogg file, else the file's name.
 	name string
-	// kind is "MP3", "Ogg Vorbis" or "WAV".
+	// kind is "MP3", "Ogg Vorbis", "Ogg Opus" or "WAV".
 	kind string
 	data []byte
 }
@@ -67,7 +67,7 @@ func readTrackFile(path string) (track, error) {
 // file's name.
 func newTrack(path string, data []byte) track {
 	t := track{name: strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)), kind: kindOf(data), data: data}
-	if t.kind == kindOgg {
+	if t.kind == kindOgg || t.kind == kindOpus {
 		if a, err := ogg.NewDecoder(context.Background(), bytes.NewReader(data)); err == nil {
 			if title := a.Tags().Get("TITLE"); title != "" {
 				t.name = title
@@ -81,17 +81,23 @@ func newTrack(path string, data []byte) track {
 const (
 	kindMP3     = "MP3"
 	kindOgg     = "Ogg Vorbis"
+	kindOpus    = "Ogg Opus"
 	kindWAV     = "WAV"
 	kindUnknown = "unknown"
 )
 
-// kindOf finds the kind of a file from its first bytes: an ID3 tag or a frame's sync word, the capture pattern of an Ogg page, or a
-// RIFF header of a WAVE file.
+// kindOf finds the kind of a file from its first bytes: an ID3 tag or a frame's sync word, the capture pattern of an Ogg page (Opus
+// when the packet of the first page is an OpusHead), or a RIFF header of a WAVE file.
 func kindOf(data []byte) string {
 	switch {
 	case len(data) >= 12 && string(data[:4]) == "RIFF" && string(data[8:12]) == "WAVE":
 		return kindWAV
 	case len(data) >= 4 && string(data[:4]) == "OggS":
+		if len(data) > 26 {
+			if body := 27 + int(data[26]); len(data) >= body+8 && string(data[body:body+8]) == "OpusHead" {
+				return kindOpus
+			}
+		}
 		return kindOgg
 	case len(data) >= 3 && string(data[:3]) == "ID3":
 		return kindMP3
@@ -115,7 +121,7 @@ func openTrack(ctx context.Context, t track) (audio.Decoder, loop, error) {
 			return nil, loop{}, err
 		}
 		return d, loop{}, nil
-	case kindOgg:
+	case kindOgg, kindOpus:
 		d, err := ogg.NewDecoder(ctx, r)
 		if err != nil {
 			return nil, loop{}, err
@@ -134,7 +140,7 @@ func openTrack(ctx context.Context, t track) (audio.Decoder, loop, error) {
 		}
 		return d, loop{}, nil
 	}
-	return nil, loop{}, errors.New(tagUnknownKind, "the file is not an MP3, an Ogg Vorbis or a WAV file", "track", t.name)
+	return nil, loop{}, errors.New(tagUnknownKind, "the file is not an MP3, an Ogg Vorbis, an Ogg Opus or a WAV file", "track", t.name)
 }
 
 // ringFrames is how many frames the tap keeps: more than the stream decodes ahead (a quarter of a second) and the window of the

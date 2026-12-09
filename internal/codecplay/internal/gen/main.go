@@ -1,6 +1,7 @@
 // Command gen writes the files of package codecplay: a sine of 440 Hz at half of full scale, three seconds of 48 kHz stereo made
-// from numbers (public domain, CC0 1.0), encoded by ffmpeg with LAME at 192 kbit/s (sine440.mp3) and with libvorbis at quality 5
-// (sine440.ogg). Run it from internal/codecplay (go generate does): go run ./internal/gen .
+// from numbers (public domain, CC0 1.0), encoded by ffmpeg with LAME at 192 kbit/s (sine440.mp3), with libvorbis at quality 5
+// (sine440.ogg) and with libopus at 128 kbit/s into an Ogg file (sine440.opus, step 82.4). Run it from internal/codecplay (go
+// generate does): go run ./internal/gen .
 //
 // Each file is made by
 //
@@ -48,6 +49,7 @@ var encoders = []struct {
 }{
 	{"sine440.mp3", []string{"-c:a", "libmp3lame", "-b:a", "192k"}},
 	{"sine440.ogg", []string{"-c:a", "libvorbis", "-q:a", "5"}},
+	{"sine440.opus", []string{"-c:a", "libopus", "-b:a", "128k"}},
 }
 
 func run(ctx context.Context, dir string) error {

@@ -215,11 +215,20 @@ func TestBrowserAudioPlaysATone(t *testing.T) {
 // TestBrowserAudioPlaysAnMP3AndAnOgg: the MP3 and the Ogg file of internal/codecplay play through the public package (step 78.4):
 // each decodes to its frames and its tone in the page, plays for its three seconds without the stream running dry, and the tap
 // reads the tone from the worklet; the ring never runs dry.
-func TestBrowserAudioPlaysAnMP3AndAnOgg(t *testing.T) {
+func TestBrowserAudioPlaysAnMP3AndAnOgg(t *testing.T) { browserPlays(t, "codecs", codecplay.Files()) }
+
+// TestBrowserAudioPlaysAnOpus plays the Ogg Opus file of internal/codecplay as TestBrowserAudioPlaysAnMP3AndAnOgg plays the others
+// (step 82.4).
+func TestBrowserAudioPlaysAnOpus(t *testing.T) {
+	browserPlays(t, "opus", codecplay.FilesNamed(codecplay.NameOpus))
+}
+
+// browserPlays runs the audio page in a mode that plays files of internal/codecplay, and checks the report and the tap.
+func browserPlays(t *testing.T, mode string, files []codecplay.File) {
 	eachAudioBrowser(t, func(t *testing.T, b webtest.Browser) {
-		o := runAudio(t, b, "codecs", true, autoplay)
+		o := runAudio(t, b, mode, true, autoplay)
 		results, done, errTag := codecplay.Parse(strings.Join(o.Report, "\n"))
-		if o.CodecError != "" || errTag != "" || !done || len(results) != 2 {
+		if o.CodecError != "" || errTag != "" || !done || len(results) != len(files) {
 			t.Fatalf("the run: error %q, done %v, %d results\n%s", o.CodecError, done, len(results), strings.Join(o.Report, "\n"))
 		}
 		for _, r := range results {
@@ -228,7 +237,7 @@ func TestBrowserAudioPlaysAnMP3AndAnOgg(t *testing.T) {
 			}
 			t.Logf("%s: decoded at %.0f times real time, played in %v", r.Name, r.Realtime(), time.Duration(r.PlayNanos))
 		}
-		if len(o.CodecPeaks) != 4 {
+		if len(o.CodecPeaks) != 2*len(files) {
 			t.Fatalf("%d readings of the tap, want two for each file", len(o.CodecPeaks))
 		}
 		want := int(2 * codecplay.ToneHz * float64(o.WindowFrames) / float64(o.Rate))

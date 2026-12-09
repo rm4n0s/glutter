@@ -1,8 +1,8 @@
 // Package codecplay is the reproduction that the playback tests of the decoders share on every platform (step 78.4, SPEC §28.3,
-// §17): a sine of 440 Hz at half of full scale, three seconds of 48 kHz stereo, in an MP3 file and in an Ogg Vorbis file, which
-// go generate makes from numbers with ffmpeg (internal/gen). Run plays them one after the other with audio.Device.Play, as an
-// app plays music, and reports for each what the decoder gave (the tone, its frames), how fast it decoded and whether the stream
-// ever ran out of samples before the end. A platform's test runs it in an app (examples/dev/codecplay, or the browser's
+// §17): a sine of 440 Hz at half of full scale, three seconds of 48 kHz stereo, in an MP3 file, an Ogg Vorbis file and an Ogg Opus
+// file (step 82.4), which go generate makes from numbers with ffmpeg (internal/gen). Run plays them (the MP3 and the Vorbis file, or
+// the files that RunOpts.Files names) one after the other with audio.Device.Play, as an app plays music, and reports for each what
+// the decoder gave (the tone, its frames), how fast it decoded and whether the stream ever ran out of samples before the end. A platform's test runs it in an app (examples/dev/codecplay, or the browser's
 // audiotest) and checks the report, and where it can, the recording of what the device played, with Tone and Jumps.
 //
 // It is plain Go with no OS tag, and does not import testing, because the apps of the device tests link it.
@@ -46,16 +46,29 @@ const (
 	DoneLine = "codecplay done"
 )
 
+// The names of the files.
+const (
+	NameMP3  = "mp3"
+	NameOgg  = "ogg"
+	NameOpus = "opus"
+)
+
+// FilesEnv is the variable of the environment that names the files that an app of the tests plays, separated by commas (such as
+// "opus", for the tests that -run PlaysAnOpus selects); without it the app plays Files.
+const FilesEnv = "GLUTTER_CODECPLAY_FILES"
+
 var (
 	//go:embed sine440.mp3
 	mp3File []byte
 	//go:embed sine440.ogg
 	oggFile []byte
+	//go:embed sine440.opus
+	opusFile []byte
 )
 
 // File is one of the files that Run plays.
 type File struct {
-	// Name is "mp3" or "ogg".
+	// Name is NameMP3, NameOgg or NameOpus.
 	Name string
 	// Data is the file.
 	Data []byte
@@ -63,12 +76,43 @@ type File struct {
 	Open func(ctx context.Context, r io.ReadSeeker) (audio.Decoder, error)
 }
 
-// Files returns the files that Run plays, in order.
+// Files returns the files that Run plays when RunOpts.Files names none, in order: the MP3 and the Ogg Vorbis file.
 func Files() []File {
-	return []File{
-		{Name: "mp3", Data: mp3File, Open: func(ctx context.Context, r io.ReadSeeker) (audio.Decoder, error) { return mp3.NewDecoder(ctx, r) }},
-		{Name: "ogg", Data: oggFile, Open: func(ctx context.Context, r io.ReadSeeker) (audio.Decoder, error) { return ogg.NewDecoder(ctx, r) }},
+	return FilesNamed(NameMP3, NameOgg)
+}
+
+// FilesNamed returns the files of names, in their order; a name that is not one of the files is left out, and no name gives
+// Files.
+func FilesNamed(names ...string) []File {
+	if len(names) == 0 {
+		return Files()
 	}
+	openOgg := func(ctx context.Context, r io.ReadSeeker) (audio.Decoder, error) { return ogg.NewDecoder(ctx, r) }
+	var out []File
+	for _, name := range names {
+		switch name {
+		case NameMP3:
+			out = append(out, File{Name: NameMP3, Data: mp3File, Open: func(ctx context.Context, r io.ReadSeeker) (audio.Decoder, error) {
+				return mp3.NewDecoder(ctx, r)
+			}})
+		case NameOgg:
+			out = append(out, File{Name: NameOgg, Data: oggFile, Open: openOgg})
+		case NameOpus:
+			out = append(out, File{Name: NameOpus, Data: opusFile, Open: openOgg})
+		}
+	}
+	return out
+}
+
+// NamesFromEnv splits the value of FilesEnv into names, or gives none for an empty value.
+func NamesFromEnv(value string) []string {
+	var out []string
+	for _, name := range strings.Split(value, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // Result is what Run saw of one file.
@@ -243,7 +287,7 @@ func Run(ctx context.Context, sys *audio.System, print func(line string), opts .
 		dev.SetGain(o.Gain)
 	}
 	var results []Result
-	for _, f := range Files() {
+	for _, f := range FilesNamed(o.Files...) {
 		r, err := playFile(ctx, dev, f, print)
 		if err != nil {
 			_ = dev.Close()
@@ -263,6 +307,8 @@ type RunOpts struct {
 	// Gain is the gain of the device (Device.SetGain); 0 leaves it at 1. The tests of a machine whose only output is its
 	// speakers, such as the Mac's, play at 1e-4, which nobody hears.
 	Gain float64
+	// Files names the files to play (NameMP3, NameOgg, NameOpus), in order; none plays Files.
+	Files []string
 }
 
 // playFile plays one file and waits until it has played.

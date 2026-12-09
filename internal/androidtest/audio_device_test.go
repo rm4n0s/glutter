@@ -237,13 +237,20 @@ func TestAudioCaptureAsksTheUserAndTakesTheRefusal(t *testing.T) {
 // (Device.Play, step 78.4) on the emulator's AAudio: each decodes to its frames and its tone on the phone's CPU, and plays for its
 // three seconds without the stream running dry. The emulator sends the sound to a null device, so what is checked is the report of
 // the app, not a recording.
-func TestAudioPlaysAnMP3AndAnOgg(t *testing.T) {
+func TestAudioPlaysAnMP3AndAnOgg(t *testing.T) { audioPlays(t, nil) }
+
+// TestAudioPlaysAnOpus plays the Ogg Opus file of internal/codecplay as TestAudioPlaysAnMP3AndAnOgg plays the others (step 82.4).
+func TestAudioPlaysAnOpus(t *testing.T) { audioPlays(t, []string{codecplay.NameOpus}) }
+
+// audioPlays runs examples/dev/codecplay on the emulator with the files of names (none for codecplay.Files), and checks its report.
+func audioPlays(t *testing.T, names []string) {
 	e := Shared(t, "glutter-37-audio")
+	files := codecplay.FilesNamed(names...)
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	appID := installAppWith(ctx, t, e, "./examples/dev/codecplay", androidtool.BuildOptions{})
 	t.Cleanup(func() { _, _ = e.ADB.Output(context.Background(), "shell", "am", "force-stop", appID) })
-	if err := e.Launch(ctx, appID, map[string]string{"GLUTTER_RENDERER": "soft"}); err != nil {
+	if err := e.Launch(ctx, appID, map[string]string{"GLUTTER_RENDERER": "soft", codecplay.FilesEnv: strings.Join(names, ",")}); err != nil {
 		t.Fatal(Describe(err))
 	}
 	deadline := time.Now().Add(2 * time.Minute)
@@ -251,7 +258,7 @@ func TestAudioPlaysAnMP3AndAnOgg(t *testing.T) {
 		log := mustLog(ctx, t, e, appID)
 		results, done, errTag := codecplay.Parse(log)
 		if done {
-			if errTag != "" || len(results) != 2 {
+			if errTag != "" || len(results) != len(files) {
 				t.Fatalf("the run: error %q, %d results\n%s", errTag, len(results), log)
 			}
 			for _, r := range results {
