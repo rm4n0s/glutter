@@ -74,8 +74,10 @@ for app in counter gallery; do
   GOOS=js GOARCH=wasm go build -o "$tmp/$app-raw.wasm" "./examples/$app"
   raw[$app]=$(stat -c %s "$tmp/$app-raw.wasm")
   "$gw" build -o "$tmp/$app-site" "./examples/$app" >/dev/null
-  stripped[$app]=$(stat -c %s "$tmp/$app-site/app.wasm")
-  gz[$app]=$(stat -c %s "$tmp/$app-site/app.wasm.gz")
+  # The program's name holds the hash of its contents (step 83.2): app.<hash>.wasm.
+  wasm=$(ls "$tmp/$app-site"/app.*.wasm)
+  stripped[$app]=$(stat -c %s "$wasm")
+  gz[$app]=$(stat -c %s "$wasm.gz")
   rm -f "$tmp/$app-raw.wasm"
 done
 

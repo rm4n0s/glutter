@@ -18,7 +18,7 @@ func TestIndexHTML(t *testing.T) {
 			"glutterEnvFromQuery(location.search)", `name="viewport"`, "<noscript>",
 		}, []string{"hostElement", `"wasm"`, `"fonts"`}},
 		{"the files of a build", Page{Wasm: "app.0123456789abcdef.wasm", WasmExec: "wasm_exec.fedcba9876543210.js",
-			Fonts: map[string]string{"Roboto": "fonts/Roboto.0000000000000000.ttf", "MaterialIcons": "fonts/MaterialIcons.1111111111111111.otf"},
+			Fonts:      map[string]string{"Roboto": "fonts/Roboto.0000000000000000.ttf", "MaterialIcons": "fonts/MaterialIcons.1111111111111111.otf"},
 			StartFonts: []string{"Roboto", "MaterialIcons"}}, []string{
 			`<script src="wasm_exec.fedcba9876543210.js"></script>`, `"wasm":"app.0123456789abcdef.wasm"`,
 			`"fonts":{"MaterialIcons":"fonts/MaterialIcons.1111111111111111.otf","Roboto":"fonts/Roboto.0000000000000000.ttf"}`,

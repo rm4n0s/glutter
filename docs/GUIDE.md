@@ -2478,9 +2478,26 @@ If you know Flutter on the web, this is what is the same and what is not.
 
 - **Build and run.** There is no `flutter build web`: `go run ./cmd/glutter-web serve ./your/app`
   builds and serves it, and `glutter-web build -o dist ./your/app` makes the directory to
-  deploy (`index.html`, `wasm_exec.js`, `app.wasm`, `app.wasm.gz`). It is one WebAssembly module and one
-  canvas; there is no HTML renderer and no DOM widgets, only the hidden text field that the
-  browser needs for typing, the clipboard and input methods.
+  deploy: `index.html`, and under names with a hash of their contents (`app.<hash>.wasm`,
+  `wasm_exec.<hash>.js`, `fonts/Roboto.<hash>.ttf` and the other bundled fonts) the files with
+  their gzip copies; `-brotli` also writes brotli copies with the `brotli` program. It is one
+  WebAssembly module and one canvas; there is no HTML renderer and no DOM widgets, only the hidden
+  text field that the browser needs for typing, the clipboard and input methods.
+- **Deploying.** Any static server can serve the directory. Three settings make the page fast:
+  send `application/wasm` for `.wasm` (`instantiateStreaming` needs it); send the `.br` or `.gz`
+  copy of a file, with `Content-Encoding: br` or `gzip` and `Vary: Accept-Encoding`, to a browser
+  whose `Accept-Encoding` lists it (or let the server compress); and send the hashed files with
+  `Cache-Control: public, max-age=31536000, immutable` and `index.html` with `no-cache`, so that a
+  second visit asks only for `index.html` and downloads nothing else. With nginx, for example:
+
+  ```
+  types { application/wasm wasm; font/ttf ttf; font/otf otf; }
+  gzip_static on;   # brotli_static on; with the ngx_brotli module
+  location ~ "\.[0-9a-f]{16}\." { add_header Cache-Control "public, max-age=31536000, immutable"; }
+  location = /index.html { add_header Cache-Control "no-cache"; }
+  ```
+
+  `glutter-web serve` does all of this, and so does `webtool.Handler` in your own Go server.
 - **Renderers.** Flutter web has CanvasKit and Skwasm. Glutter has WebGPU, then WebGL 2, then a
   software renderer on a 2D canvas, chosen at the first frame (`?GLUTTER_RENDERER=webgl` in the
   address chooses by hand). The first two are the same engine as on Linux, so a frame looks the same
@@ -2494,7 +2511,9 @@ If you know Flutter on the web, this is what is the same and what is not.
   Command+V is the browser's own paste, so pasting never asks for the clipboard.
 - **Fonts.** There are no system fonts on the web. Text is drawn with the bundled Roboto and
   Material Icons and the fonts the app loads (`ui.LoadFontFromList`, `FontLoader`); a character that
-  none has is a missing-glyph box, as in Flutter web without a fallback font.
+  none has is a missing-glyph box, as in Flutter web without a fallback font. The bundled fonts are
+  files beside the program, not in it: the page fetches Roboto and the Material icons while the
+  program downloads, and the Cupertino icons the first time an icon needs them.
 - **`kIsWeb`** is `foundation.IsWeb`, a constant. `defaultTargetPlatform` is the browser's OS, found
   as Flutter web finds it. Use `IsWeb` for what the page does not have, in your own code too:
 
@@ -2520,10 +2539,13 @@ func main() { println(notesPlace()) }
   out of the app, accessibility, system fonts, closing the page (`SystemNavigator.pop` does
   nothing). Services that are missing return their `...Unavailable` error; `desktop.OpenURI` and
   notifications work.
-- **Files and images.** `os` has no real files in a page. Assets come from `embed.FS` as on Linux;
-  `http` goes through `fetch`, so the browser's CORS rules apply.
-- **Size and speed.** The page loads one large module (the counter is 8.8 MB gzipped in a release
-  build) and runs on one thread, so a click that builds a whole new screen takes tens of
+- **Files and images.** `os` has no real files in a page. Assets come from `embed.FS` as on Linux.
+  `NetworkImage` and `SvgPicture.network` request with the browser's `fetch`, so the browser's CORS
+  rules, cache and cookies apply and the program does not link `net/http`. An app that wants Go's
+  `net/http` client anyway (a proxy, other certificates) gives `nethttp.New(client)` of package
+  `painting/nethttp` to `RunAppOpts.HTTPClient`, which adds about 2 MB to the page.
+- **Size and speed.** The page loads one large module (the counter is 7.1 MB gzipped and 4.8 MB with
+  brotli in a release build, and its fonts 1.9 MB more, gzipped) and runs on one thread, so a click that builds a whole new screen takes tens of
   milliseconds. Measure a release build (the default; `-debug` makes a debug build), and read
   [PERFORMANCE.md](PERFORMANCE.md).
 

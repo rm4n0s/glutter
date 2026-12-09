@@ -37,6 +37,10 @@ type Host struct {
 	PrefService platform.Prefs
 	// SecretService is the secret store of the fake app, or nil: the host implements platform.SecretsHost with it.
 	SecretService platform.Secrets
+	// FontData are the font files that the host gives by family, as a page gives the files of the fonts that Glutter bundles
+	// (step 83.2): a test on the web gets the Cupertino icons from here, where an app fetches them. The host implements
+	// platform.FontDataHost with it.
+	FontData map[string][]byte
 
 	mu     sync.Mutex
 	posted []func()
@@ -539,6 +543,9 @@ func (h *Host) Prefs() platform.Prefs { return h.PrefService }
 
 // Secrets implements platform.SecretsHost: the secret store of the fake app, nil when the test has none.
 func (h *Host) Secrets() platform.Secrets { return h.SecretService }
+
+// BundledFontData implements platform.FontDataHost: the file of FontData for the family, or nil.
+func (h *Host) BundledFontData(family string) []byte { return h.FontData[family] }
 
 // AddReleaseHook implements platform.AudioHost and platform.SensorsHost: fn runs when RunReleaseHooks does, as the engine's runs when the app ends.
 func (h *Host) AddReleaseHook(fn func()) {

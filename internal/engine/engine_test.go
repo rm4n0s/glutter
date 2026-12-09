@@ -273,7 +273,17 @@ func TestRunSavesTheScreenshotAndReturns(t *testing.T) {
 	// With no delay the engine asks for the frame to capture.
 	waitFor(t, func() bool { return hasEntry(h.c, fake.EntryRequestFrame) })
 	h.c.Inject(fake.FrameEvent{View: 0})
-	if err := result(t, done); err != nil {
+	err := result(t, done)
+	if foundation.IsWeb {
+		// A web build hands the frame to the page (TestScreenshotGoesToAPlatformThatTakesIt); a connection that takes none ends Run
+		// with the error, since a web build cannot encode a PNG itself (step 83.2).
+		appErr, ok := errors.FromError(err)
+		if !ok || !appErr.HasRoute("handler.finishScreenshot.ScreenshotWriteFailed") {
+			t.Fatalf("Run = %v, want ScreenshotWriteFailed via handler.finishScreenshot", err)
+		}
+		return
+	}
+	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
 	calls, _ := h.r.snapshot()
@@ -299,6 +309,9 @@ func TestRunSavesTheScreenshotAndReturns(t *testing.T) {
 }
 
 func TestRunScreenshotAfterADelay(t *testing.T) {
+	if foundation.IsWeb {
+		t.Skip("a web build saves no screenshot file: it hands the frame to the page (step 83.2)")
+	}
 	path := filepath.Join(t.TempDir(), "late.png")
 	h := newHarness(t, map[string]string{"DISPLAY": ":0", ScreenshotEnv: path, ScreenshotAfterEnv: "50ms"})
 	h.r.img = image.NewRGBA(image.Rect(0, 0, 1, 1))
@@ -552,6 +565,9 @@ func idleHarness(t *testing.T) (*harness, string) {
 }
 
 func TestScreenshotWaitsForTheAppToBeIdle(t *testing.T) {
+	if foundation.IsWeb {
+		t.Skip("a web build saves no screenshot file: it hands the frame to the page (step 83.2)")
+	}
 	h, path := idleHarness(t)
 	var mu sync.Mutex
 	idle, asked := false, 0
@@ -585,6 +601,9 @@ func TestScreenshotWaitsForTheAppToBeIdle(t *testing.T) {
 }
 
 func TestScreenshotCapturesAnywayWhenTheAppNeverGetsIdle(t *testing.T) {
+	if foundation.IsWeb {
+		t.Skip("a web build saves no screenshot file: it hands the frame to the page (step 83.2)")
+	}
 	h, path := idleHarness(t)
 	h.cfg.idleMax = 60 * time.Millisecond
 	var logBuf bytes.Buffer

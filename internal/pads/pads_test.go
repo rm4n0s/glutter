@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/internal/gamepaddb"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/fake"
@@ -274,14 +275,19 @@ func TestRumbleErrorsAreTheServices(t *testing.T) {
 
 func TestTheTableDependsOnThePlatform(t *testing.T) {
 	for platformName, wantLinux := range map[string]bool{"Linux": true, "Windows": false, "Android": false, "Web": false, "": false} {
+		// A web build keeps only the web's table (step 83.2).
+		wantLinux = wantLinux && !foundation.IsWeb
 		m := New(namedService{platformName}, Opts{})
 		got := m.Table().Find(gamepaddb.ParseGUID("03000000ffff0000ffff000000010000")) != nil
 		if got != wantLinux {
 			t.Errorf("platform %q: the Linux PS5 mapping is there: %v, want %v", platformName, got, wantLinux)
 		}
 	}
-	if New(namedService{"Windows"}, Opts{}).Table().Len() == 0 || New(namedService{"Web"}, Opts{}).Table().Default() == nil {
-		t.Error("the tables of Windows or the web are empty")
+	if New(namedService{"Web"}, Opts{}).Table().Default() == nil {
+		t.Error("the table of the web is empty")
+	}
+	if windows := New(namedService{"Windows"}, Opts{}).Table().Len(); (windows == 0) != foundation.IsWeb {
+		t.Errorf("the table of Windows has %d mappings, want some, or none in a web build", windows)
 	}
 }
 

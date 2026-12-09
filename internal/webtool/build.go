@@ -207,7 +207,8 @@ func removeHashed(dir string) error {
 		}
 		for _, e := range entries {
 			name := e.Name()
-			if e.IsDir() || !(IsHashedName(name) || (d == dir && (name == "app.wasm" || name == "app.wasm.gz"))) {
+			legacy := d == dir && (name == "app.wasm" || name == "app.wasm.gz")
+			if e.IsDir() || (!IsHashedName(name) && !legacy) {
 				continue
 			}
 			if err := os.Remove(filepath.Join(d, name)); err != nil {

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
 	"github.com/rm4n0s/glutter/material/fonts"
 )
@@ -279,6 +280,9 @@ func TestFailures(t *testing.T) {
 		}
 	})
 	t.Run("font scan cannot make its cache directory", func(t *testing.T) {
+		if foundation.IsWeb {
+			t.Skip("a web build has no font scan (step 83.2)")
+		}
 		c := NewCollection(CollectionOpts{CacheDir: filepath.Join(notFont, "cache")})
 		_, err := c.Match(ctx, "sans-serif", 400, false, "")
 		if appErr := routeOf(t, err); !appErr.HasRoute("Collection.Match->Collection.matcher->newScanMatcher.FontScanFailed") {
@@ -326,7 +330,7 @@ func TestScanMatcher(t *testing.T) {
 	}
 
 	// A family the system has comes back first, in the weight asked for.
-	s := c.scan
+	s := c.scan.(*scanMatcher)
 	var family string
 	for _, fp := range s.footprints {
 		if fp.Aspect.Weight == font.WeightBold {
@@ -431,6 +435,9 @@ func TestFallback(t *testing.T) {
 		}
 	})
 	t.Run("font scan cannot make its cache directory", func(t *testing.T) {
+		if foundation.IsWeb {
+			t.Skip("a web build has no font scan (step 83.2)")
+		}
 		dir := t.TempDir()
 		file := filepath.Join(dir, "file")
 		if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
@@ -487,5 +494,21 @@ func TestLastResortIsTheFirstBundledFont(t *testing.T) {
 				t.Errorf("Match of a family that nothing has = %+v, %v", files, err)
 			}
 		})
+	}
+}
+
+// TestAWebBuildHasNoFontScan: in a web build a collection without a matcher finds no system font and fails with nothing, even
+// with a cache directory that cannot be made, since it never scans (step 83.2).
+func TestAWebBuildHasNoFontScan(t *testing.T) {
+	if !foundation.IsWeb {
+		t.Skip("only a web build leaves the font scan out")
+	}
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files, err := NewCollection(CollectionOpts{CacheDir: filepath.Join(file, "cache")}).Match(context.Background(), "sans-serif", 400, false, "")
+	if err != nil || len(files) != 0 {
+		t.Errorf("Match = %v, %v, want nothing", files, err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/internal/engine"
+	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/painting"
 	"github.com/rm4n0s/glutter/ui"
 )
@@ -87,10 +88,18 @@ func ensureIconFont(bc BuildContext, f *IconFont) {
 	}
 	set.loaded[f] = struct{}{}
 	data := f.Data()
-	if data == nil {
-		if foundation.IsWeb {
-			loadPageIconFont(b, f.Family)
+	if data == nil && foundation.IsWeb {
+		// The host of a test has the file at hand; an app's page has it to fetch.
+		var host platform.FontDataHost
+		if b.d.HostAs(&host) {
+			data = host.BundledFontData(f.Family)
 		}
+		if data == nil {
+			loadPageIconFont(b, f.Family)
+			return
+		}
+	}
+	if data == nil {
 		return
 	}
 	if err := b.d.LoadFontFromList(data, f.Family); err != nil {

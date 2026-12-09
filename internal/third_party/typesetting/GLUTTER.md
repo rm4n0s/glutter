@@ -4,7 +4,7 @@ This directory is `github.com/go-text/typesetting` v0.3.4 (Unlicense OR BSD-3-Cl
 data and `testutils`, as packages of Glutter's own module: `github.com/rm4n0s/glutter/internal/third_party/typesetting/...`. Until
 1.21.1 it was a module of its own in `third_party/typesetting`, used through a `replace` directive of Glutter's `go.mod`, which Go
 reads only when Glutter is the main module: a program that is not Glutter got the unchanged go-text and, from 1.20, did not build
-(step 75.1). It is changed in these places (SPEC D39, steps 37.1, 72.6, 73.6 and 75.1):
+(step 75.1). It is changed in these places (SPEC D39, steps 37.1, 72.6, 73.6, 75.1 and 83.2):
 
 - `font/opentype/tables/xvar_src.go`: `Gvar.parseGlyphVariationDatas` keeps the bytes of the `gvar` table and no longer parses the
   variation data of every glyph; `Gvar.GlyphCount` and `Gvar.GlyphVariation(glyph)` parse one glyph's data when it is asked for.
@@ -30,6 +30,10 @@ reads only when Glutter is the main module: a program that is not Glutter got th
   `font/opentype/tables/tables.go` are comments, because their generator is in `typesetting-utils`, which Glutter does not have
   (their output, the `_gen.go` files, is kept). `golangci-lint`, `glutter-gen apicheck` and `glutter-gen errcheck` leave the
   directory out.
+- Step 83.2: `fontscan/substitutions.go` normalizes the families of `familySubstitution` on the first use of the table
+  (`substitutions()`, under a `sync.Once`, which `fontscan/match.go` calls), not in an `init` function. A program that never
+  matches a family by the font scan (a web build, which has no system fonts) then neither keeps the table nor spends its start
+  on it. The matches are the same.
 
 To go back to the module: rewrite the imports to `github.com/go-text/typesetting`, require it in `go.mod` and delete this
 directory. Glutter's test `internal/text.TestOpeningAVariableFontKeepsLittle` fails with the unchanged module, and

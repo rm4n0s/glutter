@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rm4n0s/errors"
+	cfonts "github.com/rm4n0s/glutter/cupertino/fonts"
 	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/gestures"
 	"github.com/rm4n0s/glutter/internal/fakeclock"
@@ -222,6 +223,10 @@ func New(tb TB, opts ...Opts) *Tester {
 	t.host.PrefService = t.prefsvc
 	t.secretsvc = fake.NewSecrets()
 	t.host.SecretService = t.secretsvc
+	if foundation.IsWeb {
+		// A test on the web has no page to fetch the Cupertino icons from (step 83.2).
+		t.host.FontData = map[string][]byte{"packages/" + cfonts.CupertinoIconsPackage + "/" + cfonts.CupertinoIconsFamily: cfonts.CupertinoIcons()}
+	}
 	tb.Cleanup(t.host.RunReleaseHooks)
 	t.host.Pads = pads.New(t.padsvc, pads.Opts{Keys: t.padKey})
 	if err := t.host.Pads.Start(); err != nil {

@@ -1492,8 +1492,12 @@ func (h *handler) finishScreenshot(img *image.RGBA) error {
 		return nil
 	}
 	if foundation.IsWeb {
-		// Every page is a ScreenshotPoster; the constant leaves Go's PNG encoder out of a web build (step 83.2).
-		return nil
+		// A page is a ScreenshotPoster and takes the frame itself; the constant leaves Go's PNG encoder out of a web build (step
+		// 83.2). A connection of a web build that is not one cannot save it.
+		err := errors.New(tagScreenshotWriteFailed, "a web build hands its screenshot to the page, and this connection takes none",
+			"path", h.shot.Path())
+		h.fail(err)
+		return err
 	}
 	if err := h.shot.Save(img); err != nil {
 		h.fail(err)

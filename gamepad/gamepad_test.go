@@ -265,6 +265,9 @@ var rawPS5 = gluttertest.PadSpec{
 }
 
 func TestARawPadIsMappedFromTheTable(t *testing.T) {
+	if foundation.IsWeb {
+		t.Skip("a web build keeps only the web's table of mappings (step 83.2)")
+	}
 	ts, pads := app(t)
 	tp := ts.ConnectPad(rawPS5)
 	list := pads.Pads()

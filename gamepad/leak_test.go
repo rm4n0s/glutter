@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/gamepad"
 	"github.com/rm4n0s/glutter/gluttertest"
 	"github.com/rm4n0s/glutter/internal/leaktest"
@@ -51,6 +52,9 @@ func TestLeaksPadsComeAndGo(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if foundation.IsWeb && tt.name == "raw with a mapping from the table" {
+				t.Skip("a web build keeps only the web's table of mappings (step 83.2)")
+			}
 			ts, pads := leakRig(t)
 			notified := 0
 			pads.AddListener(func() { notified++ })

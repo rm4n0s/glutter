@@ -2079,3 +2079,45 @@ The commands:
 - `go run ./cmd/glutter-web perf -browser chromium -loads 4 ./examples/counter` (`-renderer webgl`, `-browser firefox`)
 - `go run ./cmd/glutter-web build -o <site> ./examples/counter`, then
   `START=1 RENDERERS=webgl APKS=<fenix-161.0.1.multi.android-x86_64.apk> go run ./benchmarks/ui/androidweb 4 0 <site>`
+
+## Less to download (step 83.2)
+
+Measured on 2026-12-09 with `glutter-web size`, as in step 83.1: release builds, stripped, MB is 2^20 bytes.
+
+| | counter, 83.1 | counter | gallery, 83.1 | gallery | game3d, 83.1 | game3d |
+|---|---|---|---|---|---|---|
+| raw | 42.80 MB | 35.97 MB | 65.03 MB | 58.46 MB | 48.41 MB | 41.55 MB |
+| gzip (best level) | 9.65 MB | 7.07 MB | 13.03 MB | 10.52 MB | 10.94 MB | 8.36 MB |
+| brotli (quality 11) | 6.77 MB | 4.81 MB | 8.82 MB | 6.97 MB | 7.64 MB | 5.64 MB |
+| code | 19.57 MB | 17.88 MB | 28.83 MB | 27.33 MB | 22.34 MB | 20.64 MB |
+| data | 22.37 MB | 17.23 MB | 35.26 MB | 30.20 MB | 25.21 MB | 20.05 MB |
+| embedded files | 4.39 MB | 0.31 MB | 4.39 MB | 0.31 MB | 4.70 MB | 0.62 MB |
+
+The targets of step 83.2 were met: the counter's at most 36 MB raw, 8.2 MB with gzip and 5.8 MB with brotli, and the gallery's
+at most 11.0 MB with gzip and 7.6 MB with brotli. What went, for the counter, in the order it was done:
+
+| Change | raw |
+|---|---|
+| step 83.1 | 42.80 MB |
+| `net/http`, `crypto/tls`, `crypto/x509`: the network images use the platform's client, the browser's `fetch` | 40.84 MB |
+| Roboto, Material Icons and Cupertino Icons: files beside the program, which the page fetches | 37.09 MB |
+| the font scan and its tables, which a page never uses | 36.55 MB |
+| the gamepad mappings of the other systems | 36.35 MB |
+| Go's PNG encoder and the deflate compressor (the browser encodes the self-capture) | 36.05 MB |
+| the equality function of `CupertinoColorsType` (87 KB of code) | 35.97 MB |
+
+`foundation`'s two regular expressions are scanners now too: that saved no size, because `services` still needs `regexp`, but
+`init` no longer compiles them (83.1 found `foundation`'s `init` the largest, 5.7 ms under Node).
+
+A page now downloads the fonts beside the program, at the same time: Roboto is 1.33 MB with gzip and Material Icons 0.54 MB, so
+the counter's whole first download is 8.94 MB with gzip (9.65 MB in 83.1, with the fonts inside `app.wasm`). The Cupertino icons
+(0.11 MB with gzip) come only when an icon needs them, which the counter's first frame does not.
+
+A second visit takes the program, `wasm_exec.js` and the fonts from the browser's cache without asking the server: their names
+hold the hash of their contents, served with `Cache-Control: immutable`. `TestBrowserPerfMeasuresTheCounter` counts one request
+for the program in two loads in Chromium and in Firefox. Chromium's resource timing gives 0 bytes for the second load; Firefox
+gives the size even from its cache.
+
+The commands: `go run ./cmd/glutter-web size ./examples/counter` (and `./examples/gallery`, `./examples/game3d`); the size of
+each change came from `GOOS=js GOARCH=wasm go build -ldflags=-s -w ./examples/counter` after it.
+

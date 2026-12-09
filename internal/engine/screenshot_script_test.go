@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/internal/platform/fake"
 )
 
@@ -30,6 +31,9 @@ func scriptHarness(t *testing.T) (*harness, *scriptConn, string) {
 }
 
 func TestScreenshotWaitsForTheScriptOfEventsToEnd(t *testing.T) {
+	if foundation.IsWeb {
+		t.Skip("a web build saves no screenshot file: it hands the frame to the page (step 83.2)")
+	}
 	h, sc, path := scriptHarness(t)
 	h.c.Inject(metrics(1, 1))
 	h.c.Inject(fake.FrameEvent{View: 0})
@@ -50,6 +54,9 @@ func TestScreenshotWaitsForTheScriptOfEventsToEnd(t *testing.T) {
 }
 
 func TestScreenshotCapturesAnywayWhenTheScriptNeverEnds(t *testing.T) {
+	if foundation.IsWeb {
+		t.Skip("a web build saves no screenshot file: it hands the frame to the page (step 83.2)")
+	}
 	h, _, path := scriptHarness(t)
 	h.cfg.idleMax = 60 * time.Millisecond
 	var logBuf bytes.Buffer

@@ -96,3 +96,22 @@ error-untagged audio/ogg/ogg.go:ctxReadSeeker.Seek
 # readbacks of a device all end in it. The route of such an error has the frame errorForCode; the table of the codes is the thing
 # that inlined at each place would be repeated, and a test checks each of its routes.
 error-helper internal/gpu/metal/encoder_darwin.go:errorForCode
+
+# error-rewrap (R3): painting.HTTPClient is an interface that an app may implement itself (step 83.2), so the error of Get is not
+# always the module's. The function returns an error that errors.FromError reads as it is, and wraps only one that it does not, once,
+# in NetworkImageRequestFailed or SvgLoadFailed; the checker sees an interface of the module and cannot tell the two apart.
+error-rewrap painting/image_provider.go:NetworkImage.loadAsync
+error-rewrap svg/loaders.go:networkSource.load
+
+# error-untagged (R3): the body of an HTTPClient is an io.Reader. NetworkImage.loadAsync returns its error as it is only when
+# errors.FromError reads it (the module's client tagged it); io.EOF ends the loop before, and any other error is wrapped.
+error-untagged painting/image_provider.go:NetworkImage.loadAsync
+
+# error-untagged (R3): the body of netget's answer is an io.Reader, and the readers around it (io.ReadAll) compare what it returns
+# with io.EOF: io.EOF is returned as it is, and every other error of the read is tagged HTTPRequestFailed.
+error-untagged internal/netget/netget.go:body.Read
+
+# error-untagged (R3): the recorder of webtest's server is an http.ResponseWriter that keeps the status of the answer; it returns the
+# error of the writer it wraps as it is, as net/http expects of a ResponseWriter, and the handlers that write to it drop that error
+# (the browser went away).
+error-untagged internal/webtest/server.go:recorder.Write
