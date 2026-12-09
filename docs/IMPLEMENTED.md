@@ -8000,3 +8000,66 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The `init` profile.** It is taken under Node, as the plan says. In the browsers the whole init part is small, so 83.3 moves only what is worth it.
   - **For 83.2, brotli.** Go has no brotli encoder, so how `app.wasm.br` is written is that step's decision, recorded in its targets.
   - **`encoding/json` and `regexp` stay.** A first draft of the targets also took them out of the counter. They stay: the errors package and `log/slog` import `encoding/json`, and the API of `services` takes a `*regexp.Regexp`.
+
+
+## 83.2 Less to download
+
+- **Branch:** `feat/step-83.2-less-to-download`, merged into `main` by a fast-forward and tagged `step-83.2`.
+- **What changed** (SPEC §23.1, §23.6, "Decided in step 83.2"; `docs/PERFORMANCE.md`, "Less to download"):
+  - **No `net/http` on the web.** `painting.PaintingBindingOpts.HTTPClient` is now the interface `painting.HTTPClient`, no longer an `*http.Client`. The default is the platform's client, found through `HostAs` (`platform.HTTPHost`):
+    - `internal/netget` (`net/http`) on the native platforms;
+    - `web.Fetch` (the browser's `fetch`) on the web;
+    - `platform.UnavailableHTTP` under a test.
+    `painting/nethttp.New` gives an app its own client, through `RunAppOpts.HTTPClient` or `gluttertest.Opts.HTTPClient`. The SVG loaders use the same client.
+  - **The fonts beside the program.** `glutter-web build` writes the bundled fonts under `fonts/`. The loader fetches Roboto and the Material icons while the program downloads, and `RunApp` registers them on the web (`engine.PageFonts`); the constant `foundation.IsWeb` leaves the embedded bytes out. The Cupertino icons are fetched the first time an icon needs them (`widgets.IconFont.Data` returns nil on the web, and `engine.FetchPageFont` fetches the file).
+  - **Hashed names and compressed copies.** The build writes `app.<hash>.wasm`, `wasm_exec.<hash>.js` and the fonts with their gzip copies, plus brotli copies with `-brotli` and the `brotli` program. The page names them in `glutterConfig`, and a rebuild removes the old ones. `webtool.Handler` sends a file's `.br` or `.gz` copy with `Content-Encoding`, and the hashed files with `Cache-Control: public, max-age=31536000, immutable`. The guide says how to serve them from nginx.
+  - **Other cuts, found with the linker's graph:**
+    - the font scan and its tables on the web, through `internal/text` and a lazy table in `fontscan` (`GLUTTER.md`);
+    - the gamepad tables of the other systems;
+    - Go's PNG encoder and the deflate compressor: the browser now encodes the page's self-capture, and `platform.ScreenshotPoster` takes the frame;
+    - the equality function of `cupertino.CupertinoColorsType`;
+    - `foundation`'s two regular expressions, now scanners.
+  - **`glutter-web size`** counts an embedded file only when the program holds it.
+- **The sizes** (release, stripped; MB is 2^20 bytes):
+
+  | | 83.1 | 83.2 | target |
+  |---|---|---|---|
+  | counter raw | 42.80 | 35.97 | at most 36 |
+  | counter gzip | 9.65 | 7.07 | at most 8.2 |
+  | counter brotli | 6.77 | 4.81 | at most 5.8 |
+  | gallery gzip | 13.03 | 10.52 | at most 11.0 |
+  | gallery brotli | 8.82 | 6.97 | at most 7.6 |
+
+  The counter links none of `net/http`, `crypto/tls` and `crypto/x509`. A second visit sends no request for the program: Chromium reports 0 bytes, and the server answers one request for two loads in Chromium and Firefox.
+- **Files:**
+  - `painting/{binding,image_provider,http}.go`, `painting/nethttp/`, `internal/netget/`, `internal/platform/{http,pagefonts,screenshot}.go`;
+  - `internal/platform/web/{fetch_js,pagefonts_js,platform_js}.go`;
+  - `internal/engine/{audio,engine,screenshot}.go` and every `backends_<goos>.go`;
+  - `svg/loaders.go`, `widgets/{run_app,icon}.go`, `cupertino/{icons,colors_values}.go`, `gluttertest/tester.go`;
+  - `internal/text/fonts.go`, `internal/pads/pads.go`, `foundation/identity.go`, `internal/third_party/typesetting/fontscan/{substitutions,match}.go` and `GLUTTER.md`;
+  - `internal/webtool/{build,page,serve,size,fonts,loader.js,doc}.go` (the loader is `loader.js`), `internal/webtest/{server,perf}.go`, `cmd/glutter-web/{commands,doc}.go`, `scripts/perf-web.sh`, `cmd/glutter-gen/errcheck.allow`;
+  - `docs/SPEC.md`, `docs/GUIDE.md`, `docs/PERFORMANCE.md`, `CLAUDE.md`.
+- **Tests:**
+  - `internal/netget`: `TestGet` (headers, a status other than 200, the length) and `TestGetFailsWithHTTPRequestFailed` (four routes, with the context's cause).
+  - `painting/nethttp`: `TestNew`. `painting`: `TestPlatformHTTPClient`; `TestNetworkImage` has the unavailable client and an app's own client that fails at the request and in the body.
+  - `svg`: the loaders' table has the module's client, no client and an app's own client.
+  - `web` under Node: `TestFetchGet`, `TestFetchFailsWithHTTPRequestFailed` (a rejection, a throw, a body that fails, an ended context) and `TestFetchAbortsWhenTheContextEnds`.
+  - `webtool`:
+    - `TestBuild` (hashed names, stale files removed, wasm_exec of GOROOT);
+    - `TestBuildWritesTheFontsOfAnApp` (the counter's fonts as files and not in the program);
+    - `TestBuildWithBrotli`, `TestWriteBrotliFailsWithWebBuildFailed`, `TestHashedNames`;
+    - `TestHandler` (brotli and gzip copies, fonts, immutable), `TestIndexHTML` (the files of a build), `TestLoaderFontRequests` under Node.
+  - `foundation`: `TestRuntimeTypeNameScannersMatchTheRegularExpressions` and `FuzzRuntimeTypeNameScanners`.
+  - `engine`: the screenshot tests hand the frame to the platform.
+  - Browser tests in Chromium and Firefox:
+    - `TestBrowserLoadsTheCompressedFiles` (the counter fetches the gzip copies of the program and its two start fonts, and not the Cupertino icons);
+    - `TestBrowserFirstFrameMatchesTheGolden` (the text and the icon drawn with the page's fonts);
+    - `TestBrowserPerfMeasuresTheCounter` (one request for the program in two loads).
+  - `examples.TestTheWebProgramsStaySmall`: the web sizes of the counter and the gallery under their limits, and no `net/http` in the counter.
+- **Checks:** every suite of rule 8 on this branch ✅: gofmt, `go vet`, golangci-lint, apicheck, errcheck, uintptrcheck, the race tests in both modes, the build and tests with `CGO_ENABLED=0`, the web's build, vet and Node tests in both modes, `scripts/check-android.sh`, the Windows builds (amd64, arm64), vet and the four lint runs, `scripts/test-windows.sh` in both modes. A first run found vet and lint errors in a test of `internal/text`, a lint fix in `removeHashed`, and Node failures in `cupertino`, `widgets`, `gamepad`, `pads`, `engine` and `text` (the font of a web test, and cases of other systems that a web build no longer has); after their fixes the suites they touch ran again and passed (gofmt, vet, lint, errcheck, the race tests of the changed packages in both modes, the `CGO_ENABLED=0` tests, the web's vet and Node tests in both modes, Android, the Windows vet, lint and Wine tests in both modes). `TestRunTwiceFails` of `wayland` (cgo-free) failed once and passed in three reruns; `passwords` under Node failed once and passed again. Also run: the browser tests above in Chromium and Firefox, `glutter-web size` of the three programs and `glutter-web perf`.
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - **`cupertino` stays in a material app.** The target asked for it only when the app imports it. `material` imports it, as Flutter's material library imports cupertino (the adaptive widgets, the iOS page transition). What the counter keeps of it is the 0.2 MB of code that those paths reach; its font and its colors' equality function are gone.
+  - **Brotli.** It is opt-in (`-brotli`), through the `brotli` program, so the build works without it (rule 7). A plain-Go encoder was left out. The owner may want it the other way.
+  - **Firefox's resource timing** reports the program's size for a load from its cache, so the test counts the server's requests instead.
+  - **The raw target.** The counter's raw size reached its target by 0.03 MiB, so its limit in `TestTheWebProgramsStaySmall` is the target itself.
