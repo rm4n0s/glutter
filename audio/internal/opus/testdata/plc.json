@@ -32,5 +32,89 @@
 			9,
 			10
 		]
+	},
+	{
+		"Name": "plc-testvector02-mono",
+		"Vector": "02",
+		"Channels": 1,
+		"Packets": 20,
+		"Lost": [
+			3,
+			8,
+			9,
+			13,
+			14,
+			15,
+			16
+		]
+	},
+	{
+		"Name": "plc-testvector05-stereo",
+		"Vector": "05",
+		"Channels": 2,
+		"Packets": 30,
+		"Lost": [
+			4,
+			9,
+			10,
+			18,
+			19,
+			20,
+			21
+		]
+	},
+	{
+		"Name": "plc-testvector10-mono",
+		"Vector": "10",
+		"Channels": 1,
+		"First": 955,
+		"Packets": 40,
+		"Lost": [
+			9,
+			10,
+			33,
+			36
+		]
+	},
+	{
+		"Name": "plc-testvector12-stereo",
+		"Vector": "12",
+		"Channels": 2,
+		"First": 380,
+		"Packets": 16,
+		"Lost": [
+			5,
+			7,
+			8
+		]
+	},
+	{
+		"Name": "fec-speech-mono",
+		"Stream": "fec-speech-mono.bit",
+		"Channels": 1,
+		"Packets": 50,
+		"Lost": [
+			5,
+			20,
+			21,
+			30,
+			31,
+			32,
+			40
+		],
+		"FEC": true
+	},
+	{
+		"Name": "fec-speech-stereo",
+		"Stream": "fec-speech-stereo.bit",
+		"Channels": 2,
+		"Packets": 50,
+		"Lost": [
+			7,
+			25,
+			26,
+			44
+		],
+		"FEC": true
 	}
 ]

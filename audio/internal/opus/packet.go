@@ -1,5 +1,6 @@
 // Code ported from libopus 1.6.1 (BSD-3-Clause, third_party/opus/LICENSE): the TOC byte and the frame packing of src/opus.c
-// (parse_size, opus_packet_get_samples_per_frame, opus_packet_parse_impl; RFC 6716 §3). Changed: translated to Go, the frames as
+// (parse_size, opus_packet_get_samples_per_frame, opus_packet_parse_impl; RFC 6716 §3) and opus_packet_has_lbrr of
+// src/opus_decoder.c. Changed: translated to Go, the frames as
 // slices of the packet, an error with a reason in place of OPUS_INVALID_PACKET.
 
 package opus
@@ -237,4 +238,26 @@ func parsePacket(data []byte, selfDelimited bool, p *packet) error {
 	p.count = count
 	p.size = pos + pad
 	return nil
+}
+
+// PacketHasLBRR is opus_packet_has_lbrr: whether the packet has SILK's LBRR data, the forward error correction of the packet before
+// it, which DecodeFEC recovers.
+func PacketHasLBRR(data []byte) bool {
+	if len(data) == 0 || packetMode(data[0]) == modeCELTOnly {
+		return false
+	}
+	nbFrames := 1
+	if fs := samplesPerFrame(data[0], 48000); fs > 960 {
+		nbFrames = fs / 960
+	}
+	var p packet
+	if err := parsePacket(data, false, &p); err != nil || len(p.frames[0]) == 0 {
+		return false
+	}
+	b := p.frames[0][0]
+	lbrr := (b>>(7-nbFrames))&1 != 0
+	if packetChannels(data[0]) == 2 {
+		lbrr = lbrr || (b>>(6-2*nbFrames))&1 != 0
+	}
+	return lbrr
 }

@@ -7784,3 +7784,56 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The vectors.** The plan named vectors 1 and 7 to 12 as CELT-only, but only 1, 7 and 11 are. Vectors 8 and 9 have 5 SILK packets each, 10 has 314 hybrid packets, and 12 has no CELT packet. Their CELT packets are checked here by their final range, and step 82.2 (whose plan already lists all twelve) runs them through `opus_compare`. Step 82.1's text in `docs/IMPLEMENTATION.md` is corrected.
   - **Lost packets.** The vectors have no lost packets, so the concealment's test compares with libopus itself.
   - **A fix of the log.** The entry of step 81.3 in this file had the text of its Checks line in place of `CHECKS` in three references to `docs/MANUAL-CHECKS.md` (a slip of the edit that wrote it). They are restored.
+
+## 82.2 The SILK decoder and the hybrid mode
+
+- **Date:** 2026-12-09
+- **Branch:** feat/step-82.2-opus-silk
+- **Summary:** `audio/internal/opus` decodes every Opus packet: SILK, CELT, and both in the hybrid mode. `Decoder` is the port of `opus_decoder.c`. On amd64 its decoding, its concealment and its FEC give libopus's samples bit for bit.
+  - **SILK.** SILK is the fixed-point decoder of libopus 1.6.1, which the floating-point build uses too. Each file names the libopus files it ports:
+    - the arithmetic of its macros (`silk_math.go`: the `SMULWB` family with the wrapping of 32-bit integers, the saturating operations, `silk_log2lin`, the inverse prediction gain, `silk_LPC_fit`);
+    - the indices, the pulses with their shell decoder and signs, the gains, the pitch lags, the LTP and the stereo prediction (`silk_indices.go`);
+    - the NLSFs and their conversion to LPC, with the stabilisation (`silk_nlsf.go`);
+    - the excitation, LTP and LPC synthesis (`silk_core.go`);
+    - the concealment and the comfort noise (`silk_plc.go`);
+    - the resampler to 48 kHz: copy, 2× with the high-quality all-pass, or IIR and FIR (`silk_resampler.go`);
+    - the channel state, the frames of a packet with their LBRR flags, and the mid/side to left/right (`silk_decoder.go`).
+  - **The tables.** `glutter-gen opustables` writes SILK's tables into `silk_tables_gen.go` beside CELT's. It now refuses a table that has no numbers: `silk_Quantization_Offsets_Q10` is made of macros, so it is written by hand in `silk_core.go`.
+  - **`Decoder`** (`decoder.go`) has `NewDecoder(channels)` (48 kHz, 1 or 2 channels), `Decode(packet, out)` and `DecodeFEC(packet, out)`, plus `Reset`, `FinalRange`, `LastPacketDuration` and `SetGain` (Q8 dB, as `OPUS_SET_GAIN`). It handles:
+    - the frames of every packing (codes 0 to 3, padding);
+    - the transitions between modes, with their redundant CELT frames and the cross-fade of `smooth_fade`;
+    - the end band of each bandwidth;
+    - a lost packet (`nil`), concealed by SILK or CELT, whichever decoded last;
+    - in-band FEC: `DecodeFEC` decodes a lost packet from the LBRR data of the next one, as `opus_decode` with `decode_fec` does.
+  - **No allocations.** A decoded, concealed or recovered packet allocates nothing.
+  - `PacketHasLBRR` (`opus_packet_has_lbrr`) tells whether a packet carries FEC data.
+- **Files:**
+  - `audio/internal/opus/{silk_math,silk_indices,silk_nlsf,silk_core,silk_plc,silk_resampler,silk_decoder,silk_tables_gen,decoder,packet}.go` and their tests;
+  - `audio/internal/opus/internal/genplcref` and `audio/internal/opus/testdata/{plc*,fec-speech-*}`;
+  - `cmd/glutter-gen/internal/opustables`;
+  - `CLAUDE.md`.
+- **Tests:**
+  - `TestVectorsPassOpusCompare`: all twelve vectors of RFC 8251, in mono and in stereo, pass `opus_compare` with qualities from 96 to 100 %, and every packet ends at the encoder's final range.
+  - `TestDecoderConcealsAsLibopus`: eight cases against libopus's samples, all equal:
+    - concealment in CELT (vector 1, mono and stereo);
+    - concealment in SILK (vector 2, mono; vector 5, stereo);
+    - concealment in the hybrid mode (vector 10, from packet 955);
+    - concealment across SILK's stereo (vector 12, from packet 380);
+    - FEC (`fec-speech-mono` and `fec-speech-stereo`): one second of speech-like sound that libopus's encoder makes with in-band FEC at 16 kbit/s a channel and 25 % loss. The packets recovered from the next packet's LBRR data equal libopus's (7 in mono, 4 in stereo).
+    The reference comes from `go generate ./audio/internal/opus`: `genplcref` now builds libopus's encoder too, and encodes the two FEC streams.
+  - `TestDecoderConcealsLostPackets`: patterns of loss across modes. The output stays finite, and the final range returns.
+  - `TestDecodeAllocatesNothing`, `TestPacketHasLBRR`, `TestDecoderSetGain`.
+  - `TestDecoderErrors`: the routes of `OpusPacketInvalid` (with its `reason`) through `Decode` and `DecodeFEC`, and of `OpusDecoderInvalid`.
+  - `FuzzDecodePacket` (it never panics, and `n` never exceeds `out`).
+  - `opustables`: the SILK tables, the refusal of a table with no numbers, and the routes.
+  - `BenchmarkDecode` on this machine (Ryzen 9 6900HX), with 0 allocations; the ranges depend on the machine's load:
+    - CELT (vector 1): 115 to 270 times real time;
+    - SILK (vector 2): 300 to 650 times real time;
+    - hybrid (vector 10): 120 to 290 times real time.
+- **Checks:** every suite of rule 8, run one after another on this branch ✅: gofmt, `go vet`, golangci-lint, apicheck, errcheck, uintptrcheck, the race tests in both modes, the build and tests with `CGO_ENABLED=0`, the web's build, vet and Node tests in both modes, `scripts/check-android.sh`, the Windows builds (amd64, arm64), vet and the four lint runs, `scripts/test-windows.sh` in both modes, and the benchmark.
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - **FEC streams.** No vector of RFC 8251 carries LBRR data. So that FEC is still tested against libopus, `genplcref` encodes two streams with libopus's encoder.
+  - **The output.** Like `opus_decode_float`, the decoder gives float samples with no soft clipping (`opus_pcm_soft_clip` is for 16-bit output). It decodes at 48 kHz only, which is what Ogg Opus asks for; the device's stream resamples.
+  - **Additions beyond the plan.** `DecodeFEC`, `SetGain` and `PacketHasLBRR` were not in the plan. Ogg Opus needs the output gain of `OpusHead` (82.3), and a stream player may use FEC.
+  - **A constant.** `SILK_FIX_CONST(0.99, 16)` is 64881. A first value of 64880 moved one sample of SILK's concealment by one step. Every constant written by hand from a `SILK_FIX_CONST` is now checked against its formula.

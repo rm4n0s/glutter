@@ -72,25 +72,30 @@ static const opus_val16 window120[120] = {
 	}
 }
 
-// TestGeneratedTablesAreCurrent generates the tables from reference/opus and compares them with audio/internal/opus/tables_gen.go.
+// TestGeneratedTablesAreCurrent generates the tables from reference/opus and compares them with audio/internal/opus/tables_gen.go
+// and silk_tables_gen.go.
 func TestGeneratedTablesAreCurrent(t *testing.T) {
 	ref := referenceDir(t)
 	out := t.TempDir()
 	if err := Run([]string{"-reference", ref, "-out", out}); err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile(filepath.Join(out, "tables_gen.go"))
-	if err != nil {
-		t.Fatal(err)
+	var got []byte
+	for _, name := range []string{"tables_gen.go", "silk_tables_gen.go"} {
+		code, err := os.ReadFile(filepath.Join(out, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile(filepath.Join("..", "..", "..", "..", defaultOutDir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(code, want) {
+			t.Errorf("audio/internal/opus/%s is not what glutter-gen opustables writes: run go generate ./audio/internal/opus", name)
+		}
+		got = append(got, code...)
 	}
-	want, err := os.ReadFile(filepath.Join("..", "..", "..", "..", defaultOutDir, "tables_gen.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(got, want) {
-		t.Error("audio/internal/opus/tables_gen.go is not what glutter-gen opustables writes: run go generate ./audio/internal/opus")
-	}
-	for _, want := range []string{"var eband5ms = [22]int16{", "var window120 = [120]float32{", "var fftTwiddles480 = [480]kissCpx{",
+	for _, want := range []string{"var eband5ms = [22]int16{", "var window120 = [120]float32{", "var fftTwiddles480 = [480]kissCpx{", "var silkResamplerFracFIR12 = [48]int16{",
 		"{nfft: 480, scale: 0.0020833334, shift: -1, factors: [16]int16{5, 96, 3, 32, 4, 8, 2, 4, 4, 1, 0, 0, 0, 0, 0, 0}, bitrev: fftBitrev480[:]},"} {
 		if !strings.Contains(string(got), want) {
 			t.Errorf("the tables lack %q", want)
@@ -100,8 +105,8 @@ func TestGeneratedTablesAreCurrent(t *testing.T) {
 
 func TestRunErrorsHaveTheirRoutes(t *testing.T) {
 	missingTables := t.TempDir()
-	for _, f := range []string{"celt/modes.c", "celt/quant_bands.c", "celt/static_modes_float.h"} {
-		path := filepath.Join(missingTables, f)
+	for _, tb := range append(append([]table{}, tables...), silkTables...) {
+		path := filepath.Join(missingTables, tb.file)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -118,7 +123,7 @@ func TestRunErrorsHaveTheirRoutes(t *testing.T) {
 		{"no reference", func(t *testing.T) []string { return []string{"-reference", t.TempDir(), "-out", t.TempDir()} },
 			"Run.OpusTablesReadFailed"},
 		{"a missing table", func(t *testing.T) []string { return []string{"-reference", missingTables, "-out", t.TempDir()} },
-			"Run->generate.OpusTablesTableMissing"},
+			"Run->generate->writeTables.OpusTablesTableMissing"},
 		{"an output directory that is missing", func(t *testing.T) []string {
 			return []string{"-reference", referenceDir(t), "-out", filepath.Join(t.TempDir(), "missing")}
 		}, "Run.OpusTablesWriteFailed"},
@@ -154,7 +159,11 @@ func TestGenerateErrorsHaveTheirRoutes(t *testing.T) {
 		{"a complex table with an odd number of values", func() map[string]string {
 			odd := strings.Replace(text, "fft_twiddles48000_960[] = {1, 2}", "fft_twiddles48000_960[] = {1, 2, 3}", 1)
 			return map[string]string{"celt/modes.c": odd, "celt/quant_bands.c": odd, "celt/static_modes_float.h": odd}
-		}, "generate.OpusTablesTableMissing"},
+		}, "generate->writeTables.OpusTablesTableMissing"},
+		{"a table of macros", func() map[string]string {
+			macros := strings.Replace(text, "eband5ms[] = {1, 2}", "eband5ms[] = {OFFSET_VL_Q10}", 1)
+			return map[string]string{"celt/modes.c": macros, "celt/quant_bands.c": macros, "celt/static_modes_float.h": macros}
+		}, "generate->writeTables.OpusTablesTableMissing"},
 		{"a value that is no Go number", func() map[string]string {
 			bad := strings.Replace(text, "eband5ms[] = {1, 2}", "eband5ms[] = {08}", 1)
 			state := ""
