@@ -6,11 +6,14 @@ import (
 	"github.com/rm4n0s/glutter/internal/issues/hiddenrun"
 	"github.com/rm4n0s/glutter/internal/issues/trayrun"
 	m "github.com/rm4n0s/glutter/material"
+	"time"
 )
 
 // probe is what the app tells the driver: the context of the page, from which package desktop is called.
 type probe struct {
-	// ready is closed when the app has been built.
+	// ready is closed after the first frame of the app, when its tree is laid out: a browser that
+	// has just started gives its first animation frame late, and the input that came before it
+	// would be handled before the first layout.
 	ready chan struct{}
 	// bc is a context below the View, and binding the widgets binding, whose UI thread runs the callbacks.
 	bc      m.BuildContext
@@ -55,7 +58,7 @@ func (s *homeState) Build(bc m.BuildContext) m.Widget {
 	if p.bc == nil {
 		p.bc = bc
 		p.binding = m.WidgetsBindingOf(bc)
-		close(p.ready)
+		p.binding.Scheduler().AddPostFrameCallback(func(time.Duration) { close(p.ready) })
 	}
 	return m.NewScaffold(m.ScaffoldOpts{Body: s.Widget().r.Wrap(s.Widget().h.Wrap(m.NewCenter(m.NewText("Desktop services"))))})
 }

@@ -4,6 +4,7 @@ package main
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/rm4n0s/glutter/foundation"
 	m "github.com/rm4n0s/glutter/material"
@@ -12,6 +13,9 @@ import (
 
 // probe is what the app tells the driver, and the way the driver reaches the UI goroutine.
 type probe struct {
+	// ready is closed after the first frame of the app, when its tree is laid out: a browser that
+	// has just started gives its first animation frame late, and the input that came before it
+	// would be handled before the first layout.
 	ready   chan struct{}
 	post    func(func())
 	binding *m.WidgetsBinding
@@ -87,7 +91,7 @@ func (s *padPageState) Build(bc m.BuildContext) m.Widget {
 	if p.binding == nil {
 		p.binding = m.WidgetsBindingOf(bc)
 		p.post = p.binding.Post
-		close(p.ready)
+		p.binding.Scheduler().AddPostFrameCallback(func(time.Duration) { close(p.ready) })
 	}
 	button := func(i int) m.Widget {
 		return m.NewElevatedButton(func() { s.SetState(func() { p.counts[i]++ }) },

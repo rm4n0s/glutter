@@ -95,10 +95,10 @@ func TestChooserKeepsARendererWhoseDeviceIsComing(t *testing.T) {
 	}{
 		{name: "the device comes", errs: []error{pendingDevice(), pendingDevice()}, draws: 3,
 			wantErrs: []string{"pending", "pending", ""}, wantName: "a: device of vulkan"},
-		{name: "the device fails", errs: []error{pendingDevice(), errors.New("NoDevice", "the device did not come")}, draws: 2,
+		{name: "the device fails", errs: []error{pendingDevice(), errors.New(tagNoDevice, "the device did not come")}, draws: 2,
 			wantErrs: []string{"pending", ""}, wantMade: "b", wantRenew: 1, wantClose: 1, wantName: "b: device of gles"},
-		{name: "asked for by name", want: "vulkan", errs: []error{pendingDevice(), errors.New("NoDevice", "the device did not come")}, draws: 2,
-			wantErrs: []string{"pending", "NoDevice"}, wantClose: 1},
+		{name: "asked for by name", want: "vulkan", errs: []error{pendingDevice(), errors.New(tagNoDevice, "the device did not come")}, draws: 2,
+			wantErrs: []string{"pending", tagNoDevice}, wantClose: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -199,3 +199,6 @@ func TestRunWaitsForTheDeviceOfTheFirstFrame(t *testing.T) {
 		t.Errorf("the renderer drew %d frames, want 2", n)
 	}
 }
+
+// tagNoDevice is the tag of the device that did not come, in the tests of this file.
+const tagNoDevice = "NoDevice"

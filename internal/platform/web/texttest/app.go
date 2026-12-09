@@ -4,6 +4,7 @@ package main
 
 import (
 	m "github.com/rm4n0s/glutter/material"
+	"time"
 )
 
 // The layout, in CSS pixels of the 480x640 viewport the tests give: the single-line field is the first in a
@@ -12,7 +13,9 @@ const singleX, singleY = 240.0, 44.0
 
 // probe is what the app tells the driver, and the way the driver reaches the UI goroutine.
 type probe struct {
-	// ready is closed when the app has been built.
+	// ready is closed after the first frame of the app, when its tree is laid out: a browser that
+	// has just started gives its first animation frame late, and the input that came before it
+	// would be handled before the first layout.
 	ready chan struct{}
 	// post runs a function on the UI goroutine.
 	post func(func())
@@ -77,7 +80,7 @@ func (s *textPageState) Build(bc m.BuildContext) m.Widget {
 	if p.binding == nil {
 		p.binding = m.WidgetsBindingOf(bc)
 		p.post = p.binding.Post
-		close(p.ready)
+		p.binding.Scheduler().AddPostFrameCallback(func(time.Duration) { close(p.ready) })
 	}
 	gap := m.NewSizedBox(nil, m.SizedBoxOpts{Height: m.Some(16.0)})
 	return m.NewScaffold(m.ScaffoldOpts{

@@ -4,6 +4,7 @@ package main
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/gestures"
@@ -27,7 +28,9 @@ const (
 
 // probe is what the app tells the driver, and the way the driver reaches the UI goroutine.
 type probe struct {
-	// ready is closed when the app has been built.
+	// ready is closed after the first frame of the app, when its tree is laid out: a browser that
+	// has just started gives its first animation frame late, and the input that came before it
+	// would be handled before the first layout.
 	ready chan struct{}
 	// post runs a function on the UI goroutine.
 	post func(func())
@@ -106,7 +109,7 @@ func (s *inputPageState) Build(bc m.BuildContext) m.Widget {
 		p.binding = m.WidgetsBindingOf(bc)
 		p.view = m.ViewOf(bc)
 		p.post = p.binding.Post
-		close(p.ready)
+		p.binding.Scheduler().AddPostFrameCallback(func(time.Duration) { close(p.ready) })
 	}
 	list := m.NewListViewBuilder(func(bc m.BuildContext, i int) m.Widget {
 		if i >= rows {
