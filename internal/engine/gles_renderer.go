@@ -124,8 +124,9 @@ func (r *glesRenderer) Draw(h gpu.SurfaceHandle, width, height int, scene *ui.Sc
 		if r.redraw != nil {
 			opts.OnContextRestored = func() { r.redraw(h) }
 		}
+		opts.Textures = r.gpuTextures // the sources of frames of package video draw without a GPUDevice
 		if r.name == "webgl" {
-			opts.GPUDevice, opts.OnDevice, opts.Textures, opts.Log = true, r.gpuEvent, r.gpuTextures, r.log
+			opts.GPUDevice, opts.OnDevice, opts.Log = true, r.gpuEvent, r.log
 			if post := r.post; post != nil {
 				// A timer's goroutine never runs fn: only the UI thread touches GL.
 				opts.Soon = func(fn func()) { time.AfterFunc(soonDelay, func() { post(fn) }) }

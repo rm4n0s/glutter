@@ -1456,7 +1456,7 @@ func (h *handler) draw(w *window, scene *ui.Scene) error {
 	if err == nil {
 		h.noteFrame()
 		h.armGiveBack()
-		if !h.texturesLogged && scene.HasTexture() && !h.gpu.hasDevice() {
+		if !h.texturesLogged && scene.HasTexture() && !h.gpu.hasDevice() && (h.gpu.textures == nil || h.gpu.textures.FrameSources() == 0) {
 			h.texturesLogged = true
 			h.log.Info("a texture layer draws nothing: the renderer has no GPU textures; they need the Vulkan, WebGPU, Direct3D 12 or Metal renderer, or WebGL 2 with float color targets")
 		}

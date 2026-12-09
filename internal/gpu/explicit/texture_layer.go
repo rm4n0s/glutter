@@ -38,7 +38,12 @@ func (s *shapeContext) texture(l *ui.TextureLayer) (bool, error) {
 	}
 	tex, ok := b.textures.Lookup(b.dev, l.TextureID)
 	if !ok {
-		b.logTextureOnce(l.TextureID, "the texture is not registered")
+		if frame, ok := b.textures.ExternalFrame(l.TextureID); ok {
+			return s.frameTexture(l, frame)
+		}
+		if !b.textures.IsFrameSource(l.TextureID) { // a source without a frame yet draws nothing, and is no mistake
+			b.logTextureOnce(l.TextureID, "the texture is not registered")
+		}
 		return true, nil
 	}
 	d := tex.Desc()
@@ -58,13 +63,35 @@ func (s *shapeContext) texture(l *ui.TextureLayer) (bool, error) {
 	if l.Width <= 0 || l.Height <= 0 {
 		return true, nil
 	}
+	s.drawTextureLayer(l, &imageEntry{tex: tex, w: d.Width, h: d.Height, levels: d.MipLevels}, linear)
+	return true, nil
+}
+
+// frameTexture draws a texture layer that names a source of frames (a player of package video, step 84.1): its newest
+// frame, written into the source's texture when it changed, drawn as the texture of a layer is. A source without a
+// frame yet draws nothing.
+func (s *shapeContext) frameTexture(l *ui.TextureLayer, frame *ui.Image) (bool, error) {
+	if l.Width <= 0 || l.Height <= 0 || frame.Width() == 0 || frame.Height() == 0 {
+		return true, nil
+	}
+	entry, err := s.b.res.frameTexture(l.TextureID, frame)
+	if err != nil {
+		return false, err
+	}
+	s.drawTextureLayer(l, entry, false)
+	return true, nil
+}
+
+// drawTextureLayer draws the texture of the entry into the layer's rectangle, premultiplied, with the layer's filter
+// quality; linear says that it holds linear values, which the shader encodes.
+func (s *shapeContext) drawTextureLayer(l *ui.TextureLayer, entry *imageEntry, linear bool) {
+	b := s.b
 	var info paintInfo
 	var sp gpu.PaintSpec
 	b.setBlend(&info, &sp, ui.BlendModeSrcOver)
 	info.color = [4]float32{1, 1, 1, 1}
 	info.aa = true
 	info.spec = b.intern(&sp)
-	entry := &imageEntry{tex: tex, w: d.Width, h: d.Height, levels: d.MipLevels}
 	paint := ui.NewPaint()
 	paint.SetFilterQuality(l.FilterQuality)
 	enc := s.imageEncoder(info, entry, paint)
@@ -75,7 +102,6 @@ func (s *shapeContext) texture(l *ui.TextureLayer) (bool, error) {
 			emit(in, covers)
 		}
 	}
-	enc.Rect(d.Width, d.Height, ui.NewRectFromLTWH(0, 0, float64(d.Width), float64(d.Height)),
+	enc.Rect(entry.w, entry.h, ui.NewRectFromLTWH(0, 0, float64(entry.w), float64(entry.h)),
 		ui.NewRectFromLTWH(l.Offset.Dx, l.Offset.Dy, l.Width, l.Height))
-	return true, nil
 }

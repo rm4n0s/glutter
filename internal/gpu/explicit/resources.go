@@ -30,6 +30,10 @@ type resources struct {
 	// still to be made by the downsampling pass.
 	mips []*imageEntry
 
+	// frames are the textures of the sources of frames (the players of package video), by texture id: one texture for
+	// each source, written again when its frame changes.
+	frames map[int64]*frameEntry
+
 	white Texture // a 1x1 R8 texture of 255, for draws without a clip mask
 	clear Texture // a 1x1 RGBA texture of transparent black, for the image and destination bindings a draw does not use
 
@@ -54,12 +58,19 @@ type imageEntry struct {
 	lastUsed uint64
 }
 
+// frameEntry is the texture of a source of frames, and the frame it holds.
+type frameEntry struct {
+	imageEntry
+	frame *ui.Image
+}
+
 func newResources(dev Device) (*resources, error) {
 	r := &resources{
 		dev:       dev,
 		masks:     gpu.NewMaskCache(gpu.AtlasPageSize, gpu.AtlasMaxPages, gpu.AtlasFramePages),
 		clipMasks: map[uint64]*clipMask{},
 		images:    map[gpu.ImageKey]*imageEntry{},
+		frames:    map[int64]*frameEntry{},
 	}
 	r.masks.Rasterize = func(op ui.DisplayOp, m *ui.Matrix4, area image.Rectangle) (image.Rectangle, []float32) {
 		mask, _ := soft.OpMask(op, m, area)
@@ -132,6 +143,11 @@ func (r *resources) endFrame() {
 			break
 		}
 	}
+	for id, e := range r.frames {
+		if r.frame-e.lastUsed > gpu.IdleFrames {
+			r.dropFrame(id, e)
+		}
+	}
 }
 
 // release destroys every texture. The device is closed after it.
@@ -141,6 +157,9 @@ func (r *resources) release() {
 	}
 	for k, e := range r.images {
 		r.dropImage(k, e)
+	}
+	for id, e := range r.frames {
+		r.dropFrame(id, e)
 	}
 	for _, p := range r.pages {
 		if p != nil {
@@ -291,4 +310,40 @@ func (r *resources) dropOldestImage() bool {
 	}
 	r.dropImage(oldestKey, oldest)
 	return true
+}
+
+// frameTexture returns the texture of the source of frames with the id, holding the frame: the texture is made the first
+// time and again when the frame's size changes, and written when the frame is not the one it holds. It has one level:
+// a video is drawn near its size.
+func (r *resources) frameTexture(id int64, frame *ui.Image) (*imageEntry, error) {
+	w, h := frame.Width(), frame.Height()
+	e, ok := r.frames[id]
+	if ok && (e.w != w || e.h != h) {
+		r.dropFrame(id, e)
+		ok = false
+	}
+	if !ok {
+		if limit := r.dev.Limits().MaxTextureSize; w > limit || h > limit {
+			return nil, errors.New(TagGPUImageTooLarge, "the frame is larger than the textures of the device", "width", w, "height", h, "limit", limit)
+		}
+		tex, err := r.dev.NewTexture(TextureDesc{Width: w, Height: h, Format: TextureFormatRGBA8Unorm, MipLevels: 1, Usage: TextureSampled})
+		if err != nil {
+			return nil, err
+		}
+		e = &frameEntry{imageEntry: imageEntry{tex: tex, w: w, h: h, levels: 1, bytes: w * h * 4}}
+		r.frames[id] = e
+	}
+	e.lastUsed = r.frame
+	if e.frame != frame {
+		r.dev.WriteTexture(e.tex, 0, image.Rect(0, 0, w, h), frame.Pixels(), w*4)
+		r.imagesUploaded++
+		e.frame = frame
+	}
+	return &e.imageEntry, nil
+}
+
+// dropFrame destroys the texture of a source of frames.
+func (r *resources) dropFrame(id int64, e *frameEntry) {
+	e.tex.Destroy()
+	delete(r.frames, id)
 }

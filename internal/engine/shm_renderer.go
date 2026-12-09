@@ -22,6 +22,8 @@ type shmRenderer struct {
 	announced bool
 	// target is the first window's target, which may say how it sends its pixels (pixelPather).
 	target gpu.PixelTarget
+	// frames gives the frames of package video's players (Config.frames); nil in tests that have none.
+	frames gpu.ExternalFrames
 }
 
 // pixelPather is a gpu.PixelTarget that can say how its pixels reach the display server: "MIT-SHM"
@@ -52,7 +54,7 @@ func (r *shmRenderer) Describe() string {
 
 func (r *shmRenderer) Draw(h gpu.SurfaceHandle, width, height int, scene *ui.Scene, capture bool) (*image.RGBA, error) {
 	if r.renderer == nil {
-		r.renderer = shmwindow.NewRenderer(r.targets, shmwindow.Options{Background: ui.NewColor(developmentColor)})
+		r.renderer = shmwindow.NewRenderer(r.targets, shmwindow.Options{Background: ui.NewColor(developmentColor), Frames: r.frames})
 	}
 	surface, ok := r.surfaces[h]
 	if !ok {

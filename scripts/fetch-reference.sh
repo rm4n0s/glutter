@@ -63,12 +63,12 @@ CUPERTINO_ICONS_DIR="$REF/cupertino_icons"
 CUPERTINO_ICONS_COMMIT="59b7e185598c193e1b86d2f221ff47ac6d7725f5"
 CUPERTINO_ICONS_PATHS=(third_party/packages/cupertino_icons)
 
-# flutter/packages (BSD-3-Clause), the reference of the packages pathprovider and prefs (SPEC §20, steps 80.1 and 80.2):
-# path_provider and shared_preferences, with their platform packages. The pin is the commit of cupertino_icons'.
+# flutter/packages (BSD-3-Clause), the reference of the packages pathprovider, prefs and video (SPEC §20, steps 80.1, 80.2 and 84.1):
+# path_provider, shared_preferences and video_player, with their platform packages. The pin is the commit of cupertino_icons'.
 FLUTTER_PACKAGES_URL="https://github.com/flutter/packages"
 FLUTTER_PACKAGES_DIR="$REF/flutter_packages"
 FLUTTER_PACKAGES_COMMIT="59b7e185598c193e1b86d2f221ff47ac6d7725f5"
-FLUTTER_PACKAGES_PATHS=(packages/path_provider packages/shared_preferences)
+FLUTTER_PACKAGES_PATHS=(packages/path_provider packages/shared_preferences packages/video_player)
 
 # flutter_secure_storage (BSD-3-Clause), the reference of the package securestorage (SPEC §20, step 81.1): its API names and its
 # platform packages, at the release tag pinned below.
@@ -227,6 +227,7 @@ write_flutter_packages_version() {
     echo "flutter_packages_date=$(commit_date "$FLUTTER_PACKAGES_DIR")"
     echo "path_provider_version=$(sed -n 's/^version: *//p' "$FLUTTER_PACKAGES_DIR/packages/path_provider/path_provider/pubspec.yaml" | head -n 1)"
     echo "shared_preferences_version=$(sed -n 's/^version: *//p' "$FLUTTER_PACKAGES_DIR/packages/shared_preferences/shared_preferences/pubspec.yaml" | head -n 1)"
+    echo "video_player_version=$(sed -n 's/^version: *//p' "$FLUTTER_PACKAGES_DIR/packages/video_player/video_player/pubspec.yaml" | head -n 1)"
   } >>"$VERSION_FILE"
 }
 

@@ -29,12 +29,17 @@ type Options struct {
 	// Background is what shows where the scene draws nothing. A window of Windows is opaque here,
 	// so only the color's red, green and blue count; the zero value is black.
 	Background ui.Color
+	// Frames gives the frames of the texture layers that show sources of frames (package video, step 84.1), which
+	// soft draws as images; nil draws no texture layer.
+	Frames gpu.ExternalFrames
 }
 
 // Renderer is a gpu.Renderer that draws with soft and presents through a Presenter.
 //
 // Flutter: shell/platform/windows/compositor_software.cc CompositorSoftware
 type Renderer struct {
+	// frames gives the frames of the sources of frames (Options.Frames).
+	frames  gpu.ExternalFrames
 	present Presenter
 	bg      [3]uint8
 	closed  bool
@@ -63,7 +68,9 @@ func NewRenderer(p Presenter, opts ...Options) *Renderer {
 	default:
 		panic(errors.New(tagMultipleOptions, "NewRenderer takes at most one Options value", "count", len(opts)))
 	}
-	return &Renderer{present: p, bg: [3]uint8{uint8(o.Background.Red()), uint8(o.Background.Green()), uint8(o.Background.Blue())}, cache: soft.NewCache()}
+	r := &Renderer{present: p, bg: [3]uint8{uint8(o.Background.Red()), uint8(o.Background.Green()), uint8(o.Background.Blue())}, cache: soft.NewCache(), frames: o.Frames}
+	r.cache.SetFrames(o.Frames)
+	return r
 }
 
 // surface is the surface of one window. It tracks what each frame changed from the one before.
@@ -102,7 +109,7 @@ func (r *Renderer) Attach(h gpu.SurfaceHandle) (gpu.Surface, error) {
 	if h.Kind != gpu.SurfaceKindWin32 || h.Window == 0 {
 		return nil, errors.New(tagSurfaceKindUnsupported, "gdiwindow draws into the window of a Win32 surface only", "kind", string(h.Kind))
 	}
-	return &surface{r: r, h: h, tracker: gpu.NewDamageTracker()}, nil
+	return &surface{r: r, h: h, tracker: r.newTracker()}, nil
 }
 
 // Invalidate says that the window of the surface lost its content, so that the next frame is
@@ -210,3 +217,13 @@ const (
 	tagSurfaceInvalid         = "SurfaceInvalid"
 	tagSurfaceKindUnsupported = "SurfaceKindUnsupported"
 )
+
+// newTracker makes the damage tracker of a surface, which hashes the versions of the sources of frames, so that a new frame
+// of a video damages its layer.
+func (r *Renderer) newTracker() *gpu.DamageTracker {
+	t := gpu.NewDamageTracker()
+	if r.frames != nil {
+		t.TextureVersion = r.frames.Version
+	}
+	return t
+}

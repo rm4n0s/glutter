@@ -71,7 +71,8 @@ type RendererOpts struct {
 	// the UI thread, as explicit.RendererOpts.OnDevice is.
 	OnDevice func(explicit.DeviceEvent)
 	// Textures are the textures that texture layers show (SPEC §27.4); a texture layer draws one of the
-	// renderer's GPUDevice. Nil when the app has none.
+	// renderer's GPUDevice, or the newest frame of a source of frames (package video, step 84.1), which needs no
+	// GPUDevice. Nil when the app has none.
 	Textures *explicit.TextureRegistry
 	// Soon runs fn on the UI thread a little later; it is given to the GPUDevice (GPUDeviceOpts.Soon).
 	Soon func(fn func())

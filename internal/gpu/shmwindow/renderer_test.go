@@ -3,6 +3,7 @@ package shmwindow
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"testing"
 
 	"github.com/rm4n0s/errors"
@@ -427,3 +428,72 @@ func (wrongSizeTarget) PresentPixels([]image.Rectangle) error { return nil }
 
 // tagTestTargetFailed is the tag of the error that the fake target makes.
 const tagTestTargetFailed = "TestTargetFailed"
+
+// testFrames is a gpu.ExternalFrames of one source of frames, id 7.
+type testFrames struct {
+	frame   *ui.Image
+	version uint64
+}
+
+func (f *testFrames) ExternalFrame(id int64) (*ui.Image, bool) {
+	return f.frame, id == 7 && f.frame != nil
+}
+
+func (f *testFrames) Version(id int64) uint64 {
+	if id != 7 {
+		return 0
+	}
+	return f.version
+}
+
+// solid is a frame of 4x4 pixels of one color.
+func solid(r, g, b byte) *ui.Image {
+	pix := make([]byte, 4*4*4)
+	for i := 0; i < len(pix); i += 4 {
+		pix[i], pix[i+1], pix[i+2], pix[i+3] = r, g, b, 255
+	}
+	return ui.NewImageFromRGBA(pix, 4, 4)
+}
+
+// TestANewFrameOfASourceRedrawsItsLayer: a window that shows a source of frames (package video, step 84.1) draws its frame,
+// and a new frame, whose version changes, damages the layer and is shown, while a frame of the same scene without a new
+// frame presents no damage.
+func TestANewFrameOfASourceRedrawsItsLayer(t *testing.T) {
+	target := newFakeTarget(2)
+	frames := &testFrames{frame: solid(255, 0, 0), version: 1}
+	r := NewRenderer(func(gpu.SurfaceHandle) (gpu.PixelTarget, bool) { return target, true }, Options{Background: ui.NewColor(bgColor), Frames: frames})
+	s, err := r.Attach(wayland)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scene := func() *ui.Scene {
+		b := ui.NewSceneBuilder()
+		b.AddTexture(7, ui.AddTextureOpts{Offset: ui.Offset{Dx: 8, Dy: 8}, Width: 32, Height: 32})
+		return b.Build()
+	}
+	steps := []struct {
+		name       string
+		frame      *ui.Image
+		want       color.RGBA
+		wantDamage bool
+	}{
+		{"the first frame", nil, color.RGBA{R: 255, A: 255}, true},
+		{"no new frame", nil, color.RGBA{R: 255, A: 255}, false},
+		{"a new frame", solid(0, 0, 255), color.RGBA{B: 255, A: 255}, true},
+	}
+	for _, st := range steps {
+		if st.frame != nil {
+			frames.frame = st.frame
+			frames.version++
+		}
+		if err := r.Render(s, scene(), ui.Size{Width: 64, Height: 64}, 1); err != nil {
+			t.Fatal(err)
+		}
+		if got := target.shownImage().RGBAAt(24, 24); got != st.want {
+			t.Errorf("%s: the window shows %v, want %v", st.name, got, st.want)
+		}
+		if last := target.damages[len(target.damages)-1]; (len(last) != 0) != st.wantDamage {
+			t.Errorf("%s: damage %v, want some: %v", st.name, last, st.wantDamage)
+		}
+	}
+}

@@ -170,6 +170,7 @@ Glutter is a GUI toolkit for Go that reproduces Flutter's framework API on its o
 | D41 | **MP3 and Ogg Vorbis are read by decoders of Glutter's own, plain Go ported from `dr_mp3.h` (dr_libs, public domain or MIT-0) and `stb_vorbis.c` (stb, public domain or MIT), with no C library on any platform (1.23); Ogg Opus too, from libopus's floating-point decoder (BSD-3-Clause; 1.26)**, and a sound file is played as it is read (`Device.Play`, `audio.Decoder`) | The owner asked on 2026-12-08 for MP3 and Ogg. A system decoder differs on each platform (Android's MediaCodec, Windows's Media Foundation, the browser's `decodeAudioData`, which only decodes whole files and on the UI goroutine), and purego to a C library would add a library to ship on Windows and Android; ported C code of the public domain is the same on each, testable anywhere, and a WebAssembly build keeps its rule of standard Go only. Measured in step 78.4 (docs/PERFORMANCE.md): 286 to 623 times real time natively, 92 and 141 in Chromium, 223 and 149 on the Android emulator, and 28 for the slowest file under Node; a steady playback of an Ogg file takes about 4% of a core for the whole app on Linux, and a stream keeps a quarter of a second decoded ahead (and an Ogg decoder 128 KB of the file), where a whole song would be tens of MB. A steady playback allocates nothing. Opus is M82. |
 | D42 | **The folders and the settings of an app (1.24) are kept where Flutter's `path_provider` and `shared_preferences` keep them on each platform, with those plugins' API names, in two packages of Glutter's (`pathprovider`, `prefs`)** | Decided on 2026-12-08 by the owner, who asked for what Flutter's two most used plugins give, which each of the owner's apps wrote for itself. Keeping the data where the plugin of each platform keeps it (XDG and `shared_preferences.json` on Linux, the known folders and the same file on Windows, the app's `Context` and the `SharedPreferences` `FlutterSharedPreferences` on Android, `localStorage` on the web; `NSFileManager` and `NSUserDefaults` on Apple's systems, M85) lets an app ported from Flutter read the settings its users already have. Every key is stored with the prefix `flutter.` of the `SharedPreferences` class, which most Flutter apps use, on every platform (§12.10). Rejected: a format and folders of Glutter's own (one file on every platform), which would lose a ported app's settings; and the Flutter plugins' `SharedPreferencesAsync` keys without a prefix, which few apps have written. §32 |
 | D43 | **Secrets and passwords (1.25) are kept in each system's own secret store, used the standard way, with the API of Flutter's `flutter_secure_storage` and a layer of credentials, in a package of Glutter's (`securestorage`); no secret falls back to a plain file** | Decided on 2026-12-08 by the owner, who asked for the CRUD of usernames and passwords kept where each system keeps secrets. The stores: the Secret Service on Linux (over godbus with an encrypted session, no libsecret), Credential Manager on Windows (not files encrypted with DPAPI), a key of the Android Keystore on Android, the Keychain on Apple's systems (M86). Items are kept the way each system's tools show them (Seahorse, KWallet's manager, Credential Manager, Keychain Access), not in the formats `flutter_secure_storage` wrote, which change between its versions. The web has no store: `PasswordCredential` is Chromium's only and fills login forms, and a WebCrypto key kept by a page protects nothing from the page's own scripts, so every call fails with `SecureStorageUnavailable`, as it does in a Linux session without a Secret Service. Rejected: a file encrypted with a key of Glutter's (it protects nothing that the store of the system does not, and it is not where the user looks for the secrets); a fallback to a plain file. §33 |
+| D44 | **Video (1.28) is decoded and its sound played by each platform's own player (GStreamer on Linux, the `<video>` element in a browser, `MediaPlayer` on Android, Media Foundation on Windows, AVFoundation on Apple's), with the API of Flutter's `video_player` in a package of Glutter's (`video`); the frames reach the renderer as the frames of a texture layer, which every renderer draws** | Decided on 2026-12-08 by the owner, who asked for video. A decoder of H.264, VP9 or AV1 in plain Go is not realistic (each needs a hardware decoder or years of work), so which codecs play depends on the platform (§34.3); the sound goes through the player too, which keeps it in step with the picture. No new Go dependency: the players are system libraries and APIs, called as the rest of each platform is |
 
 ## 5. Size estimate
 
@@ -2276,6 +2277,12 @@ Flutter's `assert` checks become checks that exist only in debug builds (`founda
 | `SharedPreferencesWithCache` on a key outside its allow list throws `ArgumentError` | it panics with the tag `PrefsKeyNotAllowed` | a programmer error (§14) |
 | `FlutterSecureStorage.read` returns `null` for a key without a value | `securestorage.SecureStorage.Read` returns the value, `ok` false and no error | a Go string has no `null` (step 81.1) |
 | `flutter_secure_storage` keeps the values of an app in a format of its own on each platform (one encrypted JSON blob in libsecret on Linux, files encrypted with DPAPI on Windows) | `securestorage` keeps one item for each value in the system's store, used the standard way, and adds credentials (a service, a username and a password); `ReadAll` and `DeleteAll` touch the values and not the credentials | the owner's choice of 2026-12-08 (M81): the system's own tools show the items, and the plugin's formats change between its versions |
+| `VideoPlayerController.initialize()` takes nothing and returns a `Future<void>`; the controller finds the platform through a global instance | `Initialize(bc)` returns a `<-chan error` that gets one value; the `BuildContext` gives the platform's player and the app's asset bundle | no global platform, and futures are channels (§12.6; step 84.1) |
+| `VideoPlayerController.position` is a `Future<Duration?>`; the controller polls it every 100 ms while it plays | `Position()` returns the player's time and `ok`; the value's position follows the time of each frame the player gives (and the seeks) | no futures; a frame says its time, so no timer is needed (step 84.1) |
+| `VideoPlayerController.file` takes a `dart:io` `File` and its `dataSource` is a `file://` URI; the `closedCaptionFile` argument is a `Future<ClosedCaptionFile>` | `NewVideoPlayerControllerFile(path)` takes the path, made absolute, which is the data source; `ClosedCaptionFile` is the parsed file | Go has no `File` type of its own here, and no futures (step 84.1) |
+| `VideoPlayerValue` has `copyWith`, `preventsDisplaySleepDuringVideoPlayback`, and `errorDescription` only; `VideoPlayerController` has the audio and video tracks, `contentUri`, the format hint, the view type and the web options | a `VideoPlayerValue` is a Go struct that is copied and changed; it also has `Err`, the error with its tag; the tracks, `contentUri`, the hint, the view type, the web options and the display sleep are not ported | a Go struct copies itself; the errors keep their tags (§14.4); the rest is per platform and not asked for (step 84.1) |
+| `setPlaybackSpeed` throws `ArgumentError` for a speed that is not above 0; `SubRipCaptionFile` throws `FormatException` for a caption number that is not a number | `SetPlaybackSpeed` panics with `VideoPlaybackSpeedInvalid`; `NewSubRipCaptionFile` drops that caption | a programmer error (§14); a file read at run time does not crash the app (step 84.1) |
+| `WebVTTCaptionFile` takes the text of a cue through the `html` package's parser | the markup tags are taken out and the character references decoded, twice, as Flutter's two parses do | the `html` package is not a dependency (CLAUDE.md); a cue's markup is tags and references only (step 84.1) |
 
 ### 12.11 One import for apps
 
@@ -2869,7 +2876,7 @@ On the web (1.1) every example except `multiwindow` and `tray` builds and runs (
 | SDL 3 (the design of `gpu`; the gamepad mapping parser and table, the HID drivers of the pads, the audio resampler and the backends of the gamepad, audio and sensor services, ported; 1.10 and 1.11) | zlib | `third_party/sdl/LICENSE` plus a NOTICE entry; each ported file names the SDL 3 file it ports and says it is changed (SDL's license asks that altered versions be marked); no Glutter identifier uses SDL's names (D32). `reference/sdl` (git-ignored) holds the pinned release |
 | meshoptimizer (the decoders of `EXT_meshopt_compression`, ported to Go in `internal/meshopt`; 1.11) | MIT | `third_party/meshoptimizer/LICENSE` plus a NOTICE entry; each ported file names the meshoptimizer file it ports and says it is changed. `reference/meshoptimizer` (git-ignored, tag v1.3, fetched by `scripts/fetch-reference.sh`) holds the source |
 | libopus (the floating-point decoder of Opus, ported to Go in `audio/internal/opus` in 1.26: CELT, SILK, the hybrid mode, the concealment, FEC and the multistream decoder) | BSD-3-Clause (Xiph.Org and the others its license names), with the royalty-free patent licenses of Opus | `third_party/opus/LICENSE` plus a NOTICE entry; each ported file names the libopus files it ports and says it is changed. `reference/opus` (git-ignored, tag v1.6.1, fetched by `scripts/fetch-reference.sh`) holds the source, and `reference/opus_testvectors` the test vectors of RFC 8251 (checked by their SHA-256). The C compiler builds libopus only in `go generate ./audio/internal/opus`, for the reference of a test; nothing of it ships |
-| flutter/packages: path_provider and shared_preferences, with their packages for each platform (the API of `pathprovider` and `prefs` and their platform code, ported; 1.24) | BSD-3-Clause ("The Flutter Authors", 2013) | `third_party/flutter_packages/LICENSE` plus a NOTICE entry; doc comments end with `// path_provider: <file> <Name>` or `// shared_preferences: <file> <Name>`, which `glutter-gen apicheck` accepts. `reference/flutter_packages` (git-ignored, fetched by `scripts/fetch-reference.sh` at the commit of `cupertino_icons`) holds the source |
+| flutter/packages: path_provider, shared_preferences and video_player, with their packages for each platform (the API of `pathprovider` and `prefs` and their platform code, ported, 1.24; the API of `video` and its caption parsers, ported, 1.28) | BSD-3-Clause ("The Flutter Authors", 2013) | `third_party/flutter_packages/LICENSE` plus a NOTICE entry; doc comments end with `// path_provider: <file> <Name>` or `// shared_preferences: <file> <Name>`, which `glutter-gen apicheck` accepts. `reference/flutter_packages` (git-ignored, fetched by `scripts/fetch-reference.sh` at the commit of `cupertino_icons`) holds the source |
 | flutter_secure_storage (`juliansteenbakker/flutter_secure_storage`, release v10.3.4): the API of `securestorage` (its method names and their meaning; no code copied; 1.25) | BSD-3-Clause (German Saprykin, 2017) | `third_party/flutter_secure_storage/LICENSE` plus a NOTICE entry; doc comments end with `// flutter_secure_storage: <file> <Name>`, which `glutter-gen apicheck` accepts. `reference/flutter_secure_storage` (git-ignored, fetched by `scripts/fetch-reference.sh` at that tag) holds the source |
 | `libpulse`, `libasound` (1.11) | LGPL-2.1-or-later | system libraries, loaded at run time through purego (§28.4), never bundled; no code is copied |
 | `xinput1_4.dll`, `hid.dll`, the WASAPI DLLs (1.11) | Microsoft | parts of Windows, loaded from System32 at run time |
@@ -5115,3 +5122,104 @@ tested on the host over a scripted activity (the operations, the names, the answ
 `TestAndroidSecureStorageKeepsAcrossARestart` runs `examples/dev/android-secrets` on the emulator, Android 8 and 16: a value and two
 credentials written, kept across a restart, an entry that no key decrypts dropped and removed, an update and deletes, and no value in
 the clear in the file. Under Node every call of `securestorage.ForApp` is `SecureStorageUnavailable` with the platform `web`, and `TestBrowserSecureStorage` (Chromium and Firefox, the page app `internal/platform/web/secrettest`) checks the route of every call in a page and that the page's storage does not change. `examples/passwords` has widget tests over the test store. One `-run SecureStorage` selects them on every platform; the real devices are `docs/MANUAL-CHECKS.md` § 81.3.
+
+## 34. Video (`video`, 1.28)
+
+`video` plays videos (M84, D44). Its API is that of Flutter's `video_player` package (`reference/flutter_packages/packages/video_player`,
+version 2.14.1, BSD-3-Clause, §20), whose names its doc comments cite as `// video_player: <file> <Name>` (`apicheck` checks the package).
+Each platform's own player decodes the video and plays its sound; the frames reach the renderer as the frames of a texture layer.
+
+### 34.1 The API
+
+- `NewVideoPlayerControllerAsset(key, opts)` (an asset of the app's bundle, `RunAppOpts.Assets`; `Package` makes the key
+  `packages/<package>/<key>`), `NewVideoPlayerControllerNetworkURL(*url.URL, opts)` (with `HTTPHeaders`) and
+  `NewVideoPlayerControllerFile(path, opts)` (made absolute) make a `*VideoPlayerController`, which embeds
+  `foundation.ValueNotifier[VideoPlayerValue]`. The options have the `ClosedCaptionFile` and `VideoPlayerOptions`
+  (`AllowBackgroundPlayback`: without it the video pauses while the app is paused and plays again when it comes back; `MixWithOthers`,
+  which changes nothing yet).
+- `Initialize(bc)` returns a `<-chan error` that gets nil once the video is open, or the error (the value then has it). The
+  `BuildContext` gives the platform's player (`platform.VideoHost`, through `ui.PlatformDispatcher.HostAs`) and the asset bundle; an
+  asset is read on a goroutine (`errors.Async`) and its bytes go to the player (`platform.VideoSource.Data`). §12.10 lists why.
+- `Play` (from the start when the video is at its end), `Pause`, `SeekTo` (clamped), `SetLooping`, `SetVolume` (clamped to 0..1),
+  `SetPlaybackSpeed` (above 0, else a panic `VideoPlaybackSpeedInvalid`; applied only while the video plays, as Flutter does),
+  `SetCaptionOffset`, `SetClosedCaptionFile`, `Position()` (the player's time and `ok`), `PlayerID()` (`UninitializedPlayerID` until
+  the player is open) and `Dispose` (the player closed, its frames unregistered, the lifecycle observer removed). Before the video is
+  open the calls change the value only, and the player gets the value's state when it opens; after `Dispose` they do nothing.
+- `VideoPlayerValue`: `Duration`, `Size`, `Position`, `Caption`, `CaptionOffset`, `Buffered` (`[]DurationRange`), `IsInitialized`,
+  `IsPlaying`, `IsLooping`, `IsBuffering`, `Volume`, `PlaybackSpeed`, `RotationCorrection`, `ErrorDescription`, `Err` (the error with
+  its tag), `IsCompleted`, with `HasError`, `AspectRatio` and Flutter's `String`. The position follows the time of each frame while the
+  video plays; at the end the video pauses at its duration and `IsCompleted` is true (a looping video never completes).
+- Widgets: `VideoPlayer(controller)` (the controller's frames as a `widgets.Texture` of the player's id, in a `RotatedBox` for a
+  rotation; nothing before the player is open), `VideoProgressIndicator(controller, allowScrubbing, opts)` (two
+  `LinearProgressIndicator`s, the loaded part and the played part, or an indeterminate one before the video is open; `Colors` is
+  `NewVideoProgressColors(opts)`, `Padding` 5 at the top), `VideoScrubber(controller, child)` (a tap or a horizontal drag seeks; a drag
+  pauses a playing video and plays it again at the release unless it ends at the end) and `ClosedCaption(opts)` (the text in a dark box
+  at the bottom, 36 white by default).
+- Captions: `ClosedCaptionFile` (an interface with `Captions()`), `Caption`, `CaptionNone`, `NewSubRipCaptionFile` (`.srt`) and
+  `NewWebVTTCaptionFile` (`.vtt`, the metadata blocks skipped, a cue's markup taken out), ported with their tests. The caption of a
+  position is found by a binary search of the captions sorted by their start.
+
+### 34.2 The platform side, the threads and the frames
+
+`internal/platform.Video` (`Platform`, `Open(VideoSource, VideoSink) (VideoPlayer, error)`) is the player of a platform, chosen by
+`processVideo` in the engine's `backends_<goos>.go` (every platform gives `platform.UnavailableVideo` until its step of M84). A
+`VideoPlayer` (`Play`, `Pause`, `SeekTo`, `SetLooping`, `SetVolume`, `SetSpeed`, `Position`, `Close`) is called on the UI thread and
+never blocks. The player calls its `VideoSink` from any goroutine, one call at a time: `Ready(VideoInfo)` (the size, the duration,
+the rotation), `Frame(*ui.Image, time)`, `Playing`, `Buffering`, `Buffered`, `Ended` and `Failed(err)`. Package `video` hands each
+event to the UI thread in order through the binding's `Post`; a frame that comes while the frame before it still waits replaces it,
+so a slow frame of the app never queues the video's frames. Nothing is called after `Close` returns.
+
+A frame is premultiplied RGBA pixels that do not change (a new frame is a new `ui.Image`). The controller registers its player as a
+source of frames in the engine's texture registry (`platform.VideoTextures`: `RegisterFrames(func() *ui.Image)`,
+`UnregisterFrames`, `MarkFrameAvailable`; `explicit.TextureRegistry` is one, so that the ids of the sources and of the textures of
+package `gpu` never meet), and a new frame raises the source's version and schedules a frame. Every renderer draws a texture layer of
+a source (`internal/gpu.ExternalFrames`): `soft` draws the frame as an image (the soft window renderers `shmwindow`, `gdiwindow`,
+`nativewindow` and `canvas2d` get the registry through their `Options.Frames`, and their damage trackers hash the version, so a new
+frame damages its layer), and the GPU renderers (`explicit`: Vulkan, WebGPU, Direct3D 12; `gles`: Linux and Android with no
+`GPUDevice`, and WebGL 2) keep one texture of one level for each source, written again only when the frame changes, made again when
+its size changes, and dropped when no layer drew it for `gpu.IdleFrames` frames. A platform that gives a GPU texture of its own may
+later register it as a texture instead; step 84.1 copies pixels.
+
+### 34.3 The platforms and the codecs
+
+| Platform | Player | Step |
+|---|---|---|
+| Linux desktop | GStreamer (`playbin` with an `appsink` of RGBA frames) through purego; a codec needs its GStreamer plugin | 84.2 |
+| The web | a `<video>` element that is not shown; its frames copied into a texture | 84.3 |
+| Android | `MediaPlayer` into an `ImageReader` | 84.4 |
+| Windows | Media Foundation's `IMFMediaEngine` | 84.5 |
+| macOS and iOS | AVFoundation | M88, on the Mac |
+
+The codecs that each platform plays are written here by the step that adds it.
+
+### 34.4 Errors
+
+- `VideoOpenFailed` (`platform.TagVideoOpenFailed`, re-exported as `video.TagVideoOpenFailed`): a source that cannot be opened (the
+  metadata `platform`, `source` and `reason`).
+- `VideoUnsupported`: a codec or a container the platform's player has not (`platform`, `codec`, and `install` where something can
+  be installed), or a platform with no player.
+- `VideoPlaybackFailed`: a playback that cannot go on (`platform`, `reason`).
+- An asset that the bundle cannot read comes back with the bundle's tag (`AssetNotFound`), untouched.
+- Panics (programmer errors, §14): `VideoPlaybackSpeedInvalid` (`SetPlaybackSpeed` with a speed not above 0) and, in debug builds,
+  `VideoRotationInvalid` (a rotation that is not a multiple of 90).
+
+The routes start at `VideoPlayerController.Initialize` for an error that opening gives
+(`VideoPlayerController.Initialize->VideoPlayerController.open->Video.Open->VideoPlayer.open->VideoPlayer.openSource.VideoOpenFailed`
+on the test platform), and at the player's own goroutine for an error of the playback, which reaches the value and not the channel.
+
+### 34.5 Tests
+
+`video`'s tests run the controller against the test platform's player (`internal/platform/fake.Video`, shown by `gluttertest` as
+`Tester.Video()`: `Add(source, VideoSpec)` with the size, the duration, the frames a second, a rotation, a delay to open, a codec that is
+not played or a time at which the playback fails; `Players()` with their `State()`; `SetUnavailable`; `OpenPlayers`, `FrameSources`).
+Its frames are pictures made from numbers (`gluttertest.VideoFrame`: a color from the number and the number's 8 bits as squares in the
+top quarter, which `gluttertest.VideoFrameNumber` reads back from a screenshot), and they come on the tester's fake clock, so that
+`Pump` steps through a video. The tests: the sources; a table of the states (play, pause, seeks and their clamps, the end, a play
+after the end, the loop, the speed, the volume); the calls before the video is open; the lifecycle; the captions while playing,
+seeking and with an offset; the events of the player; the frames that are coalesced; the frame that the view shows as the clock moves
+(`TestVideoPlayerShowsTheFrameOfTheTime`); a golden of three frames; the rotation; `VideoProgressIndicator` (5 cases ported from the
+package's tests, with the fractions and a tap that seeks); `ClosedCaption`; the value and the caption files (ported); the route and the
+value of every error; and `TestLeaksVideoPlayerControllers` (100 and 400 controllers opened, shown, played and disposed: the open
+players and the sources of frames stay at 0, the heap and the goroutines flat). The renderers' tests draw a source of frames in
+`explicit` and `gles` (one texture written only when the frame changes, dropped after the idle frames) and in `soft`, and
+`shmwindow`'s show that a new frame damages its layer. `-run PlaysAVideo` selects the tests of each platform's player (84.2 to 84.5).

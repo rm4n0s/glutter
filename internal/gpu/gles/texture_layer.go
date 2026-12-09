@@ -13,10 +13,11 @@ import (
 // deleted here.
 
 // textureCommand draws a CommandTexture. Without a GPUDevice (Linux, Android, or a WebGL context without float
-// color targets) the layer is skipped and counted, and the engine logs it once.
+// color targets) only a layer of a source of frames (a player of package video) is drawn; another is skipped and
+// counted, and the engine logs it once.
 func (b *frameBuilder) textureCommand(c gpu.Command) error {
 	b.stats.Commands++
-	if b.gpuDev == nil {
+	if b.gpuDev == nil && (b.textures == nil || !b.textures.IsFrameSource(c.Layer.(*ui.TextureLayer).TextureID)) {
 		b.stats.Skipped++
 		return nil
 	}
@@ -69,9 +70,21 @@ func (b *frameBuilder) texture(c gpu.Command) (bool, error) {
 // rectangle, premultiplied, top row first, with the layer's filter quality, under the command's transform and clip.
 // An RGBA16Float texture holds linear values, which the image shader encodes to sRGB. A texture that is not
 // registered for the device, was destroyed, or that the image program cannot read draws nothing and is logged once.
+// A source of frames draws its newest frame (frameTexture).
 func (s *shapeContext) texture(l *ui.TextureLayer) (bool, error) {
 	b := s.b
 	if b.textures == nil {
+		b.logTextureOnce(l.TextureID, "the app has no GPU textures")
+		return true, nil
+	}
+	if b.textures.IsFrameSource(l.TextureID) {
+		frame, ok := b.textures.ExternalFrame(l.TextureID)
+		if !ok { // no frame yet
+			return true, nil
+		}
+		return s.frameTexture(l, frame)
+	}
+	if b.gpuDev == nil {
 		b.logTextureOnce(l.TextureID, "the app has no GPU textures")
 		return true, nil
 	}
@@ -102,13 +115,34 @@ func (s *shapeContext) texture(l *ui.TextureLayer) (bool, error) {
 	if l.Width <= 0 || l.Height <= 0 {
 		return true, nil
 	}
+	s.drawTextureLayer(l, &imageEntry{tex: t.layerTexture(t.d.dev), w: d.Width, h: d.Height, levels: d.MipLevels}, linear)
+	return true, nil
+}
+
+// frameTexture draws a texture layer that names a source of frames (a player of package video, step 84.1): its newest
+// frame, written into the source's texture when it changed, drawn as the texture of a layer is.
+func (s *shapeContext) frameTexture(l *ui.TextureLayer, frame *ui.Image) (bool, error) {
+	if l.Width <= 0 || l.Height <= 0 || frame.Width() == 0 || frame.Height() == 0 || s.b.res == nil {
+		return true, nil
+	}
+	entry, err := s.b.res.frameTexture(l.TextureID, frame)
+	if err != nil {
+		return false, err
+	}
+	s.drawTextureLayer(l, entry, false)
+	return true, nil
+}
+
+// drawTextureLayer draws the texture of the entry into the layer's rectangle, premultiplied, with the layer's filter
+// quality; linear says that it holds linear values, which the image shader encodes.
+func (s *shapeContext) drawTextureLayer(l *ui.TextureLayer, entry *imageEntry, linear bool) {
+	b := s.b
 	var info paintInfo
 	var sp paintSpec
 	b.setBlend(&info, &sp, ui.BlendModeSrcOver)
 	info.color = [4]float32{1, 1, 1, 1}
 	info.aa = true
 	info.spec = b.intern(&sp)
-	entry := &imageEntry{tex: t.layerTexture(t.d.dev), w: d.Width, h: d.Height, levels: d.MipLevels}
 	paint := ui.NewPaint()
 	paint.SetFilterQuality(l.FilterQuality)
 	enc := s.imageEncoder(info, entry, paint)
@@ -119,9 +153,8 @@ func (s *shapeContext) texture(l *ui.TextureLayer) (bool, error) {
 			emit(in, covers)
 		}
 	}
-	enc.Rect(d.Width, d.Height, ui.NewRectFromLTWH(0, 0, float64(d.Width), float64(d.Height)),
+	enc.Rect(entry.w, entry.h, ui.NewRectFromLTWH(0, 0, float64(entry.w), float64(entry.h)),
 		ui.NewRectFromLTWH(l.Offset.Dx, l.Offset.Dy, l.Width, l.Height))
-	return true, nil
 }
 
 // layerTexture returns the 2D renderer's handle of the GL texture, made the first time, whose sampling parameters

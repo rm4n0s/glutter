@@ -18,6 +18,8 @@ type gdiRenderer struct {
 	renderer   *gdiwindow.Renderer
 	surfaces   map[gpu.SurfaceHandle]gpu.Surface
 	announced  bool
+	// frames gives the frames of package video's players (Config.frames); nil in tests that have none.
+	frames gpu.ExternalFrames
 }
 
 func newGDIRenderer(newPresent func() gdiwindow.Presenter, log *slog.Logger) *gdiRenderer {
@@ -29,7 +31,7 @@ func (r *gdiRenderer) Describe() string { return "soft: GDI into the window" }
 
 func (r *gdiRenderer) Draw(h gpu.SurfaceHandle, width, height int, scene *ui.Scene, capture bool) (*image.RGBA, error) {
 	if r.renderer == nil {
-		r.renderer = gdiwindow.NewRenderer(r.newPresent(), gdiwindow.Options{Background: ui.NewColor(developmentColor)})
+		r.renderer = gdiwindow.NewRenderer(r.newPresent(), gdiwindow.Options{Background: ui.NewColor(developmentColor), Frames: r.frames})
 	}
 	surface, ok := r.surfaces[h]
 	if !ok {

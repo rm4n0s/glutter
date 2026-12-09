@@ -100,8 +100,10 @@ func newD3D12Renderer(warp bool) func(cfg *Config, log *slog.Logger) renderer {
 }
 
 // newSoftWindowRenderer makes the renderer that presents the soft frame with GDI.
-func newSoftWindowRenderer(_ *Config, log *slog.Logger) renderer {
-	return newGDIRenderer(gdiwindow.NewPresenter, log)
+func newSoftWindowRenderer(cfg *Config, log *slog.Logger) renderer {
+	r := newGDIRenderer(gdiwindow.NewPresenter, log)
+	r.frames = cfg.frames()
+	return r
 }
 
 // bundledOnly is a font matcher with no system fonts: a family that is not bundled or loaded by the
@@ -164,6 +166,9 @@ func processPrefs(appID string) platform.Prefs {
 
 // processSecrets is the secret store of Windows: generic credentials of Credential Manager (step 81.2).
 func processSecrets() platform.Secrets { return wincred.New() }
+
+// processVideo is the video player of the platform (step 84.1, SPEC §34): none yet; a later step of M84 adds it.
+func processVideo() platform.Video { return platform.UnavailableVideo{Name: "windows"} }
 
 // processHTTP is the HTTP client of Windows: Go's net/http (step 83.2).
 func processHTTP() platform.HTTP { return netget.New(nil) }

@@ -68,8 +68,9 @@ func (r *renderer) layer(l ui.Layer, st *state) error {
 	case *ui.TransformLayer:
 		st = &state{m: st.m.Multiply(&v.Matrix), clip: st.clip}
 	case *ui.TextureLayer:
-		// The software renderer has no GPU textures: the layer draws nothing (SPEC §27.4).
-		return nil
+		// The software renderer has no GPU textures: the layer draws nothing (SPEC §27.4), unless it shows a source of
+		// frames (a player of package video, step 84.1), whose newest frame is drawn as an image.
+		return r.textureLayer(v, st)
 	case *ui.PictureLayer:
 		inner := st.clone()
 		inner.m.Translate(float32(v.Offset.Dx), float32(v.Offset.Dy), 0)
@@ -210,4 +211,20 @@ func (r *renderer) shaderMaskLayer(v *ui.ShaderMaskLayer, st *state) error {
 		err = ferr
 	}
 	return err
+}
+
+// textureLayer draws the newest frame of the source of frames that the layer names, scaled to the layer's rectangle with
+// its filter quality; any other texture layer draws nothing.
+func (r *renderer) textureLayer(l *ui.TextureLayer, st *state) error {
+	if r.frames == nil || l.Width <= 0 || l.Height <= 0 {
+		return nil
+	}
+	frame, ok := r.frames.ExternalFrame(l.TextureID)
+	if !ok || frame.Width() == 0 || frame.Height() == 0 {
+		return nil
+	}
+	p := ui.NewPaint()
+	p.SetFilterQuality(l.FilterQuality)
+	src := ui.NewRectFromLTWH(0, 0, float64(frame.Width()), float64(frame.Height()))
+	return r.drawImageRect(frame, src, ui.NewRectFromLTWH(l.Offset.Dx, l.Offset.Dy, l.Width, l.Height), p, st)
 }

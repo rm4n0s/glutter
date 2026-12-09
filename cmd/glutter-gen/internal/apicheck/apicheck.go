@@ -26,7 +26,7 @@ import (
 // Flutter: no counterpart.
 var DefaultPackages = []string{
 	"foundation", "scheduler", "animation", "physics", "gestures", "painting", "rendering",
-	"semantics", "services", "widgets", "material", "cupertino", "ui", "desktop", "gluttertest", "svg", "gpu", "vecmath", "viewport3d", "gamepad",
+	"semantics", "services", "widgets", "material", "cupertino", "ui", "desktop", "gluttertest", "svg", "gpu", "vecmath", "viewport3d", "gamepad", "video",
 }
 
 // The rules, as they are named in a report and in an allow file.
@@ -40,10 +40,10 @@ const (
 	// RuleCtorSize says that a constructor has at most six required parameters (SPEC §12.1).
 	RuleCtorSize = "ctor-size"
 	// RuleDocRef says that the doc comment of a constructor, a function or a type ends with
-	// a "Flutter:", "Glutter-specific:", "flutter_svg:", "path_provider:", "shared_preferences:" or
-	// "flutter_secure_storage:" paragraph (the last four are the references of the packages svg,
-	// pathprovider, prefs and securestorage, which port those packages of Flutter's, SPEC §26 and steps
-	// 80.1 and 81.1).
+	// a "Flutter:", "Glutter-specific:", "flutter_svg:", "path_provider:", "shared_preferences:",
+	// "flutter_secure_storage:" or "video_player:" paragraph (the last five are the references of the packages
+	// svg, pathprovider, prefs, securestorage and video, which port those packages of Flutter's, SPEC §26 and
+	// steps 80.1, 81.1 and 84.1).
 	RuleDocRef = "doc-ref"
 	// RuleEnumZero says that the zero value of an enum is <Enum>Unspecified (SPEC §12.3).
 	RuleEnumZero = "enum-zero"
@@ -427,7 +427,7 @@ func (c *checker) checkGen(d *ast.GenDecl) {
 }
 
 // docRefPrefixes start the last paragraph of a doc comment: the source of the identifier.
-var docRefPrefixes = []string{"Flutter:", "Glutter-specific:", "flutter_svg:", "path_provider:", "shared_preferences:", "flutter_secure_storage:"}
+var docRefPrefixes = []string{"Flutter:", "Glutter-specific:", "flutter_svg:", "path_provider:", "shared_preferences:", "flutter_secure_storage:", "video_player:"}
 
 func isDocRef(line string) bool {
 	for _, p := range docRefPrefixes {
@@ -454,7 +454,7 @@ func (c *checker) checkDoc(doc *ast.CommentGroup, pos token.Pos, name string) {
 	if isDocRef(strings.TrimSpace(lines[len(lines)-1])) {
 		return
 	}
-	c.add(RuleDocRef, pos, name, "the doc comment does not end with a \"Flutter:\", \"Glutter-specific:\", \"flutter_svg:\", \"path_provider:\", \"shared_preferences:\" or \"flutter_secure_storage:\" reference")
+	c.add(RuleDocRef, pos, name, "the doc comment does not end with a \"Flutter:\", \"Glutter-specific:\", \"flutter_svg:\", \"path_provider:\", \"shared_preferences:\", \"flutter_secure_storage:\" or \"video_player:\" reference")
 }
 
 // collectEnums finds the integer types with named values and their first value.

@@ -38,6 +38,8 @@ type Cache struct {
 	bytes  int
 	built  int
 	drops  int
+	// frames gives the frames of the sources of frames (SetFrames); set before the cache is used.
+	frames gpu.ExternalFrames
 }
 
 // mipEntry is the mipmap chain of one image's pixels.
@@ -80,6 +82,12 @@ func (c *Cache) RenderInto(dst *image.RGBA, scene *ui.Scene, region image.Rectan
 	}
 	return renderInto(dst, scene, region.Intersect(dst.Rect), c)
 }
+
+// SetFrames gives the frames of the texture layers that show sources of frames (package video, step 84.1): the renders
+// that use the cache draw them as images. Nil, the default, draws no texture layer.
+//
+// Flutter: no counterpart
+func (c *Cache) SetFrames(frames gpu.ExternalFrames) { c.frames = frames }
 
 // Render is the function Render that uses the cache's mipmap chains and keeps the ones it makes. It
 // fails as Render does.

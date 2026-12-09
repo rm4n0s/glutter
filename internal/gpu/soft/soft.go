@@ -74,6 +74,9 @@ func renderInto(img *image.RGBA, scene *ui.Scene, region image.Rectangle, cache 
 		return nil
 	}
 	r := &renderer{img: img, cache: cache, scratch: &scratch{}}
+	if cache != nil {
+		r.frames = cache.frames
+	}
 	return r.layer(scene.Root(), &state{m: ui.NewMatrix4Identity(), clip: newClip(region)})
 }
 
@@ -83,6 +86,8 @@ type renderer struct {
 	cache *Cache
 	// scratch is the memory shapes are rasterized in, for one shape after another.
 	scratch *scratch
+	// frames gives the frames of the texture layers of the sources of frames (package video); nil when there are none.
+	frames gpu.ExternalFrames
 }
 
 // state is what Save and Restore keep: the transform and the clip.

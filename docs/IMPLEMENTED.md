@@ -8221,3 +8221,60 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
     - SPEC §15's `app.wasm.gz` under 4 MB and 5 MB (7.07 and 10.52).
 
     Met: the sizes of step 83.2, a cached start under 1 s on the desktop, and the warm targets of the gallery and of WebGL 2.
+
+## 84.1 The API of video, the frames as textures, and a fake player
+
+- **Date:** 2026-12-09
+- **Branch:** `feat/step-84.1-video-api`, merged into `main` by a fast-forward and tagged `step-84.1`.
+- **Summary:** the package `video`, Flutter's `video_player` 2.14.1. Each platform's player will decode, and its frames reach every renderer as the frames of a texture layer. The test platform has a player whose frames show their numbers. No real platform plays yet: each gets its player in 84.2 to 84.5. SPEC §34 and D44 are new.
+  - **The package** (`video/`):
+    - `VideoPlayerController` (`NewVideoPlayerControllerAsset`, `...NetworkURL`, `...File`), which embeds `foundation.ValueNotifier[VideoPlayerValue]`.
+    - `Initialize(bc)` returns a `<-chan error`; an asset is read on a goroutine with `errors.Async`.
+    - `Play`, `Pause`, `SeekTo`, `SetLooping`, `SetVolume`, `SetPlaybackSpeed`, `SetCaptionOffset`, `SetClosedCaptionFile`, `Position`, `PlayerID`, `Dispose`.
+    - The lifecycle observer of `AllowBackgroundPlayback`.
+    - The widgets `VideoPlayer`, `VideoProgressIndicator` with `VideoProgressColors`, `VideoScrubber` and `ClosedCaption`.
+    - `Caption`, `ClosedCaptionFile`, `NewSubRipCaptionFile` and `NewWebVTTCaptionFile`, ported.
+    - The deviations are in SPEC §12.10: `Initialize`'s argument and channel, `Position`, the file's path, the parts not ported, the panic of a speed, and the markup of WebVTT.
+  - **The platform side:**
+    - `internal/platform.Video` with `Open(VideoSource, VideoSink) (VideoPlayer, error)`, `VideoHost`, `VideoTextures` and `UnavailableVideo`.
+    - The tags `VideoOpenFailed`, `VideoUnsupported` and `VideoPlaybackFailed`.
+    - The engine's `handler` is a `VideoHost`. Its `processVideo` in each `backends_<goos>.go` gives `UnavailableVideo` for now.
+    - The events of the player reach the UI thread through `Post`, in order. A frame replaces the queued frame before it.
+  - **The frames:**
+    - `explicit.TextureRegistry.RegisterFrames` adds a source of frames beside the textures of package `gpu`. It implements the new `internal/gpu.ExternalFrames`.
+    - `soft` draws the newest frame as an image (`Cache.SetFrames`). The soft window renderers get it through `Options.Frames`, and their damage trackers hash the source's version.
+    - `explicit` and `gles` keep one texture for each source. It is written only when the frame changes and dropped after `gpu.IdleFrames` frames without a draw.
+    - `gles` draws a source without a `GPUDevice`, as on Linux and Android, so the engine now gives it the registry on every platform.
+    - The engine's log of "a texture layer draws nothing" skips an app that has sources of frames.
+  - **The test platform:**
+    - `internal/platform/fake.Video` plays on a `fakeclock.Clock`. Each frame (`VideoFrame`) has a color from its number and the number's 8 bits as squares; `VideoFrameNumber` reads it back.
+    - It keeps the 16 newest closed players, so a long test does not keep them all.
+    - `gluttertest` has `Tester.Video()` (`Add` with a `VideoSpec`, `Players`, `SetUnavailable`, `OpenPlayers`, `FrameSources`), plus `VideoFrame` and `VideoFrameNumber`.
+    - The tester has one registry for the textures and the sources. Its screenshots draw the frames.
+    - `renderhost.Host` has `VideoService` and `Textures`, the latter as a `FrameRegistry` interface: an import of `explicit` made an import cycle in `soft`'s tests.
+  - **Other:**
+    - `apicheck` checks the package `video` and accepts `video_player:` references.
+    - `scripts/fetch-reference.sh` fetches `packages/video_player` of flutter/packages.
+    - The NOTICE entry of Flutter's packages names video_player.
+- **Tests:**
+  - `video`:
+    - The sources (4 cases).
+    - The states (13 cases).
+    - The calls before the video is open, the panic of a speed below 0, the dispose, the lifecycle (2), the player's position.
+    - The captions (9 cases), and while playing with a file changed.
+    - The events of the player, and the coalesced frames.
+    - `TestVideoPlayerShowsTheFrameOfTheTime`: the numbers of the frames shown as the clock moves, paused, after a seek and at the end.
+    - The golden `video_three_frames` (frames 3, 10 and 17, looked at).
+    - The rotation (3), the debug panic of a rotation that is not a multiple of 90, and another controller.
+    - `VideoProgressIndicator`: 5 cases ported from the package's tests (reparenting, no duration, two of scrubbing, the colors), the fractions (3), and a tap that seeks.
+    - `ClosedCaption` (3), the value (4), the caption files: WebVTT 13 cases and SubRip, ported with the package's files.
+    - The route and the value of 5 errors.
+    - `TestLeaksVideoPlayerControllers`: the open players and the sources of frames stay at 0.
+  - `explicit` `TestASourceOfFramesIsDrawnFromItsTexture`, `gles` `TestASourceOfFramesIsDrawnWithoutAGPUDevice`, `soft` `TestATextureLayerOfASourceOfFramesDrawsItsFrame`, `shmwindow` `TestANewFrameOfASourceRedrawsItsLayer`.
+  - `apicheck`'s reference case has a `video_player:` reference.
+- **Checks:** every Definition-of-done check passes: gofmt, vet, lint, apicheck, errcheck, uintptrcheck, the race tests in both modes, the cgo-free build and tests, the wasm build, vet and tests in both modes, the Android check, the Windows builds, vet, the four lints and the Wine unit tests in both modes, and the browser tests. The first run found a nil registry in the engine's new log condition (`TestTextureLayersOnARendererWithoutGPUTexturesAreLoggedOnce` panicked in both modes); it is fixed, and the engine package passes its race tests in both modes again. In the same run `TestTheWebProgramsStaySmall` in debug mode had its brotli killed at the 300-second limit under the load of the whole run; alone it passes (380 s).
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - A frame is copied as pixels into each GPU renderer's texture. A platform that gives a GPU texture (Android's hardware buffers, a browser's video) may register it as a texture in its step.
+  - `MixWithOthers` changes nothing: Glutter's platforms mix the sound of apps already.
+  - The audio and video tracks, `contentUri`, the format hint, the view type, the web options and the display's sleep are not ported (SPEC §12.10).

@@ -2,6 +2,7 @@ package soft
 
 import (
 	"image"
+	"image/color"
 	"math"
 	"testing"
 
@@ -481,5 +482,68 @@ func TestATextureLayerDrawsNothing(t *testing.T) {
 	}
 	if got := img.RGBAAt(4, 4); got.G != 255 || got.R != 0 || got.A != 255 {
 		t.Errorf("pixel = %v, want the green under the texture", got)
+	}
+}
+
+// testFrames is a gpu.ExternalFrames of one source of frames, id 7.
+type testFrames struct {
+	frame   *ui.Image
+	version uint64
+}
+
+func (f *testFrames) ExternalFrame(id int64) (*ui.Image, bool) {
+	return f.frame, id == 7 && f.frame != nil
+}
+
+func (f *testFrames) Version(id int64) uint64 {
+	if id != 7 {
+		return 0
+	}
+	return f.version
+}
+
+// TestATextureLayerOfASourceOfFramesDrawsItsFrame: a texture layer that shows a source of frames (package video, step
+// 84.1) draws the source's newest frame, scaled to the layer's rectangle, under the layer's opacity; another texture
+// layer still draws nothing.
+func TestATextureLayerOfASourceOfFramesDrawsItsFrame(t *testing.T) {
+	red := make([]byte, 2*2*4)
+	for i := 0; i < len(red); i += 4 {
+		red[i], red[i+3] = 255, 255
+	}
+	frames := &testFrames{}
+	scene := func(id int64) *ui.Scene {
+		b := ui.NewSceneBuilder()
+		rec := ui.NewPictureRecorder()
+		ui.NewCanvas(rec).DrawRect(rectAt(0, 0, 8, 8), paint(0xFF00FF00))
+		b.AddPicture(ui.Offset{}, rec.EndRecording())
+		b.AddTexture(id, ui.AddTextureOpts{Offset: ui.Offset{Dx: 2, Dy: 2}, Width: 4, Height: 4, FilterQuality: ui.FilterQualityNone})
+		return b.Build()
+	}
+	tests := []struct {
+		name  string
+		frame *ui.Image
+		id    int64
+		want  color.RGBA
+	}{
+		{"no frame yet", nil, 7, color.RGBA{G: 255, A: 255}},
+		{"the frame", ui.NewImageFromRGBA(red, 2, 2), 7, color.RGBA{R: 255, A: 255}},
+		{"another texture", ui.NewImageFromRGBA(red, 2, 2), 3, color.RGBA{G: 255, A: 255}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			frames.frame = tt.frame
+			c := NewCache()
+			c.SetFrames(frames)
+			img, err := c.Render(scene(tt.id), 8, 8)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := img.RGBAAt(4, 4); got != tt.want {
+				t.Errorf("pixel in the layer = %v, want %v", got, tt.want)
+			}
+			if got := img.RGBAAt(1, 1); got != (color.RGBA{G: 255, A: 255}) {
+				t.Errorf("pixel outside the layer = %v", got)
+			}
+		})
 	}
 }

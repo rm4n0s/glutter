@@ -41,6 +41,10 @@ type resources struct {
 	images     map[gpu.ImageKey]*imageEntry
 	imageBytes int
 
+	// frames are the textures of the sources of frames (the players of package video), by texture id: one texture for
+	// each source, written again when its frame changes.
+	frames map[int64]*frameEntry
+
 	white *Texture // a 1x1 R8 texture of 255, for unit 1 when there is no clip mask
 
 	// Counters of work done, for FrameStats (the tiles rasterized are masks.Rasterized).
@@ -53,6 +57,7 @@ func newResources(dev *Device, gl glAPI) (*resources, error) {
 		masks:     gpu.NewMaskCache(atlasPageSize, atlasMaxPages, gpu.AtlasFramePages),
 		clipMasks: map[uint64]*clipMask{},
 		images:    map[gpu.ImageKey]*imageEntry{},
+		frames:    map[int64]*frameEntry{},
 	}
 	r.masks.Rasterize = func(op ui.DisplayOp, m *ui.Matrix4, area image.Rectangle) (image.Rectangle, []float32) {
 		mask, _ := soft.OpMask(op, m, area)
@@ -121,6 +126,11 @@ func (r *resources) endFrame() {
 			break
 		}
 	}
+	for id, e := range r.frames {
+		if r.frame-e.lastUsed > idleFrames {
+			r.dropFrame(id, e)
+		}
+	}
 }
 
 // release gives every texture back to the device's pool. The device is closed
@@ -131,6 +141,9 @@ func (r *resources) release() {
 	}
 	for k, e := range r.images {
 		r.dropImage(k, e)
+	}
+	for id, e := range r.frames {
+		r.dropFrame(id, e)
 	}
 	for _, p := range r.pages {
 		if p != nil {

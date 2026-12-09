@@ -91,10 +91,11 @@ type nativeWindowRenderer struct {
 	renderer  *nativewindow.Renderer
 	surfaces  map[gpu.SurfaceHandle]gpu.Surface
 	announced bool
+	frames    gpu.ExternalFrames // the frames of package video's players (Config.frames)
 }
 
-func newNativeWindowRenderer(_ *Config, log *slog.Logger) renderer {
-	return &nativeWindowRenderer{log: log, surfaces: map[gpu.SurfaceHandle]gpu.Surface{}}
+func newNativeWindowRenderer(cfg *Config, log *slog.Logger) renderer {
+	return &nativeWindowRenderer{log: log, surfaces: map[gpu.SurfaceHandle]gpu.Surface{}, frames: cfg.frames()}
 }
 
 // Describe names the renderer for the log.
@@ -106,7 +107,7 @@ func (r *nativeWindowRenderer) Draw(h gpu.SurfaceHandle, width, height int, scen
 		if err != nil {
 			return nil, err
 		}
-		r.renderer = nativewindow.NewRenderer(presenter, nativewindow.Options{Background: ui.NewColor(developmentColor)})
+		r.renderer = nativewindow.NewRenderer(presenter, nativewindow.Options{Background: ui.NewColor(developmentColor), Frames: r.frames})
 	}
 	surface, ok := r.surfaces[h]
 	if !ok {
@@ -185,6 +186,9 @@ func processPrefs(string) platform.Prefs { return android.NewPrefs() }
 // processSecrets is the secret store of the app on Android: values encrypted with a key of the Android Keystore, through the Java
 // side (step 81.2).
 func processSecrets() platform.Secrets { return android.NewSecrets() }
+
+// processVideo is the video player of the platform (step 84.1, SPEC §34): none yet; a later step of M84 adds it.
+func processVideo() platform.Video { return platform.UnavailableVideo{Name: "android"} }
 
 // processHTTP is the HTTP client of Android: Go's net/http (step 83.2).
 func processHTTP() platform.HTTP { return netget.New(nil) }

@@ -427,3 +427,71 @@ func TestADeviceSubmissionLeavesThe2DFrameAsAResetDoes(t *testing.T) {
 		t.Errorf("the frame after a submission\n%s\nthe frame after a reset\n%s", strings.Join(after, "\n"), strings.Join(reset, "\n"))
 	}
 }
+
+// TestASourceOfFramesIsDrawnWithoutAGPUDevice draws a texture layer of a source of frames (package video, step 84.1) with
+// the renderer of Linux and Android, which has no GPUDevice: nothing before its first frame, then the frame from one
+// texture of the source, uploaded only when the frame changes, and given back to the pool when no layer has drawn it for
+// gpu.IdleFrames frames.
+func TestASourceOfFramesIsDrawnWithoutAGPUDevice(t *testing.T) {
+	dr := newDeviceRenderer(t, false, false)
+	var cur *ui.Image
+	id := dr.reg.RegisterFrames(func() *ui.Image { return cur })
+	scene := textureScene(id, ui.FilterQualityLow)
+	uploads := func() int {
+		n := 0
+		for _, b := range dr.gl.uploads {
+			if b == 8*6*4 || b == 10*10*4 {
+				n++
+			}
+		}
+		return n
+	}
+	inUse := func() int { s := dr.r.ctx.dev.Stats(); return s.Textures - s.FreeTextures }
+	dr.frame(t, nil)
+	dr.frame(t, scene)
+	if st := dr.r.LastFrame(); st.Drawn != 1 || len(dr.r.builder.frame.data[pipeImage]) != 0 {
+		t.Errorf("a source without a frame: stats %+v, %d floats of images", st, len(dr.r.builder.frame.data[pipeImage]))
+	}
+	steps := []struct {
+		name        string
+		frame       *ui.Image
+		wantUploads int
+	}{
+		{"the first frame", ui.NewImageFromRGBA(make([]byte, 8*6*4), 8, 6), 1},
+		{"the same frame", nil, 1},
+		{"a new frame", ui.NewImageFromRGBA(make([]byte, 8*6*4), 8, 6), 2},
+		{"a frame of another size", ui.NewImageFromRGBA(make([]byte, 10*10*4), 10, 10), 3},
+	}
+	used := 0
+	for i, s := range steps {
+		if s.frame != nil {
+			cur = s.frame
+			dr.reg.MarkFrameAvailable(id)
+		}
+		dr.frame(t, scene)
+		if st := dr.r.LastFrame(); st.Drawn != 1 || st.Skipped != 0 {
+			t.Errorf("%s: stats %+v, want one command drawn", s.name, st)
+		}
+		if n := len(dr.r.builder.frame.data[pipeImage]); n != 32 {
+			t.Errorf("%s: %d floats of image instances, want one instance", s.name, n)
+		}
+		if n := uploads(); n != s.wantUploads {
+			t.Errorf("%s: %d uploads of a frame, want %d", s.name, n, s.wantUploads)
+		}
+		if i == 0 {
+			used = inUse()
+		} else if n := inUse(); n != used {
+			t.Errorf("%s: %d textures in use, want %d (one for the source)", s.name, n, used)
+		}
+	}
+	empty := ui.NewSceneBuilder().Build()
+	for range gpu.IdleFrames + 2 {
+		dr.frame(t, empty)
+	}
+	if n := inUse(); n != used-1 {
+		t.Errorf("%d textures in use after the layer went, want %d", n, used-1)
+	}
+	if strings.Contains(dr.log.String(), "draws nothing") {
+		t.Errorf("a source of frames was logged: %s", dr.log.String())
+	}
+}

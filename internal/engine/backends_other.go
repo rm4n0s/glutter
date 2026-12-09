@@ -59,6 +59,9 @@ func processPrefs(string) platform.Prefs { return platform.UnavailablePrefs{Name
 // processSecrets is the secret store of a system that Glutter has no platform for: none.
 func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "other"} }
 
+// processVideo is the video player of the platform (step 84.1, SPEC §34): none yet; a later step of M84 adds it.
+func processVideo() platform.Video { return platform.UnavailableVideo{Name: "other"} }
+
 // processHTTP is the HTTP client of a system that Glutter has no platform for: Go's net/http (step 83.2).
 func processHTTP() platform.HTTP { return netget.New(nil) }
 

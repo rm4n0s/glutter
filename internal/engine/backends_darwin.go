@@ -93,12 +93,14 @@ func newMetalRenderer(cfg *Config, log *slog.Logger) renderer {
 
 // newSoftWindowRenderer makes the software renderer over the IOSurfaces of the windows.
 func newSoftWindowRenderer(cfg *Config, log *slog.Logger) renderer {
-	return newSHMRenderer(func(h gpu.SurfaceHandle) (gpu.PixelTarget, bool) {
+	r := newSHMRenderer(func(h gpu.SurfaceHandle) (gpu.PixelTarget, bool) {
 		if cfg.pixelTarget == nil {
 			return nil, false
 		}
 		return cfg.pixelTarget(h)
 	}, log)
+	r.frames = cfg.frames()
+	return r
 }
 
 // SystemFontMatcher returns the font matcher of macOS (SPEC §29.8): the fonts that Core Text lists, read
@@ -153,6 +155,9 @@ func processPrefs(string) platform.Prefs { return platform.UnavailablePrefs{Name
 
 // processSecrets is the secret store of a macOS app: none yet (step 81.1). TODO(step 86.1): the Keychain.
 func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "macos"} }
+
+// processVideo is the video player of the platform (step 84.1, SPEC §34): none yet; a later step of M84 adds it.
+func processVideo() platform.Video { return platform.UnavailableVideo{Name: "macos"} }
 
 // processHTTP is the HTTP client of macOS: Go's net/http (step 83.2).
 func processHTTP() platform.HTTP { return netget.New(nil) }

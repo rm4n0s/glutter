@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/glutter/gestures"
 	"github.com/rm4n0s/glutter/internal/fakeclock"
 	"github.com/rm4n0s/glutter/internal/goldens"
+	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/soft"
 	"github.com/rm4n0s/glutter/internal/pads"
 	"github.com/rm4n0s/glutter/internal/platform/fake"
@@ -160,6 +161,7 @@ type Tester struct {
 	pathsvc   *fake.Paths
 	prefsvc   *fake.Prefs
 	secretsvc *fake.Secrets
+	videosvc  *fake.Video
 	gpu       *GPURecorder
 	d         *ui.PlatformDispatcher
 	start     time.Time
@@ -223,6 +225,8 @@ func New(tb TB, opts ...Opts) *Tester {
 	t.host.PrefService = t.prefsvc
 	t.secretsvc = fake.NewSecrets()
 	t.host.SecretService = t.secretsvc
+	t.videosvc = fake.NewVideo(t.Clock)
+	t.host.VideoService = t.videosvc
 	if foundation.IsWeb {
 		// A test on the web has no page to fetch the Cupertino icons from (step 83.2).
 		t.host.FontData = map[string][]byte{"packages/" + cfonts.CupertinoIconsPackage + "/" + cfonts.CupertinoIconsFamily: cfonts.CupertinoIcons()}
@@ -243,6 +247,12 @@ func New(tb TB, opts ...Opts) *Tester {
 		t.d = ui.NewPlatformDispatcher(&gpuHost{t.host, t.gpu})
 	default:
 		t.d = ui.NewPlatformDispatcher(t.host)
+	}
+	// One registry holds the textures of package gpu and the sources of frames of package video, so that their ids differ.
+	if t.gpu != nil {
+		t.host.Textures = t.gpu.GPUTextures()
+	} else {
+		t.host.Textures = explicit.NewTextureRegistry()
 	}
 	t.host.OnHiddenChanged = t.hiddenChanged
 	t.d.SetTextEngine(o.TextEngine)
@@ -886,7 +896,10 @@ func (t *Tester) screenshot(view ui.ViewID) *image.RGBA {
 		t.fail(errors.New(tagScreenshotNoFrame, "the view composited no frame yet; call PumpWidget or Pump first", "view", int64(view)))
 		return nil
 	}
-	img, err := soft.Render(scenes[len(scenes)-1], int(size.Width), int(size.Height))
+	// The frames of package video's players are drawn; other texture layers draw nothing, as in soft.
+	cache := soft.NewCache()
+	cache.SetFrames(t.host.Textures)
+	img, err := cache.Render(scenes[len(scenes)-1], int(size.Width), int(size.Height))
 	if err != nil {
 		t.fail(err)
 		return nil

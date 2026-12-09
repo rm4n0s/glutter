@@ -37,6 +37,11 @@ type Host struct {
 	PrefService platform.Prefs
 	// SecretService is the secret store of the fake app, or nil: the host implements platform.SecretsHost with it.
 	SecretService platform.Secrets
+	// VideoService is the video player of the fake app, or nil: the host implements platform.VideoHost with it.
+	VideoService platform.Video
+	// Textures is the registry of the sources of frames of package video (and of the textures of package gpu, when the
+	// tester has a GPU device), or nil: the host's VideoTextures. The engine's texture registry is one.
+	Textures FrameRegistry
 	// FontData are the font files that the host gives by family, as a page gives the files of the fonts that Glutter bundles
 	// (step 83.2): a test on the web gets the Cupertino icons from here, where an app fetches them. The host implements
 	// platform.FontDataHost with it.
@@ -543,6 +548,31 @@ func (h *Host) Prefs() platform.Prefs { return h.PrefService }
 
 // Secrets implements platform.SecretsHost: the secret store of the fake app, nil when the test has none.
 func (h *Host) Secrets() platform.Secrets { return h.SecretService }
+
+// FrameRegistry is a registry of sources of frames that a software render draws from (gpu.ExternalFrames), as
+// explicit.TextureRegistry is; an interface, so that this package does not import a renderer.
+//
+// Flutter: no counterpart
+type FrameRegistry interface {
+	platform.VideoTextures
+	// ExternalFrame returns the newest frame of the source with the id.
+	ExternalFrame(id int64) (*ui.Image, bool)
+	// Version is a number that changes with each new frame of the source with the id.
+	Version(id int64) uint64
+	// FrameSources is the number of registered sources.
+	FrameSources() int
+}
+
+// Video implements platform.VideoHost.
+func (h *Host) Video() platform.Video { return h.VideoService }
+
+// VideoTextures implements platform.VideoHost.
+func (h *Host) VideoTextures() platform.VideoTextures {
+	if h.Textures == nil {
+		return nil
+	}
+	return h.Textures
+}
 
 // BundledFontData implements platform.FontDataHost: the file of FontData for the family, or nil.
 func (h *Host) BundledFontData(family string) []byte { return h.FontData[family] }

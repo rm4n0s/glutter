@@ -269,3 +269,72 @@ func pictureOfRect(r ui.Rect) *ui.Picture {
 	ui.NewCanvas(rec).DrawRect(r, p)
 	return rec.EndRecording()
 }
+
+// TestASourceOfFramesIsDrawnFromItsTexture draws a texture layer of a source of frames (package video, step 84.1): nothing
+// before its first frame, then the frame from one texture of the source, written only when the frame changes, made again
+// when its size changes, and destroyed when no layer has drawn it for gpu.IdleFrames frames.
+func TestASourceOfFramesIsDrawnFromItsTexture(t *testing.T) {
+	g := newTextureRig(t)
+	var cur *ui.Image
+	id := g.reg.RegisterFrames(func() *ui.Image { return cur })
+	scene := textureScene(func(b *ui.SceneBuilder) { b.AddTexture(id, ui.AddTextureOpts{Width: 40, Height: 30}) })
+	empty := textureScene(func(*ui.SceneBuilder) {})
+	writes := func() int {
+		n := 0
+		for _, c := range g.dev.Calls() {
+			if c.Op == "WriteTexture" && (strings.Contains(c.Args, "bytes=192 ") || strings.Contains(c.Args, "bytes=400 ")) {
+				n++
+			}
+		}
+		return n
+	}
+	// draw draws the scene and returns the image instances it wrote.
+	draw := func(s *ui.Scene) int {
+		t.Helper()
+		before := len(imageInstances(g.dev))
+		if _, err := g.r.Draw(window, 200, 100, s, false); err != nil {
+			t.Fatal(err)
+		}
+		return len(imageInstances(g.dev)) - before
+	}
+	if n := draw(scene); n != 0 {
+		t.Errorf("a source without a frame drew %d instances", n)
+	}
+	if strings.Contains(g.log.String(), "draws nothing") {
+		t.Errorf("a source without a frame was logged: %s", g.log.String())
+	}
+	steps := []struct {
+		name       string
+		frame      *ui.Image
+		wantWrites int
+	}{
+		{"the first frame", ui.NewImageFromRGBA(make([]byte, 8*6*4), 8, 6), 1},
+		{"the same frame", nil, 1},
+		{"a new frame", ui.NewImageFromRGBA(make([]byte, 8*6*4), 8, 6), 2},
+		{"a frame of another size", ui.NewImageFromRGBA(make([]byte, 10*10*4), 10, 10), 3},
+	}
+	live := 0
+	for i, s := range steps {
+		if s.frame != nil {
+			cur = s.frame
+			g.reg.MarkFrameAvailable(id)
+		}
+		if n := draw(scene); n != 1 {
+			t.Errorf("%s: %d image instances, want 1", s.name, n)
+		}
+		if n := writes(); n != s.wantWrites {
+			t.Errorf("%s: %d writes of a frame, want %d", s.name, n, s.wantWrites)
+		}
+		if i == 0 {
+			live = g.dev.Live().Textures
+		} else if n := g.dev.Live().Textures; n != live {
+			t.Errorf("%s: %d textures alive, want %d (one for the source)", s.name, n, live)
+		}
+	}
+	for range gpu.IdleFrames + 2 {
+		draw(empty)
+	}
+	if n := g.dev.Live().Textures; n != live-1 {
+		t.Errorf("%d textures alive after the layer went, want %d", n, live-1)
+	}
+}

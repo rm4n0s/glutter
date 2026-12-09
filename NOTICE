@@ -29,9 +29,11 @@ Flutter's Windows embedder (BSD-3-Clause)
 Flutter's packages (BSD-3-Clause)
   The API and the behavior of path_provider and shared_preferences, with their
   packages for Linux, Windows, Android and the web, are ported to Go in the
-  packages pathprovider and prefs and in their platform code (from
-  https://github.com/flutter/packages). Ported files carry "// path_provider:" or
-  "// shared_preferences:" references, or say what they are ported from.
+  packages pathprovider and prefs and in their platform code, and the API of
+  video_player, with its caption parsers, in the package video (from
+  https://github.com/flutter/packages). Ported files carry "// path_provider:",
+  "// shared_preferences:" or "// video_player:" references, or say what they are
+  ported from.
   Copyright 2013 The Flutter Authors
   License text: third_party/flutter_packages/LICENSE
 

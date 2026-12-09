@@ -174,3 +174,46 @@ func (s *shapeContext) imageAtlas(op ui.OpDrawAtlas) (bool, error) {
 const (
 	tagGLImageDisposed = "GLImageDisposed"
 )
+
+// frameEntry is the texture of a source of frames, and the frame it holds.
+type frameEntry struct {
+	imageEntry
+	frame *ui.Image
+}
+
+// frameTexture returns the texture of the source of frames with the id, holding the frame: the texture is taken the first
+// time and again when the frame's size changes, and written when the frame is not the one it holds. It has one level: a
+// video is drawn near its size.
+func (r *resources) frameTexture(id int64, frame *ui.Image) (*imageEntry, error) {
+	w, h := frame.Width(), frame.Height()
+	e, ok := r.frames[id]
+	if ok && (e.w != w || e.h != h) {
+		r.dropFrame(id, e)
+		ok = false
+	}
+	if !ok {
+		tex, err := r.dev.AcquireTexture(w, h, TextureFormatRGBA8)
+		if err != nil {
+			return nil, err
+		}
+		r.dev.SetTextureParams(tex, glLinear, glLinear, glClampToEdge, glClampToEdge)
+		e = &frameEntry{imageEntry: imageEntry{tex: tex, w: w, h: h, levels: 1, bytes: w * h * 4}}
+		r.frames[id] = e
+	}
+	e.lastUsed = r.frame
+	if e.frame != frame {
+		if err := r.dev.UploadTexture(e.tex, 0, 0, w, h, frame.Pixels()); err != nil {
+			r.dropFrame(id, e)
+			return nil, err
+		}
+		r.imagesUploaded++
+		e.frame = frame
+	}
+	return &e.imageEntry, nil
+}
+
+// dropFrame gives the texture of a source of frames back to the device's pool.
+func (r *resources) dropFrame(id int64, e *frameEntry) {
+	r.dev.ReleaseTexture(e.tex)
+	delete(r.frames, id)
+}

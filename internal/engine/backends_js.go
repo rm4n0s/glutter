@@ -110,10 +110,10 @@ type canvasRenderer struct {
 	announced bool
 }
 
-func newCanvasRenderer(_ *Config, log *slog.Logger) renderer {
+func newCanvasRenderer(cfg *Config, log *slog.Logger) renderer {
 	return &canvasRenderer{
 		log:      log,
-		renderer: canvas2d.New(canvas2d.Options{Background: ui.NewColor(developmentColor)}),
+		renderer: canvas2d.New(canvas2d.Options{Background: ui.NewColor(developmentColor), Frames: cfg.frames()}),
 		surfaces: map[gpu.SurfaceHandle]gpu.Surface{},
 	}
 }
@@ -214,6 +214,9 @@ func processPrefs(string) platform.Prefs { return web.NewPrefs() }
 
 // processSecrets is the secret store of a page: it has none (step 81.1), since nothing a page keeps is hidden from its own scripts.
 func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "web"} }
+
+// processVideo is the video player of the platform (step 84.1, SPEC §34): none yet; a later step of M84 adds it.
+func processVideo() platform.Video { return platform.UnavailableVideo{Name: "web"} }
 
 // processHTTP is the HTTP client of a page: the browser's fetch, so that the program does not link net/http (step 83.2).
 func processHTTP() platform.HTTP { return web.NewFetch() }
