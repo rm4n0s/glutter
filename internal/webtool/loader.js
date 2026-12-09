@@ -65,6 +65,29 @@ function glutterReportURL(search) {
   return m ? decodeURIComponent(m[1]) : "";
 }
 
+// glutterGoDurationMs reads a duration as Go writes it (time.Duration's String: "617ms", "1.2s", "980µs", "1m2.5s") in
+// milliseconds, or -1 when it is not one.
+function glutterGoDurationMs(text) {
+  const units = { h: 3600000, m: 60000, s: 1000, ms: 1, "µs": 0.001, "μs": 0.001, us: 0.001, ns: 0.000001 };
+  const re = /([0-9]+(?:\.[0-9]+)?)(h|ms|m|s|µs|μs|us|ns)/g;
+  let total = 0, matched = "", m;
+  while ((m = re.exec(text)) !== null) {
+    total += parseFloat(m[1]) * units[m[2]];
+    matched += m[0];
+  }
+  return matched !== "" && matched === text ? total : -1;
+}
+
+// glutterFirstFrameTimes reads the engine's times from its "first frame presented" line: since_run (from the start of Run),
+// first_build and first_raster, in milliseconds (-1 for one the line does not have).
+function glutterFirstFrameTimes(line) {
+  const get = (key) => {
+    const m = new RegExp("(?:^| )" + key + "=([^ \n]+)").exec(line);
+    return m ? glutterGoDurationMs(m[1]) : -1;
+  };
+  return { sinceRun: get("since_run"), firstBuild: get("first_build"), firstRaster: get("first_raster") };
+}
+
 // glutterLogEvery is the interval in milliseconds at which to post the program's new output while
 // it runs, from the parameter glutter_log_every (with glutter_report), or 0 for never. The
 // measurements of scripts/perf-web.sh read the engine's frame statistics this way.
@@ -83,9 +106,11 @@ async function glutterBoot() {
   go.env = Object.assign({}, go.env, glutterEnvFromQuery(location.search));
   const logEvery = report ? glutterLogEvery(location.search) : 0;
   // pending is the output not yet posted, for glutter_log_every; timings are when, in milliseconds
-  // since the page began to load, the program was instantiated and drew its first frame.
+  // since the page began to load, app.wasm was requested and downloaded (the browser's resource timing;
+  // bytes is what came over the network, 0 from the cache), the program was instantiated and it drew its
+  // first frame.
   let pending = "";
-  const timings = { instantiated: 0, firstFrame: 0 };
+  const timings = { requested: 0, downloaded: 0, bytes: -1, instantiated: 0, firstFrame: 0, sinceRun: -1, firstBuild: -1, firstRaster: -1 };
   let log = "";
   if (globalThis.fs && globalThis.fs.writeSync) {
     // Keep what the program writes to standard output and error (the last 64 KiB), to show why it
@@ -100,6 +125,8 @@ async function glutterBoot() {
         pending += text;
         if (!timings.firstFrame && text.indexOf("first frame presented") >= 0) {
           timings.firstFrame = performance.now();
+          const line = text.slice(text.indexOf("first frame presented")).split("\n")[0];
+          Object.assign(timings, glutterFirstFrameTimes(line));
           globalThis.glutterTimings = timings;
         }
       }
@@ -143,6 +170,12 @@ async function glutterBoot() {
       result = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
     }
     timings.instantiated = performance.now();
+    const entry = performance.getEntriesByName(new URL("app.wasm", document.baseURI).href)[0];
+    if (entry) {
+      timings.requested = entry.startTime;
+      timings.downloaded = entry.responseEnd;
+      timings.bytes = entry.transferSize || 0;
+    }
     await go.run(result.instance);
   } catch (e) {
     glutterShow("The app could not start: " + e);

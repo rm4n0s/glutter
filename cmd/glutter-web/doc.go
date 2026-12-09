@@ -5,13 +5,16 @@
 //	go run ./cmd/glutter-web serve [-addr :8080] [-debug] <package>
 //	go run ./cmd/glutter-web shot -browser chromium|firefox [-renderer r] [-debug=false] [-events script] [-after d] -o file.png <package>
 //	go run ./cmd/glutter-web perf -browser chromium|firefox [-renderer r] [-debug] [-query k=v] [-drag x,y] <package>
+//	go run ./cmd/glutter-web size [-top n] <package>
 //
 // build, serve and perf make release builds unless -debug is given; shot makes a debug build, since
 // the hooks of its events and queries (GLUTTER_DEV_*) are read only by debug builds. -symbols keeps the
 // names of the functions in a release build (it is not stripped with -s -w), so that a CPU profile of
 // the browser names Go's functions (docs/PERFORMANCE.md, "A game on the web").
 //
-// perf prints "key value" lines (sizes of times in milliseconds) that scripts/perf-web.sh reads.
+// perf prints "key value" lines (sizes of times in milliseconds) that scripts/perf-web.sh reads. size prints the size of the
+// release build's app.wasm (raw, gzip and, with the brotli program, brotli), its sections, the files its packages embed and its
+// code by package (from a build that keeps the names of the functions).
 //
 // Flutter: no counterpart (flutter build web, flutter run -d web-server).
 package main

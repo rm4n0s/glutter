@@ -271,6 +271,22 @@ func runPerf(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	return say(stdout, "%s", res.Summary())
 }
 
+// runSize is `glutter-web size`: the size of a package's app.wasm, whole, compressed, by section and by package (SPEC §23.8).
+func runSize(ctx context.Context, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("size", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	top := fs.Int("top", 40, "how many packages of code to list")
+	pkg, err := parse(fs, args)
+	if err != nil {
+		return err
+	}
+	rep, err := webtool.Size(ctx, webtool.SizeOptions{Package: pkg})
+	if err != nil {
+		return err
+	}
+	return say(stdout, "%s", rep.Text(*top))
+}
+
 // parseClicks reads "x,y;x,y".
 func parseClicks(s string) ([][2]float64, error) {
 	var out [][2]float64

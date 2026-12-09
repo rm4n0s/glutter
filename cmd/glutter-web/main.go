@@ -35,7 +35,8 @@ const usage = `usage:
   glutter-web serve [-addr :8080] [-debug] [-symbols] [-host selector] <package>
   glutter-web shot  -browser chromium|firefox [-renderer r] [-debug=false] [-query k=v&k=v] [-events script] [-after d] [-width n] [-height n] -o file.png <package>
   glutter-web perf  -browser chromium|firefox [-renderer r] [-debug] [-symbols] [-query k=v&k=v] [-loads n] [-settle d] [-measure d] <package>
-  glutter-web perf  -browser chromium|firefox -blank`
+  glutter-web perf  -browser chromium|firefox -blank
+  glutter-web size  [-top n] <package>`
 
 // run does what the command line asks. stdout gets what the commands print; flag errors go to
 // stderr.
@@ -52,6 +53,8 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runShot(ctx, args[1:], stdout, stderr)
 	case "perf":
 		return runPerf(ctx, args[1:], stdout, stderr)
+	case "size":
+		return runSize(ctx, args[1:], stdout, stderr)
 	case "help", "-h", "-help", "--help":
 		_, err := fmt.Fprintln(stdout, usage)
 		if err != nil {

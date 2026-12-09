@@ -82,8 +82,15 @@ type PerfResult struct {
 	Renderer string
 	// FirstFrames are the times from the start of the page to the first frame of the app, one per
 	// load: the first with an empty cache. SinceRun are the times from the start of Run to the
-	// first frame, as the engine logs them.
-	FirstFrames, SinceRun []time.Duration
+	// first frame, as the engine logs them, and FirstBuilds and FirstRasters the build and the raster of
+	// that frame.
+	FirstFrames, SinceRun     []time.Duration
+	FirstBuilds, FirstRasters []time.Duration
+	// Starts are the parts of each load's start, in order (StartParts).
+	Starts []PerfStart
+	// ColdStages are the engine's "startup" lines of the first load (GLUTTER_FRAME_STATS=1), before its first frame: the
+	// stages of Run (since_run) and of the renderer's first draw (took), in order.
+	ColdStages []PerfStage
 	// Frames are the statistics lines of the measured window.
 	Frames []PerfFrames
 	// RAFCalls is the number of calls of requestAnimationFrame in the window, and TimerCalls the
@@ -110,6 +117,61 @@ type PerfResult struct {
 	// GoHeapStartMB and GoSysStartMB are the memory of the Go runtime in the first statistics line of the
 	// window (the last is in Frames); -1 before one.
 	GoHeapStartMB, GoSysStartMB int
+}
+
+// PerfStart is the start of one load of the page, in parts (step 83.1): what the page did before it asked for app.wasm,
+// the download of app.wasm, the end of its compilation after the download (WebAssembly.instantiateStreaming compiles while it
+// downloads), the Go program's start before Run (the runtime and the init functions of the packages, then main), the setup
+// of the engine before its first frame (the view, the renderer's device, the fonts), and the build and the raster of the
+// first frame. Bytes is what app.wasm took over the network (0 from the cache, -1 when the browser does not tell).
+//
+// Flutter: no counterpart
+type PerfStart struct {
+	Page, Download, Compile, Init, Setup, Build, Raster time.Duration
+	Bytes                                               int64
+}
+
+// Total is the sum of the parts: the time from the start of the page to the first frame.
+func (s PerfStart) Total() time.Duration {
+	return s.Page + s.Download + s.Compile + s.Init + s.Setup + s.Build + s.Raster
+}
+
+// StartOf makes the parts of a start from the loader's times, with the engine's that the loader read (StartTimes.SinceRun
+// and the others); ok is false when it has none, as before the first frame.
+//
+// Flutter: no counterpart
+func StartOf(t StartTimes) (PerfStart, bool) {
+	if t.SinceRun <= 0 || t.FirstFrame <= 0 {
+		return PerfStart{}, false
+	}
+	at := func(v float64) time.Duration { return time.Duration(v * float64(time.Millisecond)) }
+	return startParts(t, at(t.SinceRun), at(max(t.FirstBuild, 0)), at(max(t.FirstRaster, 0))), true
+}
+
+// startParts makes the parts of a start from the loader's times (milliseconds since the start of the page) and the
+// engine's: Run started at firstFrame - sinceRun.
+func startParts(t StartTimes, sinceRun, build, raster time.Duration) PerfStart {
+	at := func(v float64) time.Duration { return time.Duration(v * float64(time.Millisecond)) }
+	runStart := at(t.FirstFrame) - sinceRun
+	return PerfStart{
+		Page:     at(t.Requested),
+		Download: at(t.Downloaded) - at(t.Requested),
+		Compile:  max(at(t.Instantiated)-at(t.Downloaded), 0),
+		Init:     max(runStart-at(t.Instantiated), 0),
+		Setup:    max(sinceRun-build-raster, 0),
+		Build:    build,
+		Raster:   raster,
+		Bytes:    t.Bytes,
+	}
+}
+
+// PerfStage is one "startup" line of the engine: a stage of the start and the time since Run when it ended, or how long it
+// took (the renderer's stages), -1 for the one it does not give.
+//
+// Flutter: no counterpart
+type PerfStage struct {
+	Stage          string
+	SinceRun, Took time.Duration
 }
 
 // PerfSlow is a "slow frame" line of the engine.
@@ -463,7 +525,8 @@ function post(kind,data){fetch("%RESULTS%",{method:"POST",headers:{"Content-Type
 function start(){f.src=src+"&load="+n;var t=setInterval(function(){
   var w=f.contentWindow,tm;try{tm=w&&w.glutterTimings;}catch(e){}
   if(!tm||!tm.firstFrame)return;
-  clearInterval(t);starts.push({instantiated:tm.instantiated,firstFrame:tm.firstFrame});n++;
+  clearInterval(t);starts.push({requested:tm.requested,downloaded:tm.downloaded,bytes:tm.bytes,instantiated:tm.instantiated,firstFrame:tm.firstFrame,
+    sinceRun:tm.sinceRun,firstBuild:tm.firstBuild,firstRaster:tm.firstRaster});n++;
   if(n<loads){setTimeout(start,500);return;}
   post("starts",starts);
   if(clicks.length){setTimeout(runClicks,1500);return;}
@@ -489,11 +552,24 @@ start();
 		strconv.Itoa(height) + "px}</style></head>\n<body><iframe id=\"app\"></iframe>\n<script>" + body + "</script></body></html>\n")
 }
 
-// startsData is the data of the "starts" result.
-type startsData []struct {
+// StartTimes are the loader's times of one load (window.glutterTimings), in milliseconds since the start of the page.
+//
+// Flutter: no counterpart
+type StartTimes struct {
+	Requested    float64 `json:"requested"`
+	Downloaded   float64 `json:"downloaded"`
+	Bytes        int64   `json:"bytes"`
 	Instantiated float64 `json:"instantiated"`
 	FirstFrame   float64 `json:"firstFrame"`
+	// SinceRun, FirstBuild and FirstRaster are the engine's times of the first frame, which the loader reads from its line
+	// when the program writes it; -1 (or absent: 0) when it did not.
+	SinceRun    float64 `json:"sinceRun"`
+	FirstBuild  float64 `json:"firstBuild"`
+	FirstRaster float64 `json:"firstRaster"`
 }
+
+// startsData is the data of the "starts" result.
+type startsData []StartTimes
 
 // awaitStarts waits for the "starts" result, taking the logs that arrive meanwhile for the
 // renderer's name and the engine's own times.
@@ -522,6 +598,7 @@ func awaitStarts(ctx context.Context, srv *Server, proc *Process, res *PerfResul
 							res.noteStart(r.Log)
 						}
 					case <-late:
+						res.makeStarts(d)
 						return nil
 					case <-proc.Done():
 						return nil
@@ -529,6 +606,7 @@ func awaitStarts(ctx context.Context, srv *Server, proc *Process, res *PerfResul
 						return nil
 					}
 				}
+				res.makeStarts(d)
 				return nil
 			case "exit":
 				return errors.New(tagWebAppFailed, "the app ended during the measurement", r.exitMetadata()...)
@@ -586,6 +664,18 @@ func rafData(r Result) (d struct {
 // the renderer and the time since Run began, for each load.
 func (r *PerfResult) noteStart(log string) {
 	for _, line := range strings.Split(log, "\n") {
+		if len(r.SinceRun) == 0 && strings.Contains(line, " startup stage=") {
+			kv := ParseLogLine(line)
+			st := PerfStage{Stage: kv["stage"], SinceRun: -1, Took: -1}
+			if d, err := time.ParseDuration(kv["since_run"]); err == nil {
+				st.SinceRun = d
+			}
+			if d, err := time.ParseDuration(kv["took"]); err == nil {
+				st.Took = d
+			}
+			r.ColdStages = append(r.ColdStages, st)
+			continue
+		}
 		if !strings.Contains(line, "first frame presented") {
 			continue
 		}
@@ -595,6 +685,25 @@ func (r *PerfResult) noteStart(log string) {
 		}
 		if d, err := time.ParseDuration(kv["since_run"]); err == nil {
 			r.SinceRun = append(r.SinceRun, d)
+			b, _ := time.ParseDuration(kv["first_build"])   // 0 from an engine before step 83.1
+			ra, _ := time.ParseDuration(kv["first_raster"]) // the same
+			r.FirstBuilds, r.FirstRasters = append(r.FirstBuilds, b), append(r.FirstRasters, ra)
+		}
+	}
+}
+
+// makeStarts puts together the parts of the starts of the loads: from the engine's times that the loader read in each load
+// itself, or else from the engine lines of the posted logs, in order (a load's last log can be lost when the page moves to
+// the next load, so those may not match their loads).
+func (r *PerfResult) makeStarts(d startsData) {
+	r.Starts = r.Starts[:0]
+	for i, t := range d {
+		if s, ok := StartOf(t); ok {
+			r.Starts = append(r.Starts, s)
+			continue
+		}
+		if i < len(r.SinceRun) {
+			r.Starts = append(r.Starts, startParts(t, r.SinceRun[i], r.FirstBuilds[i], r.FirstRasters[i]))
 		}
 	}
 }
@@ -656,6 +765,45 @@ func (r PerfResult) Summary() string {
 	}
 	if len(r.SinceRun) > 1 {
 		line("since_run_warm_ms", ms(Median(r.SinceRun[1:])))
+	}
+	// The parts of the start (PerfStart): the first load, with an empty cache, and the median of the others.
+	parts := []struct {
+		name string
+		get  func(PerfStart) time.Duration
+	}{
+		{"page", func(s PerfStart) time.Duration { return s.Page }},
+		{"download", func(s PerfStart) time.Duration { return s.Download }},
+		{"compile", func(s PerfStart) time.Duration { return s.Compile }},
+		{"init", func(s PerfStart) time.Duration { return s.Init }},
+		{"setup", func(s PerfStart) time.Duration { return s.Setup }},
+		{"build", func(s PerfStart) time.Duration { return s.Build }},
+		{"raster", func(s PerfStart) time.Duration { return s.Raster }},
+	}
+	if len(r.Starts) > 0 {
+		for _, p := range parts {
+			line("start_cold_"+p.name+"_ms", ms(p.get(r.Starts[0])))
+		}
+		line("start_cold_bytes", int(r.Starts[0].Bytes))
+	}
+	for _, st := range r.ColdStages {
+		var at []string
+		if st.SinceRun >= 0 {
+			at = append(at, "since_run_ms "+toText(ms(st.SinceRun)))
+		}
+		if st.Took >= 0 {
+			at = append(at, "took_ms "+toText(ms(st.Took)))
+		}
+		b.WriteString("startup_cold " + strconv.Quote(st.Stage) + " " + strings.Join(at, " ") + "\n")
+	}
+	if len(r.Starts) > 1 {
+		for _, p := range parts {
+			var ds []time.Duration
+			for _, s := range r.Starts[1:] {
+				ds = append(ds, p.get(s))
+			}
+			line("start_warm_"+p.name+"_ms", ms(Median(ds)))
+		}
+		line("start_warm_bytes", int(r.Starts[len(r.Starts)-1].Bytes))
 	}
 	for i, c := range r.Clicks {
 		var fr []string

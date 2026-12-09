@@ -25,8 +25,10 @@ func TestFirstFrameAndFrameStatsAreLogged(t *testing.T) {
 	if n := strings.Count(out, "first frame presented"); n != 1 {
 		t.Fatalf("the first frame was logged %d times:\n%s", n, out)
 	}
-	if !strings.Contains(out, "since_run=") {
-		t.Errorf("the log has no since_run:\n%s", out)
+	for _, key := range []string{"since_run=", "first_build=", "first_raster="} {
+		if !strings.Contains(out, key) {
+			t.Errorf("the first frame's line has no %s:\n%s", key, out)
+		}
 	}
 	if strings.Contains(out, "msg=frames") {
 		t.Errorf("the statistics were logged before a second passed:\n%s", out)

@@ -3,9 +3,11 @@ package webtool
 import (
 	"encoding/json"
 	"maps"
+	"math"
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rm4n0s/glutter/internal/platform/web"
 )
@@ -166,5 +168,56 @@ process.stdout.write(JSON.stringify({
 	}
 	if got.Role != "alert" || !got.Fixed {
 		t.Errorf("role %q, fixed %v: the message should be an alert over the page", got.Role, got.Fixed)
+	}
+}
+
+// TestLoaderReadsTheFirstFrameTimes runs the loader's reading of the engine's first frame line under Node: Go's durations as
+// time.Duration writes them, in milliseconds, and the three times of a line (step 83.1).
+func TestLoaderReadsTheFirstFrameTimes(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node.js is not installed (sudo dnf install nodejs)")
+	}
+	durations := []time.Duration{0, 980 * time.Microsecond, 617 * time.Millisecond, 1200 * time.Millisecond,
+		62500 * time.Millisecond, 15500 * time.Microsecond, 3 * time.Nanosecond, time.Hour + time.Second}
+	var texts []string
+	for _, d := range durations {
+		texts = append(texts, d.String())
+	}
+	texts = append(texts, "", "12", "1.5x", "ms")
+	line := `time=2026-12-09T10:00:00Z level=INFO msg="first frame presented" since_run=617ms first_build=15.5ms renderer="webgl: x"`
+	input, err := json.Marshal(map[string]any{"texts": texts, "line": line})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := `const fs = require("fs");
+eval(process.argv[1] + "\n;globalThis.dur = glutterGoDurationMs; globalThis.times = glutterFirstFrameTimes;");
+const input = JSON.parse(fs.readFileSync(0, "utf8"));
+process.stdout.write(JSON.stringify({ms: input.texts.map((s) => globalThis.dur(s)), times: globalThis.times(input.line)}));`
+	cmd := exec.Command(node, "-e", script, LoaderJS())
+	cmd.Stdin = strings.NewReader(string(input))
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("node failed: %v", err)
+	}
+	var got struct {
+		MS    []float64
+		Times struct{ SinceRun, FirstBuild, FirstRaster float64 }
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("node printed %q: %v", out, err)
+	}
+	for i, d := range durations {
+		if want := float64(d) / float64(time.Millisecond); math.Abs(got.MS[i]-want) > 1e-9 {
+			t.Errorf("%q: %v ms, want %v", texts[i], got.MS[i], want)
+		}
+	}
+	for i := len(durations); i < len(texts); i++ {
+		if got.MS[i] != -1 {
+			t.Errorf("%q is not a duration, the loader read %v", texts[i], got.MS[i])
+		}
+	}
+	if got.Times.SinceRun != 617 || got.Times.FirstBuild != 15.5 || got.Times.FirstRaster != -1 {
+		t.Errorf("the times of the line %+v", got.Times)
 	}
 }

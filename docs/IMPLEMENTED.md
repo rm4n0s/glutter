@@ -7952,3 +7952,51 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **No decoder made faster.** No decoder had to be made faster: the slowest under Node is 8.3 times real time. CELT is the slowest layer under WebAssembly (45 times real time for vector 1, against 115 to 270 natively).
   - **The plan's command.** The plan's `-run PlaysAnOpus` is a test of its own on each platform, beside `PlaysAnMP3AndAnOgg`, so that each pattern plays only its files.
 - **Release:** `v1.26.0` on this step's commit. M82 is published with it. Next: M83, a web app that starts sooner and weighs less (1.27).
+
+## 83.1 What a web app downloads and does before its first frame
+
+- **Date:** 2026-12-09
+- **Branch:** feat/step-83.1-web-start
+- **Summary:** step 83.1 measured the size of `app.wasm` by part and the time of each part of the start, in desktop Chromium and Firefox and in the emulator's Chrome and Firefox. The targets of steps 83.2 to 83.4 are set from those numbers and written into `docs/IMPLEMENTATION.md`.
+  - **`glutter-web size <package>`** (`webtool.Size`, `webtool.ParseWasm`, `cmd/glutter-web`). It prints the release `app.wasm`:
+    - its size raw, with gzip and with brotli (when the `brotli` program is there);
+    - its sections, its code and its data;
+    - the embedded files by package (from `go list`);
+    - the code by package, from a second build that keeps the names of the functions.
+    The plan named `go tool nm`, which does not read wasm. `ParseWasm` reads the code section's bodies and the name section's names. The wasm linker writes `/` as `_`, which `Size` maps back with the list of the packages, since an `_` of a package's own name cannot be told from one.
+  - **The parts of the start.** `glutter-web perf` reports for each load:
+    - the page;
+    - the download;
+    - the end of the compilation;
+    - `init` (to `Run`);
+    - the setup of the engine;
+    - the first build;
+    - the first raster.
+    It gives them for the cold load and the median of the warm ones (`start_cold_*`, `start_warm_*`), and lists the engine's `startup` stages of the cold load (`startup_cold`).
+    - The loader takes the request, the download and the bytes of `app.wasm` from the browser's resource timing. It reads the engine's `since_run`, `first_build` and `first_raster` from the first frame's line when the program writes it, so that they belong to their load: a load's last posted log can be lost when the page moves to the next load, and the first run paired the lines with the wrong loads.
+    - The engine's first-frame line gained `first_build` and `first_raster`, and a stage `first frame began` (with `GLUTTER_FRAME_STATS=1`).
+    - `webtest.StartTimes` and `webtest.StartOf` are shared with `benchmarks/ui/androidweb`, whose new mode `START=1` loads a site in the emulator's browsers (the browser's data cleared, its first run passed, then one cold load and warm ones). `BROWSERS` now chooses the emulator's browsers too.
+  - **What the numbers say** (`docs/PERFORMANCE.md`, "What a web app downloads and does before its first frame"; SPEC §23.8, "Decided in step 83.1"):
+    - **The size.** The counter's `app.wasm` is 42.8 MB, 9.65 MB with gzip and 6.77 MB with brotli. Of it, 19.6 MB is code and 22.4 MB data, of which 4.4 MB are embedded fonts and shaders. More than 1 MB of its code is in packages that it does not need (`net/http` with TLS, x509 and `math/big` through `painting`, the image codecs, `cupertino`), and Go's function tables and types grow with it; `encoding/json` and `regexp` are needed (the errors package, `log/slog`, the API of `services`).
+    - **Chromium.** Its WebGPU start is mostly the device: 1.5 to 1.6 s cold, about 0.6 s warm. With WebGL 2 the cold start is the code that V8 compiles as it first runs, and the shaders.
+    - **Firefox.** It compiles the whole module at each load: 0.2 to 0.4 s on the desktop, 0.8 to 1.4 s on the emulator.
+    - **`init`.** Go's `init` functions take 6 to 75 ms, and 56 ms under Node (the largest by name are in the section).
+- **Files:**
+  - `internal/webtool/{size,size_test,loader.js,loader_test}.go` (the loader is `loader.js`), `cmd/glutter-web/{main,commands,doc}.go`;
+  - `internal/webtest/{perf,perf_test}.go`, `internal/engine/{timings,timings_test,engine}.go`;
+  - `benchmarks/ui/androidweb/{main,start}.go`;
+  - `docs/PERFORMANCE.md`, `docs/SPEC.md`, `docs/IMPLEMENTATION.md`, `CLAUDE.md`.
+- **Tests:**
+  - `TestParseWasm` (a module built by hand: imports of each kind, bodies, data segments, names), `TestGoPackageOf`, `TestParseWasmErrors` (three reasons, with their routes), `TestSize` (a build of `testdata/hello`), `TestSizeErrors`.
+  - `TestPerfStartParts`: the parts from the loader's times and from the engine's lines; the report's cold and warm lines; the line of an engine before this step.
+  - `TestLoaderReadsTheFirstFrameTimes`, under Node: Go's durations as `time.Duration` writes them, against the loader's reading.
+  - `TestFirstFrameAndFrameStatsAreLogged` has the two new keys.
+  - The measurements themselves are in `docs/PERFORMANCE.md`.
+- **Checks:** every suite of rule 8, run one after another on this branch ✅: gofmt, `go vet`, golangci-lint, apicheck, errcheck, uintptrcheck, the race tests in both modes, the build and tests with `CGO_ENABLED=0`, the web's build, vet and Node tests in both modes, `scripts/check-android.sh`, the Windows builds (amd64, arm64), vet and the four lint runs, `scripts/test-windows.sh` in both modes. Also run: the measurements of the section (`glutter-web perf` in Chromium and Firefox, `benchmarks/ui/androidweb` with `START=1` on the emulator).
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - **`go tool nm`.** It does not read wasm, so `glutter-web size` reads the module itself.
+  - **Firefox for Android.** The APK of step 77.1 was no longer in `BENCH_WORK`. The same release, 161.0.1, was fetched from Mozilla's archive into the session's scratch folder.
+  - **The `init` profile.** It is taken under Node, as the plan says. In the browsers the whole init part is small, so 83.3 moves only what is worth it.
+  - **For 83.2, brotli.** Go has no brotli encoder, so how `app.wasm.br` is written is that step's decision, recorded in its targets.
+  - **`encoding/json` and `regexp` stay.** A first draft of the targets also took them out of the counter. They stay: the errors package and `log/slog` import `encoding/json`, and the API of `services` takes a `*regexp.Regexp`.

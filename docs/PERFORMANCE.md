@@ -1960,3 +1960,122 @@ The commands:
 - Wine: `scripts/headless-audio.sh -- go test -tags 'glutter_wine glutter_audio' -p 1 -run PlaysAnOpus -v ./internal/platform/windows/wasapi`
 - Chromium: `go test -tags 'glutter_browser debug_mode' -run TestBrowserAudioPlaysAnOpus -v ./internal/platform/web`
 - The emulator: `go test -p 1 -tags 'glutter_android debug_mode' -run TestAudioPlaysAnOpus -v ./internal/androidtest`
+
+## What a web app downloads and does before its first frame (step 83.1)
+
+Measured on 2026-12-09 for M83, whose targets are set from these numbers (`docs/IMPLEMENTATION.md`, under steps 83.2 to 83.4).
+Release builds (stripped with `-ldflags=-s -w`, as `glutter-web build` makes them). MB here is 2^20 bytes.
+
+### The size of `app.wasm`
+
+`glutter-web size <package>` (new in this step):
+
+| | counter | gallery | game3d |
+|---|---|---|---|
+| raw | 42.80 MB | 65.03 MB | 48.41 MB |
+| gzip (best level) | 9.65 MB | 13.03 MB | 10.94 MB |
+| brotli (quality 11) | 6.77 MB | 8.82 MB | 7.64 MB |
+| code (functions) | 19.57 MB (26,807) | 28.83 MB (46,928) | 22.34 MB (29,427) |
+| data | 22.37 MB | 35.26 MB | 25.21 MB |
+| of which embedded files | 4.39 MB | 4.39 MB | 4.70 MB |
+
+The embedded files of the counter: Material's fonts 3.83 MB (Roboto, a variable font of 2.35 MB, and Material Icons, 1.65
+MB), the WGSL shaders of `explicit` 0.26 MB, Cupertino Icons 0.25 MB (through `material`, which imports `cupertino`), the GLSL
+of `gles` 0.04 MB. The rest of the data is Go's own: a Linux build of the same program has 9.4 MB of function tables
+(`.gopclntab`), 3.4 MB of types (`.go.type`) and 1.5 MB of read-only data, and all three grow with the number of functions.
+
+The largest packages of the counter's code:
+
+| Package | Code |
+|---|---|
+| widgets | 2.91 MB |
+| material | 1.59 MB |
+| rendering | 1.36 MB |
+| runtime | 1.18 MB |
+| the OpenType tables of go-text | 0.89 MB |
+| harfbuzz (go-text) | 0.65 MB |
+| internal/gpu/gles | 0.58 MB |
+| type: (the equality functions of types) | 0.56 MB |
+| painting | 0.51 MB |
+| encoding/json/v2 | 0.42 MB |
+| gestures, ui | 0.40 MB, 0.39 MB |
+| internal/platform/web, internal/gpu/explicit, internal/gpu | 0.31, 0.28, 0.28 MB |
+| internal/gpu/soft (the fallback renderer), internal/gpu/webgpu | 0.24, 0.22 MB |
+
+Packages that a counter does not need hold more than 1 MB of its code, and the function tables and types that come with them:
+`net/http` with `crypto/tls`, `crypto/x509`, `math/big` and the FIPS 140 code (through `painting`, whose network image uses
+`net/http`), `image/jpeg` and `image/gif` (`ui` and the text layout), and `cupertino` (through `material`). Two more are large
+but needed: `encoding/json` (0.7 MB with `jsontext`; the errors package and `log/slog` import it) and `regexp` (0.27 MB; the API
+of `services`' `FilteringTextInputFormatter` takes a `*regexp.Regexp`, as Flutter's takes a `RegExp`).
+
+### The start
+
+The time from the start of the page to its first frame, in parts (`glutter-web perf`, new lines `start_cold_*` and
+`start_warm_*`, and `benchmarks/ui/androidweb` with `START=1`): **page**, until the loader asks for `app.wasm`; **download**,
+of `app.wasm`; **compile**, the rest of the compilation after the download (`WebAssembly.instantiateStreaming` compiles as it
+downloads); **init**, from the instantiation to the engine's `Run` (Go's runtime, the `init` functions, `main`); **setup**,
+from `Run` to the first frame (the platform, the renderer's device, the framework); **build** and **raster** of the first frame.
+"Cold" is the first load with an empty cache; "warm" the median of the next three (the files and the compiled module in the
+browser's caches). The site is served from this machine, so the download is a local one: 9.65 MB with gzip
+(`start_cold_bytes` 10,119,602 for the counter); on a phone's network it is seconds more.
+
+Desktop browsers, headless, on the Radeon RX 6800M (`glutter-web perf -loads 4`):
+
+| App, browser | Load | Total | Page | Download | Compile | Init | Setup | Build | Raster |
+|---|---|---|---|---|---|---|---|---|---|
+| counter, Chromium, WebGPU | cold | 2,054 | 22 | 101 | 50 | 62 | 1,715 | 59 | 46 |
+| | warm | 932 | 23 | 119 | 186 | 11 | 588 | 17 | 21 |
+| counter, Chromium, WebGL 2 | cold | 2,519 | 23 | 100 | 50 | 59 | 1,007 | 61 | 1,218 |
+| | warm | 438 | 17 | 121 | 184 | 14 | 46 | 16 | 42 |
+| counter, Firefox, WebGPU | cold | 715 | 55 | 127 | 188 | 9 | 301 | 14 | 23 |
+| | warm | 544 | 55 | 73 | 244 | 8 | 115 | 14 | 20 |
+| gallery, Chromium, WebGPU | cold | 2,331 | 26 | 152 | 80 | 73 | 1,663 | 159 | 178 |
+| | warm | 1,111 | 24 | 113 | 142 | 6 | 597 | 83 | 213 |
+| gallery, Chromium, WebGL 2 | cold | 2,322 | 22 | 150 | 83 | 76 | 904 | 157 | 931 |
+| | warm | 831 | 18 | 178 | 265 | 11 | 48 | 87 | 175 |
+| gallery, Firefox, WebGPU | cold | 1,112 | 82 | 163 | 289 | 11 | 299 | 74 | 194 |
+| | warm | 892 | 16 | 21 | 434 | 11 | 129 | 88 | 247 |
+
+All times in milliseconds. What the setup is (the engine's `startup` stages of the cold load):
+
+- **Chromium with WebGPU:** "connected to the display" at 1,518 to 1,598 ms since `Run`: acquiring the WebGPU adapter and device
+  (`webgpu.Acquire`) is most of the cold start, and about 0.6 s of a warm one, before anything else of the app starts.
+- **Chromium with WebGL 2:** connected at 6 to 9 ms and the framework started at 143 to 146 ms, but the first frame began at 904
+  to 984 ms: the platform asks for it at once, and the time goes to the code that V8 compiles as it first runs (Chromium compiles
+  a module's functions when they are first called; a warm load has them in its code cache, and its setup is 46 ms). The first
+  raster then compiles the shaders (585 to 617 ms, the stage "shaders") and draws (510 to 538 ms more).
+- **Firefox:** it compiles the whole module at once (the compile part, 0.19 to 0.43 s, and again at every load), and its WebGPU
+  device is ready at 257 to 262 ms.
+
+The emulator's browsers (`START=1 RENDERERS=webgl go run ./benchmarks/ui/androidweb 4 0 <site>`; AVD `glutter-37`, x86_64 on
+this machine's CPU; the GPU is SwiftShader, so a first raster compiles the shaders on the CPU; neither browser has WebGPU there;
+Firefox for Android 161.0.1 from Mozilla's archive):
+
+| App, browser | Load | Total | Page | Download | Compile | Init | Setup | Build | Raster |
+|---|---|---|---|---|---|---|---|---|---|
+| counter, Chrome | cold | 11,501 | 435 | 1,140 | 58 | 177 | 465 | 172 | 9,053 |
+| | warm (3) | 1,493 to 2,026 | 164 to 539 | 323 to 476 | 327 to 393 | 65 to 131 | 138 to 155 | 26 to 64 | 210 to 531 |
+| counter, Firefox | cold | 5,723 | 1,022 | 652 | 890 | 17 | 50 | 16 | 3,075 |
+| | warm (3) | 1,725 to 1,948 | 267 to 273 | 221 to 644 | 810 to 1,008 | 8 to 10 | 34 to 38 | 12 to 13 | 161 to 170 |
+| gallery, Chrome | cold | 10,524 to 10,815 | 490 to 861 | 965 to 1,015 | 53 to 63 | 97 to 155 | 489 to 556 | 296 to 478 | 7,892 to 7,930 |
+| | warm (3) | 2,666 to 3,205 | 350 to 546 | 830 to 1,156 | 69 to 73 | 66 to 146 | 307 to 446 | 277 to 384 | 421 to 763 |
+| gallery, Firefox | cold | 3,838 | 564 | 446 | 1,138 | 15 | 56 | 90 | 1,530 |
+| | warm (2) | 1,943 to 2,078 | 216 to 227 | 71 to 195 | 1,357 to 1,386 | 8 to 9 | 39 to 44 | 53 to 54 | 180 to 181 |
+
+Firefox compiles the module again at each load, warm too (0.8 to 1.4 s on the emulator): there the size of the code is the
+start. Chrome keeps its compiled code, and its cold start is the shaders that SwiftShader compiles.
+
+### Go's `init` functions
+
+A CPU profile of the counter's start under Node (`node --cpu-prof` of `wasm_exec_node.js` with the build that keeps the names;
+the program stops when it reaches the DOM, after every `init` function has run): 56 ms in `runtime.doInit1`, of which the
+largest are `foundation` 5.7 ms (its regular expressions), the font scanner of go-text 4.4 ms, `material` 3.1 ms, `unicode` 2.6
+ms, `cupertino` 2.5 ms, `syscall` 2.2 ms, `net/netip` 2.1 ms, `net/http` 1.7 ms, `syscall/js` 1.5 ms, `widgets` 1.3 ms. In the
+browsers the whole init part is 6 to 75 ms (and 8 to 177 ms on the emulator): not where the start goes.
+
+The commands:
+
+- `go run ./cmd/glutter-web size ./examples/counter` (and `./examples/gallery`, `./examples/game3d`)
+- `go run ./cmd/glutter-web perf -browser chromium -loads 4 ./examples/counter` (`-renderer webgl`, `-browser firefox`)
+- `go run ./cmd/glutter-web build -o <site> ./examples/counter`, then
+  `START=1 RENDERERS=webgl APKS=<fenix-161.0.1.multi.android-x86_64.apk> go run ./benchmarks/ui/androidweb 4 0 <site>`

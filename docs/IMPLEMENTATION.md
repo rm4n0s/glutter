@@ -6761,6 +6761,13 @@ This milestone is for the Linux machine, after M82. On 2026-12-08 the owner aske
 ### 83.2 Less to download
 
 **Goal:** the targets of size that 83.1 set.
+**Targets (set by step 83.1 from `docs/PERFORMANCE.md`, "What a web app downloads and does before its first frame"; `glutter-web size`):**
+- the counter's `app.wasm`: at most 36 MB raw (42.8 MB in 83.1), 8.2 MB with gzip (9.65) and 5.8 MB with brotli (6.77);
+- the gallery's: at most 11.0 MB with gzip (13.0) and 7.6 MB with brotli (8.8);
+- the counter's web build links none of `net/http`, `crypto/tls` and `crypto/x509` (a test of `go list -deps` for js/wasm), and `cupertino` only when the app imports it; `encoding/json` stays (the errors package and `log/slog` import it) and so does `regexp` (the API of `services`' `FilteringTextInputFormatter` takes a `*regexp.Regexp`, as Flutter's takes a `RegExp`);
+- the fonts are not all embedded: a font that the first frame does not draw (the Cupertino icons, the Material icons of an app that shows none) is not in `app.wasm`;
+- a second visit downloads no byte of `app.wasm` and sends no request to revalidate it (hashed names, `Cache-Control: immutable`).
+Brotli: Go's standard library has no brotli encoder and none is an allowed dependency. If `app.wasm.br` is to be written, how (an encoder in plain Go, or the `brotli` program when it is installed, which rule 7 asks the owner about) is decided in this step; gzip is always written.
 **Tasks:** what 83.1 found is fixed where it is (the likely parts: tables built by `init` or kept by reflection, fonts that are embedded whole where a page could fetch them when a text needs them, the Material and Cupertino icon fonts, unused code that `go build` keeps); `glutter-web build` writes `app.wasm.br` and `app.wasm.gz` beside `app.wasm` and `glutter-web serve` sends them with `Content-Encoding` (and the guide says how to serve them from any server); the files get names with a hash of their contents, served with `Cache-Control: immutable`, so that a second visit downloads nothing. A tool that is not Go (such as binaryen's `wasm-opt`) is used only if `glutter-web build` works without it, and only after asking the owner (rule 7).
 **Tests:** `examples/program_size_test.go` gets the web sizes, with a limit for each example a little above the new size; `webtool`: the compressed files and the hashed names; a browser test that the page loads from the compressed files.
 **Proof:** none. **Manual checks:** none.
@@ -6769,6 +6776,11 @@ This milestone is for the Linux machine, after M82. On 2026-12-08 the owner aske
 ### 83.3 A first frame sooner
 
 **Goal:** the targets of time that 83.1 set.
+**Targets (set by step 83.1; desktop Chromium, headless, on this machine, with `glutter-web perf -loads 4`; the medians of three runs):**
+- the counter with WebGPU: the first frame cold at most 1.6 s (2.05 s in 83.1) and warm at most 0.7 s (0.93 s): most of it is the WebGPU adapter and device (1.5 to 1.6 s cold, about 0.6 s warm), which the loader can ask for while `app.wasm` downloads and compiles, so that on a network it is hidden behind the download, and the framework can start before the device is there;
+- the counter with WebGL 2: cold at most 2.0 s (2.52 s) and warm at most 0.45 s (0.44 s, kept);
+- the gallery with WebGPU: cold at most 1.9 s (2.33 s) and warm at most 0.85 s (1.11 s);
+- the emulator (`benchmarks/ui/androidweb`, `START=1`): the counter warm at most 1.5 s in Firefox (1.7 to 1.9 s, of which 0.8 to 1.0 s compiling the module, which 83.2 makes smaller) and in Chrome (1.5 to 2.0 s).
 **Tasks:** `WebAssembly.instantiateStreaming` with the module downloading while the page loads (`<link rel="preload">`), the work of `init` that 83.1 found moved to when it is needed, the fonts of the first frame first and the others after it, and a first frame drawn as soon as the tree is built (no wait for what the frame does not show). Each change measured with 83.1's tools.
 **Tests:** the browser tests that measure the start (`glutter-web perf`) within the targets in Chromium; the tests of the moved `init` work.
 **Proof:** none. **Manual checks:** none.
@@ -6777,6 +6789,7 @@ This milestone is for the Linux machine, after M82. On 2026-12-08 the owner aske
 ### 83.4 WebGPU draws text as fast as WebGL 2
 
 **Goal:** the scene of 2,000 texts in Chromium with WebGPU at least at WebGL 2's frames a second (509 in 1.21's session).
+**Target (kept by step 83.1):** WebGPU's frames a second of that scene at least WebGL 2's in the same session, measured as 1.21 measured them; 83.1 measured the start, not this scene.
 **Why:** in 1.21 WebGPU drew it at 139: a browser with WebGPU (Chrome on Android, desktop Chrome) takes the slower path for a page of text.
 **Read:** `internal/gpu/webgpu`, `internal/gpu/explicit` (`frame.go`, the uploads and bind groups of a frame); step 77.2 (what made `gles` fast).
 **Tasks:** a profile of the page (Chromium's tracing, `glutter-web perf`), the cause found (the calls into JavaScript of a frame, the buffers written, the bind groups made) and fixed in `webgpu` or `explicit`.

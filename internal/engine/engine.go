@@ -460,7 +460,9 @@ type handler struct {
 	// padMode is the gamepad mode of the run (Config.Gamepads and GLUTTER_GAMEPADS).
 	padMode     string
 	firstLogged bool
-	drewOnce    bool
+	// firstBegun says that the first frame of the framework began; its stage is logged then (FrameStatsEnv).
+	firstBegun bool
+	drewOnce   bool
 	// giveBackArmed says that a timer will ask the renderer to give back what its frames needed (armGiveBack).
 	giveBackArmed bool
 	// texturesLogged says that the log told about texture layers that this renderer cannot draw (SPEC §27.4).
@@ -1278,6 +1280,13 @@ func (h *handler) OnFrame(view ui.ViewID, frameTime time.Duration) {
 	}
 	w.pending = false
 	h.clock.beginFrame()
+	if !h.firstBegun {
+		h.firstBegun = true
+		if h.frameStats {
+			// What came between the start of the framework and this frame (fonts, the first vsync) shows in the gap.
+			h.log.Info("startup", "stage", "first frame began", "since_run", time.Since(h.runStart).Round(time.Millisecond))
+		}
+	}
 	h.flushInput(w)
 	for _, o := range h.windows {
 		o.rendered = false

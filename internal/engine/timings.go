@@ -96,7 +96,11 @@ func (h *handler) noteFrame() {
 	now := time.Now()
 	if !h.firstLogged {
 		h.firstLogged = true
-		attrs := []any{"since_run", now.Sub(h.runStart).Round(time.Millisecond)}
+		// The build of the first frame (the first build, layout and paint of the tree) and its raster, so that the start can be
+		// told apart from the setup before it (the device, the fonts; docs/PERFORMANCE.md, step 83.1).
+		attrs := []any{"since_run", now.Sub(h.runStart).Round(time.Millisecond),
+			"first_build", max(h.clock.rasterStart-h.clock.buildStart, 0).Round(100 * time.Microsecond),
+			"first_raster", (h.clock.rasterFinish - h.clock.rasterStart).Round(100 * time.Microsecond)}
 		if name := h.rendererName(); name != "" {
 			attrs = append(attrs, "renderer", name)
 		}

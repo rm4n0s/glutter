@@ -312,3 +312,44 @@ func TestRAFData(t *testing.T) {
 		t.Error("data that is not an object must not count")
 	}
 }
+
+// TestPerfStartParts: the parts of a start come from the loader's times and the engine's line, and the report has them for
+// the first load and the median of the others (step 83.1).
+func TestPerfStartParts(t *testing.T) {
+	var r PerfResult
+	r.noteStart("INFO first frame presented since_run=400ms first_build=120ms first_raster=30ms renderer=webgl\n" +
+		"INFO first frame presented since_run=200ms first_build=60ms first_raster=20ms\n" +
+		"INFO first frame presented since_run=220ms first_build=70ms first_raster=10ms\n")
+	r.makeStarts(startsData{
+		{Requested: 50, Downloaded: 850, Bytes: 9_000_000, Instantiated: 900, FirstFrame: 1500},
+		{Requested: 30, Downloaded: 40, Bytes: 0, Instantiated: 300, FirstFrame: 650},
+		{Requested: 30, Downloaded: 50, Bytes: 0, Instantiated: 310, FirstFrame: 700},
+	})
+	ms := time.Millisecond
+	want := PerfStart{Page: 50 * ms, Download: 800 * ms, Compile: 50 * ms, Init: 200 * ms, Setup: 250 * ms, Build: 120 * ms, Raster: 30 * ms,
+		Bytes: 9_000_000}
+	if len(r.Starts) != 3 || r.Starts[0] != want {
+		t.Fatalf("starts %+v, want the first %+v", r.Starts, want)
+	}
+	if r.Starts[0].Total() != 1500*ms {
+		t.Errorf("the parts sum to %v, want the first frame's 1.5 s", r.Starts[0].Total())
+	}
+	if got := r.Starts[1]; got.Init != 150*ms || got.Compile != 260*ms || got.Setup != 120*ms {
+		t.Errorf("the second start %+v", got)
+	}
+	sum := r.Summary()
+	// The median of the two warm loads' init (150 and 170 ms) is the upper one, as Median takes it.
+	for _, line := range []string{"start_cold_download_ms 800.00\n", "start_cold_init_ms 200.00\n", "start_cold_setup_ms 250.00\n",
+		"start_cold_build_ms 120.00\n", "start_cold_bytes 9000000\n", "start_warm_init_ms 170.00\n", "start_warm_bytes 0\n"} {
+		if !strings.Contains(sum, line) {
+			t.Errorf("the summary has no %q:\n%s", line, sum)
+		}
+	}
+	// A line of an engine before step 83.1 has no build or raster: the setup is then the whole time since Run.
+	var old PerfResult
+	old.noteStart("INFO first frame presented since_run=300ms\n")
+	old.makeStarts(startsData{{Requested: 10, Downloaded: 20, Instantiated: 30, FirstFrame: 400}})
+	if len(old.Starts) != 1 || old.Starts[0].Setup != 300*ms || old.Starts[0].Init != 70*ms {
+		t.Errorf("the start of an older engine %+v", old.Starts)
+	}
+}

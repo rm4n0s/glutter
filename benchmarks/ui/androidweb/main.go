@@ -7,7 +7,9 @@
 //
 // The page is served on the host and reached from the emulator as http://localhost:<port> through adb reverse, so that it is a
 // secure context, as an https site is. APKS names APK files to install first (a browser that the image does not have, such as
-// Firefox for Android), separated by commas. With PROBE set, it only prints the browsers and the screen of the emulator.
+// Firefox for Android), separated by commas. With PROBE set, it only prints the browsers and the screen of the emulator. With
+// START set, the site is the build of any app, and it measures its start in each browser, <runs> loads (the first with an empty
+// cache), and prints a START line for each with the parts of the start (start.go, step 83.1).
 //
 // These are the emulator's numbers (its GPU is SwiftShader, a CPU rasterizer): for comparing browsers and builds, not a phone.
 package main
@@ -19,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -69,7 +72,11 @@ func main() {
 	}
 	packages := shell("pm", "list", "packages")
 	var have []browser
+	wanted := listOf("BROWSERS", "chrome,firefox")
 	for _, b := range browsers {
+		if !slices.Contains(wanted, b.name) {
+			continue
+		}
 		if strings.Contains(packages, "package:"+b.pkg+"\n") || strings.HasSuffix(packages, "package:"+b.pkg) {
 			have = append(have, b)
 		}
@@ -95,6 +102,10 @@ func main() {
 	}
 	runs, err := strconv.Atoi(os.Args[1])
 	check("the number of runs", err)
+	if os.Getenv("START") != "" {
+		startLoads(ctx, emu, shell, have, os.Args[3], runs)
+		return
+	}
 	srv := webtest.NewServer(os.Args[3])
 	defer srv.Close()
 	u, err := url.Parse(srv.URL)
