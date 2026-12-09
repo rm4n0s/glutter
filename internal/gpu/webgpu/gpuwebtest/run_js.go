@@ -66,8 +66,10 @@ func run() error {
 		return failStart()
 	case "switch":
 		return switchApp()
+	case "start":
+		postResult(started())
 	default:
-		return errors.New(tagGPUWebTestModeUnknown, "the query parameter mode is not probe, parity, scenes, issue, unavailable, loss, gpuapi, viewport3d, choose, failstart or switch", "mode", mode)
+		return errors.New(tagGPUWebTestModeUnknown, "the query parameter mode is not probe, parity, scenes, issue, unavailable, loss, gpuapi, viewport3d, choose, failstart, switch or start", "mode", mode)
 	}
 	// The result is posted by an asynchronous call: the program stays until the test has it, so
 	// that its ending is not taken for the program's failure.
@@ -414,6 +416,14 @@ globalThis.__patch = {
 
 func patch(name string) { js.Global().Get("__patch").Call(name) }
 
+// applyPatches makes the patches ready, after it destroyed the device that the page's loader asked for while the
+// program downloaded (step 83.3): the patches change how the browser gives its adapters and devices, so the devices
+// of a mode must come after them.
+func applyPatches() {
+	webgpu.DiscardPageDevice()
+	eval(patches)
+}
+
 func acquireWith(timeout time.Duration) error {
 	p, err := webgpu.Acquire(context.Background(), webgpu.Options{Timeout: timeout})
 	if err != nil {
@@ -427,7 +437,7 @@ func acquireWith(timeout time.Duration) error {
 // unavailable makes WebGPU fail in each way and asks for swapchains that cannot be made.
 func unavailable() unavailableResult {
 	var res unavailableResult
-	eval(patches)
+	applyPatches()
 
 	patch("noGPU")
 	res.NoGPU = tagOf(acquireWith(time.Minute))
@@ -525,7 +535,7 @@ func destroyLatest() {
 // loss destroys the device under a running renderer, twice.
 func loss() lossResult {
 	var res lossResult
-	eval(patches)
+	applyPatches()
 	patch("recordDevices")
 	newCanvas(0, 200, 150)
 	g, err := newRig(0, 200, 150)
@@ -584,7 +594,7 @@ func loss() lossResult {
 // engineApp runs a small app through the engine, which chooses its renderer, and observes the
 // canvas it ends up with.
 func engineApp() error {
-	eval(patches)
+	applyPatches()
 	if param("poison") != "" {
 		patch("hideGPU")
 	}
@@ -632,7 +642,7 @@ func (a *app) Build(bc m.BuildContext) m.Widget {
 // failStart runs the app with navigator.gpu hidden, so that GLUTTER_RENDERER=webgpu cannot start: RunApp
 // returns the error, the program ends with it, and the loader shows it in the page.
 func failStart() error {
-	eval(patches)
+	applyPatches()
 	patch("hideGPU")
 	return m.RunApp(newApp(), m.RunAppOpts{Window: m.WindowConfig{Title: "WebGPU test"}})
 }
@@ -658,7 +668,7 @@ type switchResult struct {
 // engine's last resort then switches the page to WebGL 2 on a new canvas. With a renderer asked for by
 // name (GLUTTER_RENDERER=webgpu) there is no switch: RunApp ends with the error.
 func switchApp() error {
-	eval(patches)
+	applyPatches()
 	patch("recordDevices")
 	patch("captureLog")
 	named := param("GLUTTER_RENDERER") != ""
@@ -747,7 +757,7 @@ globalThis.__adapterInfo = function (cb) {
 // Chromium with --use-webgpu-adapter=swiftshader, or without it). It reports the renderer that the page ended
 // with and the browser's adapter, with the engine's log.
 func softwareAdapterApp() error {
-	eval(patches)
+	applyPatches()
 	eval(adapterInfo)
 	patch("captureLog")
 	go func() { postResult(observeSoftwareAdapter()) }()

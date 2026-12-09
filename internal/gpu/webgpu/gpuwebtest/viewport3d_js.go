@@ -51,7 +51,7 @@ type viewport3DScene struct {
 // and gives the pictures to the test, which compares them with the goldens.
 func viewport3D() viewport3DResult {
 	var res viewport3DResult
-	eval(patches)
+	applyPatches()
 	newCanvas(0, 64, 64)
 	// The browser calls back on a goroutine of its own: what it posts (a finished read) runs on the goroutine of the test, in wait,
 	// as in an app, where the binding runs it on the UI thread. The pick checks release their textures in such a callback.

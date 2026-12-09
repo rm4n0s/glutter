@@ -78,6 +78,47 @@ func TestSupplyReleaseTakesTheDeviceNobodyOpened(t *testing.T) {
 	}
 }
 
+// TestSupplyKeepsOnlyTheAnswerOfARequestThatIsOut: a request that expired (the browser took too long) or a
+// supply that was released keeps no device that comes later, so that the provider destroys it (step 83.3).
+func TestSupplyKeepsOnlyTheAnswerOfARequestThatIsOut(t *testing.T) {
+	tests := []struct {
+		name string
+		// before is what happens to the supply after start and before the device comes.
+		before   func(t *testing.T, s *supply)
+		kept     bool
+		want     supplyState
+		wantFail string
+	}{
+		{name: "answered in time", before: func(*testing.T, *supply) {}, kept: true, want: supplyReady},
+		{name: "expired", before: func(t *testing.T, s *supply) {
+			if !s.expire(&failure{tag: "device", message: "too long"}) {
+				t.Error("expire of a request that is out did nothing")
+			}
+		}, want: supplyFailed, wantFail: "too long"},
+		{name: "released", before: func(_ *testing.T, s *supply) { s.release() }, want: supplyEmpty},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &supply{request: func() {}}
+			s.start()
+			tt.before(t, s)
+			if kept := s.deliver("device", nil); kept != tt.kept {
+				t.Errorf("deliver kept the device: %v, want %v", kept, tt.kept)
+			}
+			st, f := s.peek()
+			if st != tt.want {
+				t.Errorf("the supply is %v, want %v", st, tt.want)
+			}
+			if tt.wantFail != "" && (f == nil || f.message != tt.wantFail) {
+				t.Errorf("the failure is %v, want %q", f, tt.wantFail)
+			}
+			if s.expire(&failure{tag: "device", message: "late"}) {
+				t.Error("expire with no request out changed the supply")
+			}
+		})
+	}
+}
+
 // TestSupplyWaitingShowsTheDeviceWithoutTakingIt: Acquire looks at the device that came (is its adapter software?)
 // and leaves it for the renderer's open.
 func TestSupplyWaitingShowsTheDeviceWithoutTakingIt(t *testing.T) {

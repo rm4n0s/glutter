@@ -388,6 +388,54 @@ func TestBrowserUnavailable(t *testing.T) {
 	})
 }
 
+// TestBrowserStartDoesNotWait: webgpu.Start asks for the device without waiting (step 83.3). Open says GPUDevicePending
+// until the device has come, OnDeviceReady then names the window, and the next Open gives the device; a browser that
+// does not answer in time and an adapter that draws on the CPU are Open's errors. A device that the page asked for
+// ahead, as the loader does (globalThis.glutterGPU), is taken without asking the browser again, and
+// DiscardPageDevice destroys one that no renderer will take.
+func TestBrowserStartDoesNotWait(t *testing.T) {
+	eachBrowserWithWebGPU(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Pending      string    `json:"pending"`
+			Ready        bool      `json:"ready"`
+			Opened       tagResult `json:"opened"`
+			Timeout      tagResult `json:"timeout"`
+			Software     tagResult `json:"software"`
+			AdapterCalls int       `json:"adapterCalls"`
+			EarlyTaken   bool      `json:"earlyTaken"`
+			Discarded    string    `json:"discarded"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {"start"}}, 2*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%+v", res)
+		if res.Pending != "pending" {
+			t.Errorf("Open before the device came gave %q, want pending", res.Pending)
+		}
+		if !res.Ready || res.Opened.Tag != "" {
+			t.Errorf("OnDeviceReady named the window: %v; the Open after it gave %+v, want the device", res.Ready, res.Opened)
+		}
+		for _, tc := range []struct {
+			name, tag string
+			got       tagResult
+		}{
+			{"no answer in time", "WebGPUDeviceFailed", res.Timeout},
+			{"an adapter that draws on the CPU", "WebGPUSoftwareAdapter", res.Software},
+		} {
+			if tc.got.Tag != tc.tag || !strings.Contains(tc.got.Route, "Provider.Open."+tc.tag) {
+				t.Errorf("%s: got %s via %s, want %s via Provider.Open", tc.name, tc.got.Tag, tc.got.Route, tc.tag)
+			}
+		}
+		if res.AdapterCalls != 1 || !res.EarlyTaken {
+			t.Errorf("with a device asked for by the page, the browser was asked for %d adapters and the device was taken: %v; want 1 and true",
+				res.AdapterCalls, res.EarlyTaken)
+		}
+		if res.Discarded != "destroyed" {
+			t.Errorf("the page's device after DiscardPageDevice was lost with %q, want destroyed", res.Discarded)
+		}
+	})
+}
+
 // TestBrowserDeviceLost: GPUDevice.destroy() takes the device away under a running renderer, as a
 // driver reset would. The frame after it finds the device lost (GPUDeviceLost inside the renderer,
 // the path Vulkan's loss takes), makes every resource again, and, because the browser's new device

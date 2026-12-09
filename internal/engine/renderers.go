@@ -9,6 +9,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/gpu"
+	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/shadercache"
 	"github.com/rm4n0s/glutter/ui"
 )
@@ -107,6 +108,10 @@ type chooser struct {
 	// renew is whether the next try must start with a new native surface: the renderer that
 	// is given up has already used the current one.
 	renew bool
+	// trial is the renderer of the first candidate while its device is still coming (its first frame
+	// failed with GPUDevicePending: the web's WebGPU, step 83.3): it is neither chosen nor closed, and
+	// the next frame tries it again.
+	trial renderer
 }
 
 // newChooser checks what the renderer is asked for (want is "" or "auto" for the
@@ -148,7 +153,9 @@ func (c *chooser) asksFor(name string) bool {
 // Draw draws with the renderer that was chosen. The first call tries the candidates:
 // one is kept once it has presented its first frame; if its Draw fails, the error is
 // logged once at Info level, the renderer is closed, and the next candidate is tried
-// with the same frame. A renderer asked for by name returns its error; with auto the
+// with the same frame. A candidate whose first frame fails with GPUDevicePending (its
+// device is still coming) is kept on trial: Draw returns that error, and the next call
+// tries the same renderer again. A renderer asked for by name returns its error; with auto the
 // error of the last candidate is returned when every one failed.
 //
 // A renderer that was chosen can still give up for good: when its candidate has a SwitchOn
@@ -186,15 +193,26 @@ func (c *chooser) try(h gpu.SurfaceHandle, width, height int, scene *ui.Scene, c
 			tried--
 			continue
 		}
-		if (tried > 0 || c.renew) && c.cfg.renewSurface != nil {
-			// What the renderer before this one did to the native surface (the web's canvas
-			// keeps the first kind of context it was asked for) must not reach this one.
-			c.cfg.renewSurface(h)
-		}
 		start := time.Now()
-		r := cand.New(c.cfg, c.log)
+		var r renderer
+		if tried == 0 && c.trial != nil {
+			r, c.trial = c.trial, nil // its device was still coming at the last frame
+		} else {
+			if (tried > 0 || c.renew) && c.cfg.renewSurface != nil {
+				// What the renderer before this one did to the native surface (the web's canvas
+				// keeps the first kind of context it was asked for) must not reach this one.
+				c.cfg.renewSurface(h)
+			}
+			r = cand.New(c.cfg, c.log)
+		}
 		img, err := r.Draw(h, width, height, scene, capture)
 		took := time.Since(start)
+		if explicit.IsDevicePending(err) {
+			// Not chosen yet, and not given up: the frame waits for the device, whose arrival asks for
+			// it again. The engine draws nothing and reports no error.
+			c.trial = r
+			return nil, err
+		}
 		if err == nil {
 			c.cur, c.name, c.chosen, c.after, c.cand, c.renew = r, cand.label(), cand, c.cand[1:], nil, false
 			c.log.Info("renderer chosen", "renderer", c.Describe())
@@ -271,6 +289,9 @@ func (c *chooser) Release(h gpu.SurfaceHandle) {
 	if c.cur != nil {
 		c.cur.Release(h)
 	}
+	if c.trial != nil {
+		c.trial.Release(h)
+	}
 }
 
 // Invalidate implements renderer.
@@ -301,6 +322,10 @@ func (c *chooser) Close() {
 	if c.cur != nil {
 		c.cur.Close()
 		c.cur = nil
+	}
+	if c.trial != nil {
+		c.trial.Close()
+		c.trial = nil
 	}
 }
 

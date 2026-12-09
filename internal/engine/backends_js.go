@@ -13,7 +13,6 @@ import (
 
 	"github.com/rm4n0s/glutter/internal/gpu"
 	"github.com/rm4n0s/glutter/internal/gpu/canvas2d"
-	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/gles"
 	"github.com/rm4n0s/glutter/internal/gpu/webgpu"
 	"github.com/rm4n0s/glutter/internal/platform"
@@ -30,12 +29,15 @@ import (
 // of the platform comes back unchanged (BackendUnavailable outside a page,
 // HostElementNotFound, WebConfigInvalid).
 //
-// Before the platform exists, and so before it installs its event listeners, it also gets the
-// browser's WebGPU device when the renderer can be WebGPU (auto, or asked for by name): the one
-// place where the UI goroutine waits for promises (SPEC §23.3). Why there is no device is kept for
-// the renderer, which returns it from its first frame, so that auto then falls to WebGL 2 and a
-// renderer asked for by name ends Run with it. Under auto an adapter that draws on the CPU is one more
-// reason (WebGPUSoftwareAdapter, webgpuAllowsSoftware).
+// It also asks the browser for the WebGPU device when the renderer can be WebGPU (auto, or asked for
+// by name), without waiting for it (webgpu.Start, step 83.3): the framework starts and builds the first
+// frame while the browser answers, and the renderer's first frame waits for the device without
+// drawing (the chooser keeps WebGPU on trial, GPUDevicePending), until webgpu.Options.OnDeviceReady
+// asks for the frame again. The page's loader has usually asked for the adapter and the device already,
+// while the program downloaded: the provider takes them, and another renderer destroys that device
+// (webgpu.DiscardPageDevice). Why there is no device comes from the renderer's first frame, so that
+// auto then falls to WebGL 2 and a renderer asked for by name ends Run with it. Under auto an adapter
+// that draws on the CPU is one more reason (WebGPUSoftwareAdapter, webgpuAllowsSoftware).
 func connectDisplay(cfg *Config, getenv func(string) string, log *slog.Logger) (connection, error) {
 	tuneGC()
 	want := cfg.Renderer
@@ -43,17 +45,15 @@ func connectDisplay(cfg *Config, getenv func(string) string, log *slog.Logger) (
 		want = getenv(RendererEnv)
 	}
 	if want == "" || want == rendererAuto || want == "webgpu" {
-		prov, err := webgpu.Acquire(context.Background(), webgpu.Options{
+		prov := webgpu.Start(webgpu.Options{
 			Logger:        log,
 			Post:          func(fn func()) { cfg.postToUI(fn) },
 			OnDeviceReady: func(h gpu.SurfaceHandle) { cfg.redrawWindow(h) },
 			AllowSoftware: webgpuAllowsSoftware(want),
 		})
-		if err != nil {
-			cfg.webgpuOpen = func(gpu.SurfaceHandle) (explicit.Device, error) { return nil, err }
-		} else {
-			cfg.webgpuOpen, cfg.webgpuClose = prov.Open, prov.Close
-		}
+		cfg.webgpuOpen, cfg.webgpuClose = prov.Open, prov.Close
+	} else {
+		webgpu.DiscardPageDevice()
 	}
 	p, err := web.New(web.Options{Logger: log})
 	if err != nil {

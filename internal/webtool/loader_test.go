@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -241,5 +242,76 @@ process.stdout.write(JSON.stringify([
 	}
 	if want := `[[],[],[],[["B","b.otf"],["A","a.ttf"]],[]]`; string(out) != want {
 		t.Errorf("glutterFontRequests gives %s, want %s", out, want)
+	}
+}
+
+// TestLoaderAsksForTheGPUAheadOfTheProgram: the loader asks for the WebGPU adapter and the device while the program
+// downloads (step 83.3) when the renderer can be WebGPU, with the optional features that the adapter has of those the
+// renderer asks for, and gives null when there is no adapter or no device, and nothing without WebGPU or for another
+// renderer. Run under Node with fake navigator.gpu objects.
+func TestLoaderAsksForTheGPUAheadOfTheProgram(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node.js is not installed (sudo dnf install nodejs)")
+	}
+	script := `eval(process.argv[1]);
+function fakeGPU(adapterFeatures, noAdapter, noDevice, rejects) {
+  const asked = [];
+  return { asked, gpu: { requestAdapter() {
+    if (rejects) return Promise.reject(new Error("no"));
+    if (noAdapter) return Promise.resolve(null);
+    return Promise.resolve({ name: "adapter", features: new Set(adapterFeatures), requestDevice(desc) {
+      asked.push(desc);
+      return noDevice ? Promise.reject(new Error("no device")) : Promise.resolve({ name: "device" });
+    } });
+  } } };
+}
+(async () => {
+  const out = {};
+  out.wants = [{}, {GLUTTER_RENDERER: ""}, {GLUTTER_RENDERER: "auto"}, {GLUTTER_RENDERER: "webgpu"},
+    {GLUTTER_RENDERER: "webgl"}, {GLUTTER_RENDERER: "soft"}].map(glutterWantsWebGPU);
+  const all = fakeGPU(["timestamp-query", "float32-filterable", "shader-f16"]);
+  const got = await glutterRequestGPU({}, all.gpu);
+  out.all = { adapter: got.adapter.name, device: got.device.name, asked: all.asked };
+  const none = fakeGPU([]);
+  await glutterRequestGPU({GLUTTER_RENDERER: "webgpu"}, none.gpu);
+  out.none = none.asked;
+  out.noAdapter = await glutterRequestGPU({}, fakeGPU([], true).gpu);
+  out.noDevice = await glutterRequestGPU({}, fakeGPU([], false, true).gpu);
+  out.rejects = await glutterRequestGPU({}, fakeGPU([], false, false, true).gpu);
+  out.noGPU = glutterRequestGPU({}, undefined) === undefined;
+  out.webgl = glutterRequestGPU({GLUTTER_RENDERER: "webgl"}, fakeGPU([]).gpu) === undefined;
+  process.stdout.write(JSON.stringify(out));
+})();`
+	out, err := exec.Command(node, "-e", script, LoaderJS()).Output()
+	if err != nil {
+		t.Fatalf("node failed: %v", err)
+	}
+	want := `{"wants":[true,true,true,true,false,false],` +
+		`"all":{"adapter":"adapter","device":"device","asked":[{"requiredFeatures":["float32-filterable","timestamp-query"]}]},` +
+		`"none":[{}],"noAdapter":null,"noDevice":null,"rejects":null,"noGPU":true,"webgl":true}`
+	if string(out) != want {
+		t.Errorf("the loader's GPU request gives\n%s\nwant\n%s", out, want)
+	}
+}
+
+// TestLoaderAsksForTheFeaturesOfTheRenderer: the loader's list of optional features is the WebGPU renderer's
+// (wantedFeatures of internal/gpu/webgpu/script_js.go), so that the device it gets is the one the renderer would ask for.
+func TestLoaderAsksForTheFeaturesOfTheRenderer(t *testing.T) {
+	src, err := os.ReadFile("../gpu/webgpu/script_js.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	features := func(text, prefix string) string {
+		i := strings.Index(text, prefix)
+		if i < 0 {
+			return ""
+		}
+		rest := text[i+len(prefix):]
+		return strings.NewReplacer("'", "", `"`, "", " ", "").Replace(rest[:strings.Index(rest, "]")])
+	}
+	renderer, loader := features(string(src), "var wantedFeatures = ["), features(LoaderJS(), "const glutterGPUFeatures = [")
+	if renderer == "" || renderer != loader {
+		t.Errorf("the loader asks for the features %q, the renderer for %q", loader, renderer)
 	}
 }

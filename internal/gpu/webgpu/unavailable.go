@@ -11,7 +11,7 @@ import (
 )
 
 // Provider hands out the device of the browser's WebGPU. Off the web there is none: Acquire
-// fails and Open on a nil provider says so.
+// fails, Start gives none, and Open on a nil provider says so.
 //
 // Flutter: no counterpart
 type Provider struct{}
@@ -22,6 +22,11 @@ type Provider struct{}
 func Acquire(context.Context, Options) (*Provider, error) {
 	return nil, errors.New(TagUnavailable, "this browser has no usable WebGPU", "reason", "this program does not run in a browser")
 }
+
+// Start returns no provider: Open on it fails with WebGPUUnavailable.
+//
+// Flutter: no counterpart
+func Start(Options) *Provider { return nil }
 
 // Open fails with WebGPUUnavailable.
 //

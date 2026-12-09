@@ -106,7 +106,7 @@ func drawTriangle(app *gpuhost.App, d *gpu.Device) ([4]int, error) {
 // (GPUDevice.destroy()), what the calls on the lost device return, a new device, and a leak at the end.
 func gpuAPI() gpuAPIResult {
 	var res gpuAPIResult
-	eval(patches)
+	applyPatches()
 	patch("recordDevices")
 	newCanvas(0, 64, 64)
 	ready := make(chan struct{}, 8)

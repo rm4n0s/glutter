@@ -5,6 +5,8 @@ import (
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/gpu"
+	"github.com/rm4n0s/glutter/internal/gpu/explicit"
+	"github.com/rm4n0s/glutter/internal/gpu/webgpu"
 )
 
 // TestWebGPURendererWithoutAStartupDeviceFailsAtTheFirstFrame: a renderer made while Run did not get
@@ -17,6 +19,35 @@ func TestWebGPURendererWithoutAStartupDeviceFailsAtTheFirstFrame(t *testing.T) {
 	appErr, ok := errors.FromError(err)
 	if !ok || appErr.Tag != tagWebGPUUnavailable {
 		t.Fatalf("Draw = %v, want WebGPUUnavailable", err)
+	}
+}
+
+// TestWebGPURendererSaysWhileItsFirstDeviceIsComing: while the provider says GPUDevicePending for the first device
+// (webgpu.Start asked for it without waiting, step 83.3), a frame draws nothing and fails with GPUDevicePending, so
+// that the chooser keeps the renderer on trial; the provider's failure, when the device does not come, is the
+// frame's error.
+func TestWebGPURendererSaysWhileItsFirstDeviceIsComing(t *testing.T) {
+	opens := 0
+	cfg := &Config{Getenv: func(string) string { return "" }, webgpuOpen: func(gpu.SurfaceHandle) (explicit.Device, error) {
+		opens++
+		if opens < 3 {
+			return nil, errors.New(explicit.GPUDevicePending, "the device is still coming")
+		}
+		return nil, errors.New(webgpu.TagUnavailable, "no adapter")
+	}}
+	r := newWebGPURenderer(cfg, quiet())
+	defer r.Close()
+	h := gpu.SurfaceHandle{Kind: gpu.SurfaceKindWeb, Window: 1}
+	for i := range 2 {
+		_, err := r.Draw(h, 8, 8, nil, false)
+		appErr, ok := errors.FromError(err)
+		if !ok || !appErr.HasRoute("webgpuRenderer.Draw.GPUDevicePending") {
+			t.Fatalf("frame %d: Draw = %v, want GPUDevicePending via webgpuRenderer.Draw", i, err)
+		}
+	}
+	_, err := r.Draw(h, 8, 8, nil, false)
+	if appErr, ok := errors.FromError(err); !ok || appErr.Tag != webgpu.TagUnavailable {
+		t.Fatalf("Draw after the device failed = %v, want WebGPUUnavailable", err)
 	}
 }
 

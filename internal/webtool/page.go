@@ -52,9 +52,9 @@ type Page struct {
 	StartFonts []string
 }
 
-// IndexHTML makes the index.html of the app: the viewport meta tag, globalThis.glutterConfig,
-// wasm_exec.js and the loader (SPEC §23.1). A message inside <noscript> is for a browser
-// without JavaScript.
+// IndexHTML makes the index.html of the app: the viewport meta tag, the preloads of the program
+// and of the start fonts, globalThis.glutterConfig, wasm_exec.js and the loader (SPEC §23.1). A
+// message inside <noscript> is for a browser without JavaScript.
 //
 // Flutter: no counterpart (flutter build web's index.html)
 func IndexHTML(p Page) ([]byte, error) {
@@ -89,6 +89,20 @@ func IndexHTML(p Page) ([]byte, error) {
 	b.WriteString("<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n")
 	b.WriteString("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\">\n")
 	b.WriteString("<title>" + html.EscapeString(title) + "</title>\n")
+	// The program and the fonts of the first frame start to download with the page, before the
+	// loader at the end of the body asks for them (step 83.3). As "fetch" with crossorigin, so that
+	// the loader's fetch, which is a CORS request with the credentials of the same origin, takes
+	// these responses.
+	wasm := p.Wasm
+	if wasm == "" {
+		wasm = "app.wasm"
+	}
+	b.WriteString("<link rel=\"preload\" href=\"" + html.EscapeString(wasm) + "\" as=\"fetch\" type=\"application/wasm\" crossorigin>\n")
+	for _, family := range p.StartFonts {
+		if file, ok := p.Fonts[family]; ok {
+			b.WriteString("<link rel=\"preload\" href=\"" + html.EscapeString(file) + "\" as=\"fetch\" crossorigin>\n")
+		}
+	}
 	b.WriteString("<script>globalThis.glutterConfig = " + safe + ";</script>\n")
 	b.WriteString("<script src=\"" + html.EscapeString(execJS) + "\"></script>\n")
 	b.WriteString("</head>\n<body>\n<noscript>This app needs JavaScript.</noscript>\n")

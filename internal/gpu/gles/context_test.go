@@ -2,6 +2,8 @@ package gles
 
 import (
 	"reflect"
+	"regexp"
+	"strconv"
 	"testing"
 
 	"github.com/rm4n0s/errors"
@@ -310,6 +312,33 @@ func TestIsES3(t *testing.T) {
 	for _, tt := range tests {
 		if got := isES3(tt.version); got != tt.want {
 			t.Errorf("isES3(%q) = %v, want %v", tt.version, got, tt.want)
+		}
+	}
+}
+
+// TestGLVersionMajorReadsAsTheExpressionsDid: the scanner that replaced the regular expressions
+// `^OpenGL ES (\d+)\.(\d+)` and `^WebGL (\d+)\.(\d+)` (step 83.3) matches the same strings, with the same major
+// number.
+func TestGLVersionMajorReadsAsTheExpressionsDid(t *testing.T) {
+	versions := []string{
+		"OpenGL ES 3.0 Mesa 24.1.0", "OpenGL ES 3.2 NVIDIA 550.54", "OpenGL ES 3.1", "OpenGL ES 12.0", "OpenGL ES 2.0 Mesa",
+		"OpenGL ES-CM 1.1", "4.6 (Core Profile) Mesa", "", "OpenGL ES", "OpenGL ES 3", "OpenGL ES 3.", "OpenGL ES .1",
+		"OpenGL ES 3.x", " OpenGL ES 3.0", "OpenGL ES 99999999999999999999.0", "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+		"WebGL 2.0", "WebGL 1.0", "WebGL", "WebGL 2", "webgl 2.0",
+	}
+	for _, prefix := range []string{"OpenGL ES ", "WebGL "} {
+		re := regexp.MustCompile("^" + regexp.QuoteMeta(prefix) + `(\d+)\.(\d+)`)
+		for _, v := range versions {
+			major, ok := glVersionMajor(v, prefix)
+			m := re.FindStringSubmatch(v)
+			wantMajor, err := 0, error(nil)
+			if m != nil {
+				wantMajor, err = strconv.Atoi(m[1])
+			}
+			wantOK := m != nil && err == nil
+			if ok != wantOK || (ok && major != wantMajor) {
+				t.Errorf("glVersionMajor(%q, %q) = %d, %v; the expression gives %d, %v", v, prefix, major, ok, wantMajor, wantOK)
+			}
 		}
 	}
 }

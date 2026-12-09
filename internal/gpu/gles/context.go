@@ -3,8 +3,8 @@ package gles
 import (
 	"fmt"
 	"image"
-	"regexp"
 	"strconv"
+	"strings"
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/gpu"
@@ -129,26 +129,38 @@ func openWith(egl eglAPI, loadGL func(eglAPI) (glAPI, error), h gpu.SurfaceHandl
 	return c, s, nil
 }
 
-// esVersion matches the GL_VERSION of an OpenGL ES context, and webglVersion that of a WebGL
-// one ("WebGL 2.0 (OpenGL ES 3.0 Chromium)").
-var (
-	esVersion    = regexp.MustCompile(`^OpenGL ES (\d+)\.(\d+)`)
-	webglVersion = regexp.MustCompile(`^WebGL (\d+)\.(\d+)`)
-)
-
 // isES3 reports whether a GL_VERSION string names OpenGL ES 3.0 or newer, or WebGL 2.0 or
 // newer, which is OpenGL ES 3.0 as far as the renderer is concerned.
 func isES3(version string) bool {
-	if m := webglVersion.FindStringSubmatch(version); m != nil {
-		major, err := strconv.Atoi(m[1])
-		return err == nil && major >= 2
+	if major, ok := glVersionMajor(version, "WebGL "); ok {
+		return major >= 2
 	}
-	m := esVersion.FindStringSubmatch(version)
-	if m == nil {
-		return false
+	major, ok := glVersionMajor(version, "OpenGL ES ")
+	return ok && major >= 3
+}
+
+// glVersionMajor reads the major number of a GL_VERSION that starts with the prefix and then a
+// version "<major>.<minor>": "OpenGL ES 3.2 Mesa" with "OpenGL ES ", "WebGL 2.0 (OpenGL ES 3.0
+// Chromium)" with "WebGL ". ok is false for any other string. It is a scanner, not a regular
+// expression, so that the package's init compiles none (step 83.3: the start of a web app).
+func glVersionMajor(version, prefix string) (major int, ok bool) {
+	rest, found := strings.CutPrefix(version, prefix)
+	if !found {
+		return 0, false
 	}
-	major, err := strconv.Atoi(m[1])
-	return err == nil && major >= 3
+	digits := func(s string) int {
+		n := 0
+		for n < len(s) && s[n] >= '0' && s[n] <= '9' {
+			n++
+		}
+		return n
+	}
+	i := digits(rest)
+	if i == 0 || i >= len(rest) || rest[i] != '.' || digits(rest[i+1:]) == 0 {
+		return 0, false
+	}
+	major, err := strconv.Atoi(rest[:i])
+	return major, err == nil
 }
 
 // eglErrorCode reads the EGL error code of the failed call, for the metadata "egl_error" of the

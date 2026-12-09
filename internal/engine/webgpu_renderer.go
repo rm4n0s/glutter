@@ -13,7 +13,7 @@ import (
 )
 
 // newWebGPURenderer makes the WebGPU renderer: the explicit renderer over the browser's WebGPU
-// device, which connectDisplay got at startup. It has no damage to report: the browser presents the
+// device, which connectDisplay asked for at startup. It has no damage to report: the browser presents the
 // whole canvas. A capture (the proof screenshot) finishes in a later task, and reaches the engine through
 // Config.captured; a snapshot is drawn by the software renderer (SPEC §9.3).
 func newWebGPURenderer(cfg *Config, log *slog.Logger) renderer {
@@ -33,12 +33,17 @@ func newWebGPURenderer(cfg *Config, log *slog.Logger) renderer {
 	if !cfg.DisableRasterCache && getenv(RasterCacheEnv) != "0" {
 		opts.RasterCacheAfter = rasterCacheAfter
 	}
-	return &webgpuRenderer{Renderer: webgpu.NewRenderer(func(h gpu.SurfaceHandle) (explicit.Device, error) {
+	r := &webgpuRenderer{log: log}
+	r.Renderer = webgpu.NewRenderer(func(h gpu.SurfaceHandle) (explicit.Device, error) {
 		if cfg.webgpuOpen == nil {
 			return nil, errors.New(tagWebGPUUnavailable, "the engine did not start WebGPU")
 		}
-		return cfg.webgpuOpen(h)
-	}, opts), log: log}
+		dev, err := cfg.webgpuOpen(h)
+		r.waiting = !r.opened && explicit.IsDevicePending(err)
+		r.opened = r.opened || err == nil
+		return dev, err
+	}, opts)
+	return r
 }
 
 // webgpuRenderer is the engine's renderer over WebGPU: the explicit renderer, which names itself
@@ -47,11 +52,23 @@ type webgpuRenderer struct {
 	*webgpu.Renderer
 	log       *slog.Logger
 	announced bool
+	// opened is set once a device was opened; waiting while the first device is still coming (the
+	// open function said GPUDevicePending in the frame that is being drawn).
+	opened, waiting bool
 }
 
-// Draw draws a frame and, the first time, tells the log which adapter draws.
+// Draw draws a frame and, the first time, tells the log which adapter draws. While the first device
+// is still coming (webgpu.Start asked for it without waiting, step 83.3) it draws nothing and fails
+// with GPUDevicePending, which the chooser and the engine take for a frame that waits for its device:
+// the explicit renderer itself returns no error then, as it does after the loss of a device, but the
+// renderer is not chosen until a frame of it was presented.
 func (r *webgpuRenderer) Draw(h gpu.SurfaceHandle, width, height int, scene *ui.Scene, capture bool) (*image.RGBA, error) {
+	r.waiting = false
 	img, err := r.Renderer.Draw(h, width, height, scene, capture)
+	if err == nil && r.waiting {
+		r.waiting = false
+		return nil, errors.New(explicit.GPUDevicePending, "the browser has not given the first WebGPU device yet")
+	}
 	if err == nil && !r.announced && r.Describe() != "" {
 		r.announced = true
 		r.log.Info("WebGPU renderer ready", "device", r.Describe())

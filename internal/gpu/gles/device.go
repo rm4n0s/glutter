@@ -168,7 +168,7 @@ func newDevice(gl glAPI) (*Device, error) {
 	for i, n := uint32(0), uint32(gl.getInteger(glNumExtensions)); i < n; i++ {
 		d.caps.Extensions[gl.getStringi(glExtensions, i)] = true
 	}
-	d.webgl = webglVersion.MatchString(d.caps.Version)
+	_, d.webgl = glVersionMajor(d.caps.Version, "WebGL ")
 	d.resetState()
 	return d, nil
 }

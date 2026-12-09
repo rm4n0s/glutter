@@ -10,7 +10,9 @@ package webgpu
 //
 //   - request(codes, job): asks for an adapter, a device (with float32-filterable, timestamp-query
 //     and indirect-first-instance when the adapter has them) and the compiled WGSL modules, and calls
-//     acquired(job, result) or failed(job, tag, message); never waits for anyone
+//     acquired(job, result) or failed(job, tag, message); never waits for anyone. The first request
+//     takes the adapter and the device that the page's loader asked for while the program downloaded,
+//     when it did (globalThis.glutterGPU); discardEarly() destroys that device when no request will take it
 //   - watch(device, id): calls lost(id, reason, message) when the device is lost and
 //     uncaptured(id, message) for every error that no scope caught
 //   - map(buffer, id): calls mapped(id) or mapFailed(id, message) when the buffer is mapped
@@ -38,6 +40,9 @@ package webgpu
 const helperScript = `
 var cb = null;
 var h = {};
+// wantedFeatures are the optional features the device is asked for when the adapter has them; the
+// page's loader asks for the same (glutterGPUFeatures of internal/webtool/loader.js).
+var wantedFeatures = ['float32-filterable', 'timestamp-query', 'indirect-first-instance'];
 h.init = function (callbacks) { cb = callbacks; };
 h.preferredFormat = function () { return navigator.gpu.getPreferredCanvasFormat(); };
 var objs = [null], free = [], u32 = null, i32 = null;
@@ -119,27 +124,35 @@ function passDesc(a, i) {
 	return desc;
 }
 h.request = function (codes, job) {
+	// The page's loader may have asked for the adapter and the device already, while the program
+	// downloaded (globalThis.glutterGPU, step 83.3): the first request takes them, and asks again if
+	// that request found none.
+	var early = globalThis.glutterGPU;
+	if (early !== undefined) { globalThis.glutterGPU = undefined; }
 	(async function () {
 		var gpu = (typeof navigator !== 'undefined') ? navigator.gpu : undefined;
 		if (!gpu) { throw {tag: 'unavailable', msg: 'navigator.gpu is not defined: this browser or this page has no WebGPU'}; }
-		var adapter;
-		try { adapter = await gpu.requestAdapter(); } catch (e) { throw {tag: 'unavailable', msg: 'requestAdapter() failed: ' + e}; }
-		if (!adapter) { throw {tag: 'unavailable', msg: 'requestAdapter() answered null: the browser has no WebGPU adapter'}; }
-		var device;
-		var wanted = ['float32-filterable', 'timestamp-query', 'indirect-first-instance'];
-		var features = wanted.filter(function (f) { return !!(adapter.features && adapter.features.has(f)); });
-		var float32Filterable = features.indexOf('float32-filterable') >= 0;
-		var timestampQuery = features.indexOf('timestamp-query') >= 0;
-		var indirectFirstInstance = features.indexOf('indirect-first-instance') >= 0;
-		try { device = await adapter.requestDevice(features.length > 0 ? {requiredFeatures: features} : {}); } catch (e) { throw {tag: 'device', msg: 'requestDevice() failed: ' + e}; }
-		var modules = {}, problems = [];
-		for (var name of Object.keys(codes)) {
-			var m = device.createShaderModule({label: name, code: codes[name]});
-			var info = await m.getCompilationInfo();
-			for (var msg of info.messages) {
-				if (msg.type === 'error') { problems.push(name + ':' + msg.lineNum + ':' + msg.linePos + ': ' + msg.message); }
+		var adapter, device;
+		var got = early ? await Promise.resolve(early).catch(function () { return null; }) : null;
+		if (got && got.adapter && got.device) {
+			adapter = got.adapter;
+			device = got.device;
+		} else {
+			try { adapter = await gpu.requestAdapter(); } catch (e) { throw {tag: 'unavailable', msg: 'requestAdapter() failed: ' + e}; }
+			if (!adapter) { throw {tag: 'unavailable', msg: 'requestAdapter() answered null: the browser has no WebGPU adapter'}; }
+			var features = wantedFeatures.filter(function (f) { return !!(adapter.features && adapter.features.has(f)); });
+			try { device = await adapter.requestDevice(features.length > 0 ? {requiredFeatures: features} : {}); } catch (e) { throw {tag: 'device', msg: 'requestDevice() failed: ' + e}; }
+		}
+		var has = function (f) { return !!(device.features && device.features.has(f)); };
+		// Every module is handed to the browser before the first answer is awaited, so that it can
+		// compile them side by side.
+		var names = Object.keys(codes), modules = {}, problems = [];
+		for (var name of names) { modules[name] = device.createShaderModule({label: name, code: codes[name]}); }
+		var infos = await Promise.all(names.map(function (n) { return modules[n].getCompilationInfo(); }));
+		for (var k = 0; k < names.length; k++) {
+			for (var msg of infos[k].messages) {
+				if (msg.type === 'error') { problems.push(names[k] + ':' + msg.lineNum + ':' + msg.linePos + ': ' + msg.message); }
 			}
-			modules[name] = m;
 		}
 		if (problems.length > 0) {
 			try { device.destroy(); } catch (e) {}
@@ -147,11 +160,18 @@ h.request = function (codes, job) {
 		}
 		var ai = adapter.info || {};
 		var description = [ai.vendor, ai.architecture, ai.device, ai.description].filter(Boolean).join(' ');
-		return {adapter: adapter, device: device, modules: modules, description: description, fallback: !!(ai.isFallbackAdapter || adapter.isFallbackAdapter), float32Filterable: float32Filterable, timestampQuery: timestampQuery, indirectFirstInstance: indirectFirstInstance};
+		return {adapter: adapter, device: device, modules: modules, description: description, fallback: !!(ai.isFallbackAdapter || adapter.isFallbackAdapter), float32Filterable: has('float32-filterable'), timestampQuery: has('timestamp-query'), indirectFirstInstance: has('indirect-first-instance')};
 	})().then(
 		function (r) { cb.acquired(job, r); },
 		function (e) { cb.failed(job, (e && e.tag) ? e.tag : 'device', (e && e.msg) ? e.msg : String(e)); }
 	);
+};
+// discardEarly destroys the device that the page's loader asked for, when the renderer is not WebGPU.
+h.discardEarly = function () {
+	var early = globalThis.glutterGPU;
+	if (early === undefined) { return; }
+	globalThis.glutterGPU = undefined;
+	Promise.resolve(early).then(function (g) { if (g && g.device) { g.device.destroy(); } }, function () {});
 };
 h.watch = function (device, id) {
 	device.lost.then(function (info) { cb.lost(id, String(info.reason || ''), String(info.message || '')); });

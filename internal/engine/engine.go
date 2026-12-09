@@ -463,6 +463,8 @@ type handler struct {
 	// firstBegun says that the first frame of the framework began; its stage is logged then (FrameStatsEnv).
 	firstBegun bool
 	drewOnce   bool
+	// waitLogged says that the log told that the first frame waits for the renderer's GPU device (FrameStatsEnv).
+	waitLogged bool
 	// giveBackArmed says that a timer will ask the renderer to give back what its frames needed (armGiveBack).
 	giveBackArmed bool
 	// texturesLogged says that the log told about texture layers that this renderer cannot draw (SPEC §27.4).
@@ -1436,6 +1438,18 @@ func (h *handler) draw(w *window, scene *ui.Scene) error {
 	img, err := h.r.Draw(w.NativeSurface(), w.width, w.height, scene, capture)
 	region.End()
 	h.clock.endRaster()
+	if explicit.IsDevicePending(err) {
+		// The renderer's first device is still coming (the web's WebGPU, which the engine asks for
+		// without waiting, step 83.3): nothing was drawn, and the device's arrival asks for the frame
+		// again. This is not the first frame, and no failure.
+		h.drewOnce = !first
+		h.captureDue = h.captureDue || capture
+		if first && h.frameStats && !h.waitLogged {
+			h.waitLogged = true
+			h.log.Info("startup", "stage", "first frame waits for the GPU device", "since_run", time.Since(h.runStart).Round(time.Millisecond))
+		}
+		return nil
+	}
 	if first && h.frameStats {
 		h.log.Info("startup", "stage", "first draw (renderer, GL context, shaders, first frame)", "took", (h.clock.rasterFinish - h.clock.rasterStart).Round(time.Millisecond))
 	}

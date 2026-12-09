@@ -4,7 +4,8 @@
 // the program (glutterConfig.wasm, a name with the hash of its contents, or app.wasm) with
 // WebAssembly.instantiateStreaming and, at the same time, the fonts of glutterConfig.startFonts,
 // which a web build keeps beside the program instead of in it (step 83.2), and runs it with
-// the fonts in globalThis.glutterFonts.
+// the fonts in globalThis.glutterFonts. When the renderer can be WebGPU it also asks for the
+// WebGPU adapter and device at once, into globalThis.glutterGPU (step 83.3).
 //
 // glutterEnvFromQuery follows platform/web.EnvFromQuery (Go); loader_test.go runs both on
 // the same inputs.
@@ -121,6 +122,32 @@ function glutterFetchFonts(config) {
     }))).then((list) => list.filter((f) => f !== null));
 }
 
+// glutterGPUFeatures are the optional features of the WebGPU device, asked for when the adapter has
+// them: those of the renderer's request (wantedFeatures of internal/gpu/webgpu/script_js.go).
+const glutterGPUFeatures = ["float32-filterable", "timestamp-query", "indirect-first-instance"];
+
+// glutterWantsWebGPU says whether the program's renderer can be WebGPU, from the GLUTTER_RENDERER of
+// its environment: none, auto or webgpu.
+function glutterWantsWebGPU(env) {
+  const r = env && env.GLUTTER_RENDERER;
+  return r === undefined || r === "" || r === "auto" || r === "webgpu";
+}
+
+// glutterRequestGPU asks for the WebGPU adapter and device ahead of the program (step 83.3): a
+// browser takes up to seconds for them the first time, which is then spent while the program
+// downloads and compiles. It gives a promise of {adapter, device}, or of null when there is no
+// adapter or no device (the renderer then asks again and reports why), or undefined without WebGPU
+// or for a renderer that is not WebGPU. The renderer takes the device from globalThis.glutterGPU.
+function glutterRequestGPU(env, gpu) {
+  if (!gpu || typeof gpu.requestAdapter !== "function" || !glutterWantsWebGPU(env)) return undefined;
+  return gpu.requestAdapter().then((adapter) => {
+    if (!adapter) return null;
+    const features = glutterGPUFeatures.filter((f) => !!(adapter.features && adapter.features.has(f)));
+    return adapter.requestDevice(features.length > 0 ? { requiredFeatures: features } : {})
+      .then((device) => (device ? { adapter, device } : null));
+  }).catch(() => null);
+}
+
 async function glutterBoot() {
   if (typeof WebAssembly !== "object" || typeof WebAssembly.instantiate !== "function") {
     glutterShow("This browser does not support WebAssembly, which this app needs.");
@@ -129,6 +156,7 @@ async function glutterBoot() {
   const report = glutterReportURL(location.search);
   const go = new Go();
   go.env = Object.assign({}, go.env, glutterEnvFromQuery(location.search));
+  globalThis.glutterGPU = glutterRequestGPU(go.env, typeof navigator !== "undefined" ? navigator.gpu : undefined);
   const logEvery = report ? glutterLogEvery(location.search) : 0;
   // pending is the output not yet posted, for glutter_log_every; timings are when, in milliseconds
   // since the page began to load, app.wasm was requested and downloaded (the browser's resource timing;

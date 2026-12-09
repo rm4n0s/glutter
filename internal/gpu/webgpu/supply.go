@@ -32,12 +32,31 @@ func (s *supply) start() {
 	request()
 }
 
-// deliver is the answer to start: a device, or the reason there is none.
-func (s *supply) deliver(device any, f *failure) {
+// deliver is the answer to start: a device, or the reason there is none. It says whether the
+// answer was kept: one that comes when no request is out (expire ended it, or release gave it up)
+// is not, and the caller destroys its device.
+func (s *supply) deliver(device any, f *failure) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !s.pending {
+		return false
+	}
 	s.pending = false
 	s.ready, s.failed = device, f
+	return true
+}
+
+// expire ends the request that is out with the failure, when one is: the browser took too long to
+// answer it. It says whether it did; the answer that comes later is then not kept (deliver).
+func (s *supply) expire(f *failure) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.pending {
+		return false
+	}
+	s.pending = false
+	s.failed = f
+	return true
 }
 
 // state is where the supply stands.
@@ -97,11 +116,12 @@ func (s *supply) take() (any, supplyState, *failure) {
 }
 
 // release takes away the device that is waiting, which nobody opened, and returns it; nil when none
-// is. The provider destroys it when it is closed.
+// is. The provider destroys it when it is closed. The request that is out, if one is, is given up:
+// its device is not kept when it arrives (deliver).
 func (s *supply) release() any {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := s.ready
-	s.ready = nil
+	s.ready, s.pending = nil, false
 	return d
 }

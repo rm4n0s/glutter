@@ -197,7 +197,8 @@ func TestBrowserThreeTapsOnTheButtonShowThree(t *testing.T) {
 
 // TestBrowserLoadsTheCompressedFiles: the page fetches the program and the fonts of its first frame as the gzip copies that
 // the build wrote, under their hashed names (step 83.2), and draws its first frame with them (the golden test above checks
-// the pixels); the Cupertino icons, which material links but the first frame does not draw, are not fetched.
+// the pixels); the Cupertino icons, which material links but the first frame does not draw, are not fetched. Each file comes
+// once: the loader's fetch takes the response of the page's preload (step 83.3).
 func TestBrowserLoadsTheCompressedFiles(t *testing.T) {
 	dir := site(t)
 	named := func(pattern string) string {
@@ -218,9 +219,17 @@ func TestBrowserLoadsTheCompressedFiles(t *testing.T) {
 		srv := webtest.NewServer(dir)
 		defer srv.Close()
 		shotAsIs(t, b, webtest.ShotOptions{Width: 480, Height: 640, Server: srv})
-		sent := map[string]webtest.Served{}
+		sent, times := map[string]webtest.Served{}, map[string]int{}
 		for _, s := range srv.Served() {
 			sent[s.Path] = s
+			times[s.Path]++
+		}
+		// The page preloads the program and its start fonts (step 83.3), and the loader's fetch takes those
+		// responses: each file comes once.
+		for _, path := range []string{program, roboto, icons} {
+			if times[path] > 1 {
+				t.Errorf("%s: %s was fetched %d times, want once", b, path, times[path])
+			}
 		}
 		for _, path := range []string{program, roboto, icons} {
 			s, ok := sent[path]
