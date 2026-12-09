@@ -4,6 +4,7 @@ package web
 
 import (
 	"context"
+	"image"
 	"log/slog"
 	"os"
 	"strconv"
@@ -502,17 +503,47 @@ func (p *Platform) onSettingsEvent(js.Value, []js.Value) any {
 	return nil
 }
 
-// PostScreenshot sends the PNG of the self-capture to the server that serves the page, at
-// ScreenshotPath, with fetch. The answer arrives in a then callback, which posts done to
-// the UI goroutine: the UI goroutine never waits for a promise (SPEC §23.3).
+// PostScreenshot encodes the frame of the self-capture as a PNG with the browser (a canvas's convertToBlob or toBlob, so that
+// the program does not link Go's PNG encoder, step 83.2) and sends it to the server that serves the page, at ScreenshotPath, with
+// fetch. The answer arrives in a then callback, which posts done to the UI goroutine: the UI goroutine never waits for a promise
+// (SPEC §23.3).
 //
 // Flutter: no counterpart
-func (p *Platform) PostScreenshot(png []byte, done func(err error)) {
+func (p *Platform) PostScreenshot(img *image.RGBA, done func(err error)) {
 	p.shotDone = done
-	body := global().Get("Uint8Array").New(len(png))
-	js.CopyBytesToJS(body, png)
-	init := map[string]any{"method": "POST", "headers": map[string]any{"Content-Type": "image/png"}, "body": body}
-	global().Call("fetch", ScreenshotPath, init).Call("then", p.shotOK).Call("catch", p.shotFail)
+	w, h := img.Rect.Dx(), img.Rect.Dy()
+	// ImageData is not premultiplied; image.RGBA is.
+	pix := make([]byte, 4*w*h)
+	for y := range h {
+		start := img.PixOffset(img.Rect.Min.X, img.Rect.Min.Y+y)
+		row := img.Pix[start : start+4*w]
+		for x := range w {
+			r, g, b, a := row[4*x], row[4*x+1], row[4*x+2], row[4*x+3]
+			if a != 0 && a != 255 {
+				r, g, b = byte(int(r)*255/int(a)), byte(int(g)*255/int(a)), byte(int(b)*255/int(a))
+			}
+			o := 4 * (y*w + x)
+			pix[o], pix[o+1], pix[o+2], pix[o+3] = r, g, b, a
+		}
+	}
+	data := global().Get("Uint8ClampedArray").New(len(pix))
+	js.CopyBytesToJS(data, pix)
+	post := global().Get("Function").New("pixels", "w", "h", "path", `
+		var image = new ImageData(pixels, w, h), blob;
+		if (typeof OffscreenCanvas === "function") {
+			var canvas = new OffscreenCanvas(w, h);
+			canvas.getContext("2d").putImageData(image, 0, 0);
+			blob = canvas.convertToBlob({ type: "image/png" });
+		} else {
+			var el = document.createElement("canvas");
+			el.width = w; el.height = h;
+			el.getContext("2d").putImageData(image, 0, 0);
+			blob = new Promise(function (resolve) { el.toBlob(resolve, "image/png"); });
+		}
+		return blob.then(function (png) {
+			return fetch(path, { method: "POST", headers: { "Content-Type": "image/png" }, body: png });
+		});`)
+	post.Invoke(data, w, h, ScreenshotPath).Call("then", p.shotOK).Call("catch", p.shotFail)
 }
 
 // onScreenshotResponse is the then callback of the screenshot's fetch.

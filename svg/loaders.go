@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"reflect"
 	"sort"
@@ -15,6 +14,9 @@ import (
 	"sync"
 
 	"github.com/rm4n0s/errors"
+
+	"github.com/rm4n0s/glutter/internal/platform"
+	"github.com/rm4n0s/glutter/painting"
 	"github.com/rm4n0s/glutter/services"
 )
 
@@ -24,7 +26,7 @@ const maxSourceBytes = 64 << 20
 // loadEnv is what the loaders take from the app: its asset bundle and its HTTP client.
 type loadEnv struct {
 	bundle services.AssetBundle
-	client *http.Client
+	client painting.HTTPClient
 	// limit is the largest SVG a loader reads; zero is maxSourceBytes.
 	limit int
 }
@@ -228,27 +230,28 @@ func (s *networkSource) String() string { return "SvgNetworkLoader(" + s.url + "
 func (s *networkSource) load(ctx context.Context, env *loadEnv) ([]byte, error) {
 	client := env.client
 	if client == nil {
-		client = http.DefaultClient
+		client = platform.UnavailableHTTP{}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.url, nil)
+	status, _, body, err := client.Get(ctx, s.url, s.headers)
 	if err != nil {
+		if appErr, ok := errors.FromError(err); ok {
+			// The client's error, with its tag; the source is named as for every loader.
+			return nil, appErr.SetMetadata("source", s.url)
+		}
+		// A client of the app's that is not the module's.
 		return nil, errors.NewErr(TagSvgLoadFailed, err).SetMetadata("source", s.url)
 	}
-	for name, value := range s.headers {
-		req.Header.Add(name, value)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, errors.NewErr(TagSvgLoadFailed, err).SetMetadata("source", s.url)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, errors.New(TagSvgLoadFailed, "HTTP request failed, statusCode: "+strconv.Itoa(resp.StatusCode),
-			"source", s.url, "statusCode", resp.StatusCode)
+	defer func() { _ = body.Close() }()
+	if status != 200 {
+		return nil, errors.New(TagSvgLoadFailed, "HTTP request failed, statusCode: "+strconv.Itoa(status),
+			"source", s.url, "statusCode", status)
 	}
 	limit := env.maxBytes()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, int64(limit)+1))
+	data, err := io.ReadAll(io.LimitReader(body, int64(limit)+1))
 	if err != nil {
+		if appErr, ok := errors.FromError(err); ok {
+			return nil, appErr.SetMetadata("source", s.url)
+		}
 		return nil, errors.NewErr(TagSvgLoadFailed, err).SetMetadata("source", s.url)
 	}
 	if len(data) > limit {

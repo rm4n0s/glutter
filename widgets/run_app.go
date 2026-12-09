@@ -137,6 +137,11 @@ type RunAppOpts struct {
 	// Assets is the file system the AssetBundle reads from; without it the
 	// bundle finds nothing.
 	Assets fs.FS
+	// HTTPClient makes the requests of the network images and of the SVG
+	// pictures of the network; nil for the platform's (net/http on the native
+	// platforms, the browser's fetch on the web). painting/nethttp makes one of
+	// an http.Client.
+	HTTPClient painting.HTTPClient
 	// AppID is the application ID: the Wayland app_id and the X11 WM_CLASS. It
 	// must match the app's .desktop file.
 	AppID string
@@ -290,7 +295,7 @@ func (o RunAppOpts) platformWindow() platform.WindowConfig {
 // startApp creates the widgets binding on the dispatcher and attaches the app:
 // what RunApp does once the engine has the window.
 func startApp(ctx context.Context, d *ui.PlatformDispatcher, app Widget, wrap bool, o RunAppOpts) (*WidgetsBinding, error) {
-	po := painting.PaintingBindingOpts{}
+	po := painting.PaintingBindingOpts{HTTPClient: o.HTTPClient}
 	if o.Assets != nil {
 		po.AssetBundle = services.NewFSAssetBundle(o.Assets)
 	}
@@ -351,7 +356,15 @@ func systemTextEngine(ctx context.Context, logger *slog.Logger) *layout.Engine {
 		logger = slog.Default()
 	}
 	c := text.NewCollection(text.CollectionOpts{Matcher: engine.SystemFontMatcher(ctx, logger), Mapper: engine.SystemFontMapper()})
-	if err := fonts.Register(c); err != nil {
+	if foundation.IsWeb {
+		// A web build keeps the bundled fonts beside app.wasm, and the loader fetches them while the program downloads (step
+		// 83.2): the constant leaves the embedded fonts out of the program.
+		for _, f := range engine.PageFonts() {
+			if err := c.AddBundled(f.Family, f.Data); err != nil {
+				logger.Error("a font of the page could not be registered", "family", f.Family, "err", err)
+			}
+		}
+	} else if err := fonts.Register(c); err != nil {
 		logger.Error("the bundled fonts could not be registered", "err", err)
 	}
 	return layout.NewEngine(ctx, c, layout.EngineOpts{OnFontError: func(err error) {

@@ -8,10 +8,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/gpu"
 	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/metal"
 	"github.com/rm4n0s/glutter/internal/gpu/shadercache"
+	"github.com/rm4n0s/glutter/internal/netget"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/darwin"
 	"github.com/rm4n0s/glutter/internal/platform/ios"
@@ -121,3 +123,18 @@ func processPrefs(string) platform.Prefs { return platform.UnavailablePrefs{Name
 
 // processSecrets is the secret store of an iOS app: none yet (step 81.1). TODO(step 86.1): the Keychain.
 func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "ios"} }
+
+// processHTTP is the HTTP client of iOS: Go's net/http (step 83.2).
+func processHTTP() platform.HTTP { return netget.New(nil) }
+
+// PageFonts returns nil: only a page gives the program its fonts (step 83.2); the native programs embed them.
+//
+// Flutter: no counterpart
+func PageFonts() []platform.FontFile { return nil }
+
+// FetchPageFont fails with PageFontUnavailable: only a page has font files to fetch (step 83.2).
+//
+// Flutter: no counterpart
+func FetchPageFont(_ context.Context, family string) ([]byte, error) {
+	return nil, errors.New(platform.TagPageFontUnavailable, "only a page has font files to fetch", "family", family)
+}

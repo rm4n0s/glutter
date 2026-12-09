@@ -20,6 +20,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/platform/fake"
 	"github.com/rm4n0s/glutter/internal/renderhost"
 	"github.com/rm4n0s/glutter/internal/renderingtest"
+	"github.com/rm4n0s/glutter/painting"
 	"github.com/rm4n0s/glutter/semantics"
 	"github.com/rm4n0s/glutter/services"
 	"github.com/rm4n0s/glutter/ui"
@@ -85,6 +86,12 @@ type Opts struct {
 	//
 	// Flutter: no counterpart (a test sets rootBundle with a DefaultAssetBundle)
 	Assets fs.FS
+	// HTTPClient makes the requests of the network images and SVG pictures, as RunAppOpts.HTTPClient
+	// does for an app (painting/nethttp makes one of an httptest server's client). Without it every
+	// request fails with painting.TagHTTPUnavailable, as every request of a Flutter test answers 400.
+	//
+	// Flutter: no counterpart (a test sets HttpOverrides)
+	HTTPClient painting.HTTPClient
 	// DiscardScenes drops the scenes that the view renders instead of keeping them
 	// for Scenes and Screenshot: for benchmarks that run many frames.
 	//
@@ -249,6 +256,7 @@ func New(tb TB, opts ...Opts) *Tester {
 	ctx, cancel := context.WithCancel(context.Background())
 	tb.Cleanup(cancel)
 	po := widgetsPaintingOpts(t.Clock)
+	po.HTTPClient = o.HTTPClient
 	if o.Assets != nil {
 		po.AssetBundle = services.NewFSAssetBundle(o.Assets)
 	}

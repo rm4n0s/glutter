@@ -49,17 +49,22 @@ func runBuild(ctx context.Context, args []string, stdout, stderr io.Writer) erro
 	fs := flag.NewFlagSet("build", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	out := fs.String("o", "web-build", "the directory to write the build to")
+	brotli := fs.Bool("brotli", false, "also write the brotli copies (.br) of the program and the fonts, with the brotli program, which must be installed")
 	var bf buildFlags
 	bf.add(fs, false)
 	pkg, err := parse(fs, args)
 	if err != nil {
 		return err
 	}
-	res, err := webtool.Build(ctx, webtool.BuildOptions{Package: pkg, OutDir: *out, Debug: bf.debug, Symbols: bf.symbols, HostElement: bf.host})
+	res, err := webtool.Build(ctx, webtool.BuildOptions{Package: pkg, OutDir: *out, Debug: bf.debug, Symbols: bf.symbols, HostElement: bf.host,
+		Brotli: *brotli})
 	if err != nil {
 		return err
 	}
-	return say(stdout, "built %s into %s: app.wasm %s, app.wasm.gz %s\n", pkg, res.Dir, size(res.WasmSize), size(res.GzipSize))
+	if res.BrotliSize >= 0 {
+		return say(stdout, "built %s into %s: %s %s, gzip %s, brotli %s\n", pkg, res.Dir, res.Wasm, size(res.WasmSize), size(res.GzipSize), size(res.BrotliSize))
+	}
+	return say(stdout, "built %s into %s: %s %s, gzip %s\n", pkg, res.Dir, res.Wasm, size(res.WasmSize), size(res.GzipSize))
 }
 
 // runServe is `glutter-web serve`.

@@ -214,3 +214,20 @@ func processPrefs(string) platform.Prefs { return web.NewPrefs() }
 
 // processSecrets is the secret store of a page: it has none (step 81.1), since nothing a page keeps is hidden from its own scripts.
 func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "web"} }
+
+// processHTTP is the HTTP client of a page: the browser's fetch, so that the program does not link net/http (step 83.2).
+func processHTTP() platform.HTTP { return web.NewFetch() }
+
+// PageFonts returns the fonts that the loader fetched before the program started: the bundled fonts of the first frame, which a
+// web build keeps beside app.wasm instead of in it (step 83.2).
+//
+// Flutter: no counterpart
+func PageFonts() []platform.FontFile { return web.PageFonts() }
+
+// FetchPageFont fetches the file of a font family that the page names (glutterConfig.fonts) and that the loader did not fetch:
+// the Cupertino icons (step 83.2). It blocks; it is never called on the UI goroutine.
+//
+// Flutter: no counterpart
+func FetchPageFont(ctx context.Context, family string) ([]byte, error) {
+	return web.FetchPageFont(ctx, family)
+}

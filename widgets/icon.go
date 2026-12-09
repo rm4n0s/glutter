@@ -7,6 +7,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/foundation"
+	"github.com/rm4n0s/glutter/internal/engine"
 	"github.com/rm4n0s/glutter/painting"
 	"github.com/rm4n0s/glutter/ui"
 )
@@ -56,7 +57,10 @@ type IconFont struct {
 	// resolves for the icons, "packages/<package>/<family>" for the icons of a package.
 	Family string
 	// Data returns the content of the TrueType or OpenType file. The caller must not
-	// change the bytes.
+	// change the bytes. On the web it may return nil: the font is then the file that
+	// the page names for Family (glutterConfig.fonts, which glutter-web build
+	// writes), fetched the first time an icon needs it, so that the program does not
+	// embed a font that its first frame does not draw (step 83.2).
 	Data func() []byte
 }
 
@@ -82,9 +86,41 @@ func ensureIconFont(bc BuildContext, f *IconFont) {
 		return
 	}
 	set.loaded[f] = struct{}{}
-	if err := b.d.LoadFontFromList(f.Data(), f.Family); err != nil {
+	data := f.Data()
+	if data == nil {
+		if foundation.IsWeb {
+			loadPageIconFont(b, f.Family)
+		}
+		return
+	}
+	if err := b.d.LoadFontFromList(data, f.Family); err != nil {
 		b.report(err)
 	}
+}
+
+// loadPageIconFont fetches the file of an icon font that the page names (step 83.2) on a goroutine, and loads it into the text
+// engine on the UI thread, which lays the text out again. Until then the icons draw with the fallback of the engine; a failure
+// is reported to the binding's error reporter.
+func loadPageIconFont(b *WidgetsBinding, family string) {
+	ctx := b.Painting().Context()
+	var data []byte
+	// Handed to the goroutine through errors.Async (R7): the route of a failure starts at the Icon that asked for the font.
+	fetch := errors.Async(func() error {
+		var err error
+		data, err = engine.FetchPageFont(ctx, family)
+		return err
+	})
+	go func() {
+		err := fetch()
+		b.Post(func() {
+			if err == nil {
+				err = b.d.LoadFontFromList(data, family)
+			}
+			if err != nil && ctx.Err() == nil {
+				b.report(err)
+			}
+		})
+	}()
 }
 
 // IconDataOpts are the optional parameters of NewIconData.

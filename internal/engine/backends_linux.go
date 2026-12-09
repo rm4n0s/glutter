@@ -14,6 +14,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/gpu/explicit"
 	"github.com/rm4n0s/glutter/internal/gpu/gles"
 	"github.com/rm4n0s/glutter/internal/gpu/vulkan"
+	"github.com/rm4n0s/glutter/internal/netget"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/linux"
 	"github.com/rm4n0s/glutter/internal/platform/linux/filemap"
@@ -236,3 +237,18 @@ func processPrefs(appID string) platform.Prefs {
 
 // processSecrets is the secret store of the Linux desktop: the Secret Service on the session bus (step 81.1).
 func processSecrets() platform.Secrets { return secretservice.New() }
+
+// processHTTP is the HTTP client of the Linux desktop: Go's net/http (step 83.2).
+func processHTTP() platform.HTTP { return netget.New(nil) }
+
+// PageFonts returns nil: only a page gives the program its fonts (step 83.2); the native programs embed them.
+//
+// Flutter: no counterpart
+func PageFonts() []platform.FontFile { return nil }
+
+// FetchPageFont fails with PageFontUnavailable: only a page has font files to fetch (step 83.2).
+//
+// Flutter: no counterpart
+func FetchPageFont(_ context.Context, family string) ([]byte, error) {
+	return nil, errors.New(platform.TagPageFontUnavailable, "only a page has font files to fetch", "family", family)
+}

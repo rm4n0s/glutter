@@ -43,17 +43,23 @@ func site(t *testing.T) string {
 		if siteDir, buildErr = os.MkdirTemp("", "glutter-web-platform-"); buildErr != nil {
 			return
 		}
-		if _, buildErr = webtool.Build(context.Background(), webtool.BuildOptions{
+		res, err := webtool.Build(context.Background(), webtool.BuildOptions{
 			Debug:   true,
 			Package: "./examples/counter", Dir: webtest.ModuleRoot(t), OutDir: siteDir,
-		}); buildErr != nil {
+		})
+		if buildErr = err; buildErr != nil {
 			return
+		}
+		// The other pages load the build's files: the program and wasm_exec.js under their hashed names, and the fonts.
+		withFiles := func(p webtool.Page) webtool.Page {
+			p.Wasm, p.WasmExec, p.Fonts, p.StartFonts = res.Page.Wasm, res.Page.WasmExec, res.Page.Fonts, res.Page.StartFonts
+			return p
 		}
 		for name, p := range pages {
 			if !strings.HasSuffix(name, ".html") {
 				continue
 			}
-			index, err := webtool.IndexHTML(p)
+			index, err := webtool.IndexHTML(withFiles(p))
 			if err != nil {
 				buildErr = err
 				return
@@ -63,12 +69,12 @@ func site(t *testing.T) string {
 			}
 		}
 		// A page whose config has a host element of the wrong type.
-		index, err := webtool.IndexHTML(webtool.Page{})
+		index, err := webtool.IndexHTML(withFiles(webtool.Page{}))
 		if err != nil {
 			buildErr = err
 			return
 		}
-		bad := bytes.Replace(index, []byte("globalThis.glutterConfig = {};"), []byte("globalThis.glutterConfig = {hostElement: 42};"), 1)
+		bad := bytes.Replace(index, []byte("globalThis.glutterConfig = {"), []byte(`globalThis.glutterConfig = {"hostElement":42,`), 1)
 		buildErr = os.WriteFile(filepath.Join(siteDir, "notstring.html"), bad, 0o644)
 	})
 	if buildErr != nil {

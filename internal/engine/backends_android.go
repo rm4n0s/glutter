@@ -4,6 +4,7 @@ package engine
 
 import (
 	"context"
+	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/gpu/shadercache"
 	"image"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/gpu/gles"
 	"github.com/rm4n0s/glutter/internal/gpu/nativewindow"
 	"github.com/rm4n0s/glutter/internal/gpu/vulkan"
+	"github.com/rm4n0s/glutter/internal/netget"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/android"
 	"github.com/rm4n0s/glutter/internal/platform/linux/filemap"
@@ -183,3 +185,18 @@ func processPrefs(string) platform.Prefs { return android.NewPrefs() }
 // processSecrets is the secret store of the app on Android: values encrypted with a key of the Android Keystore, through the Java
 // side (step 81.2).
 func processSecrets() platform.Secrets { return android.NewSecrets() }
+
+// processHTTP is the HTTP client of Android: Go's net/http (step 83.2).
+func processHTTP() platform.HTTP { return netget.New(nil) }
+
+// PageFonts returns nil: only a page gives the program its fonts (step 83.2); the native programs embed them.
+//
+// Flutter: no counterpart
+func PageFonts() []platform.FontFile { return nil }
+
+// FetchPageFont fails with PageFontUnavailable: only a page has font files to fetch (step 83.2).
+//
+// Flutter: no counterpart
+func FetchPageFont(_ context.Context, family string) ([]byte, error) {
+	return nil, errors.New(platform.TagPageFontUnavailable, "only a page has font files to fetch", "family", family)
+}

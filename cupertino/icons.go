@@ -2,6 +2,7 @@ package cupertino
 
 import (
 	"github.com/rm4n0s/glutter/cupertino/fonts"
+	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/widgets"
 )
 
@@ -23,5 +24,14 @@ const CupertinoIconsFontPackage = fonts.CupertinoIconsPackage
 // (a test builds one and looks at its size).
 var cupertinoIconFont = &widgets.IconFont{
 	Family: "packages/" + CupertinoIconsFontPackage + "/" + CupertinoIconsFont,
-	Data:   fonts.CupertinoIcons,
+	Data:   cupertinoIconsData,
+}
+
+// cupertinoIconsData is the embedded font, or nil on the web: a page fetches the file that glutter-web build writes beside
+// app.wasm the first time an icon needs it (step 83.2), and the constant leaves the embedded font out of the program.
+func cupertinoIconsData() []byte {
+	if foundation.IsWeb {
+		return nil
+	}
+	return fonts.CupertinoIcons()
 }

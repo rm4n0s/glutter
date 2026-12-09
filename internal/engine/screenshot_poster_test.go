@@ -1,10 +1,8 @@
 package engine
 
 import (
-	"bytes"
 	"image"
 	"image/color"
-	"image/png"
 	"log/slog"
 	"testing"
 	"time"
@@ -16,15 +14,15 @@ import (
 )
 
 // posterConn is a connection that cannot write files, like the web: the engine hands it
-// the PNG of the self-capture. The answer comes back through Post, as on the web.
+// the frame of the self-capture. The answer comes back through Post, as on the web.
 type posterConn struct {
 	*conn
-	png    []byte
+	img    *image.RGBA
 	answer error
 }
 
-func (c *posterConn) PostScreenshot(data []byte, done func(error)) {
-	c.png = data
+func (c *posterConn) PostScreenshot(img *image.RGBA, done func(error)) {
+	c.img = img
 	c.Post(func() { done(c.answer) })
 }
 
@@ -82,9 +80,9 @@ func TestScreenshotGoesToAPlatformThatTakesIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	got, err := png.Decode(bytes.NewReader(pc.png))
-	if err != nil {
-		t.Fatalf("what the platform got is not a PNG: %v", err)
+	got := pc.img
+	if got == nil {
+		t.Fatal("the platform got no frame")
 	}
 	if b := got.Bounds(); b.Dx() != 2 || b.Dy() != 2 {
 		t.Errorf("size = %v, want 2x2", b)
@@ -102,12 +100,8 @@ func TestScreenshotFromARendererThatReadsBackLater(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
-	got, err := png.Decode(bytes.NewReader(pc.png))
-	if err != nil {
-		t.Fatalf("what the platform got is not a PNG: %v", err)
-	}
-	if b := got.Bounds(); b.Dx() != 2 || b.Dy() != 2 {
-		t.Errorf("size = %v, want 2x2", b)
+	if pc.img == nil || pc.img.Bounds().Dx() != 2 || pc.img.Bounds().Dy() != 2 {
+		t.Fatalf("the platform got %v, want a frame of 2x2", pc.img)
 	}
 	want := errors.New(tagWebGPUReadFailed, "the browser could not map the buffer of a read-back")
 	if _, err := runCapture(t, nil, true, want); err != want {
@@ -120,14 +114,6 @@ func TestScreenshotThatDoesNotArriveEndsRunWithTheError(t *testing.T) {
 	_, err := runPosterCapture(t, want)
 	if err != want {
 		t.Fatalf("Run = %v, want the error of the platform unchanged", err)
-	}
-}
-
-func TestEncodeFailsOnAnEmptyImageWithTheRoute(t *testing.T) {
-	_, err := (&Screenshot{path: "x"}).Encode(image.NewRGBA(image.Rect(0, 0, 0, 0)))
-	appErr, ok := errors.FromError(err)
-	if !ok || appErr.Tag != tagScreenshotWriteFailed || !appErr.HasRoute("Screenshot.Encode.ScreenshotWriteFailed") {
-		t.Fatalf("Encode = %v, want ScreenshotWriteFailed via Screenshot.Encode", err)
 	}
 }
 

@@ -194,3 +194,46 @@ func TestBrowserThreeTapsOnTheButtonShowThree(t *testing.T) {
 		compare(t, "counter-taps-"+string(b), want, got)
 	})
 }
+
+// TestBrowserLoadsTheCompressedFiles: the page fetches the program and the fonts of its first frame as the gzip copies that
+// the build wrote, under their hashed names (step 83.2), and draws its first frame with them (the golden test above checks
+// the pixels); the Cupertino icons, which material links but the first frame does not draw, are not fetched.
+func TestBrowserLoadsTheCompressedFiles(t *testing.T) {
+	dir := site(t)
+	named := func(pattern string) string {
+		t.Helper()
+		matches, err := filepath.Glob(filepath.Join(dir, pattern))
+		if err != nil || len(matches) != 1 {
+			t.Fatalf("the build has %v for %s (err %v), want one file", matches, pattern, err)
+		}
+		rel, err := filepath.Rel(dir, matches[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return "/" + filepath.ToSlash(rel)
+	}
+	program, roboto, icons := named("app.*.wasm"), named("fonts/Roboto.*.ttf"), named("fonts/MaterialIcons.*.otf")
+	cupertino := named("fonts/CupertinoIcons.*.ttf")
+	webtest.EachBrowser(t, func(t *testing.T, b webtest.Browser) {
+		srv := webtest.NewServer(dir)
+		defer srv.Close()
+		shotAsIs(t, b, webtest.ShotOptions{Width: 480, Height: 640, Server: srv})
+		sent := map[string]webtest.Served{}
+		for _, s := range srv.Served() {
+			sent[s.Path] = s
+		}
+		for _, path := range []string{program, roboto, icons} {
+			s, ok := sent[path]
+			if !ok {
+				t.Errorf("%s: the page did not fetch %s (it fetched %v)", b, path, srv.Served())
+				continue
+			}
+			if s.Status != 200 || s.Encoding != "gzip" {
+				t.Errorf("%s: %s was sent with status %d and encoding %q, want 200 and gzip", b, path, s.Status, s.Encoding)
+			}
+		}
+		if _, ok := sent[cupertino]; ok {
+			t.Errorf("%s: the page fetched %s, which its first frame does not draw", b, cupertino)
+		}
+	})
+}

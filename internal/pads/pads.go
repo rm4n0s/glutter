@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/internal/gamepaddb"
 	"github.com/rm4n0s/glutter/internal/platform"
 )
@@ -220,17 +221,24 @@ func (m *Manager) Table() *gamepaddb.Table {
 		return m.table
 	}
 	var sections [][]string
-	switch m.platformName() {
-	case "Linux":
-		sections = [][]string{gamepaddb.Linux}
-	case "Windows":
-		sections = [][]string{gamepaddb.XInput, gamepaddb.WGI, gamepaddb.DInput}
-	case "Mac OS X":
-		sections = [][]string{gamepaddb.MacOS}
-	case "Android":
-		sections = [][]string{gamepaddb.Android}
-	case "Web":
-		sections = [][]string{gamepaddb.Web}
+	if foundation.IsWeb {
+		// The constant leaves the tables of the other systems out of a web build (step 83.2).
+		if m.platformName() == "Web" {
+			sections = [][]string{gamepaddb.Web}
+		}
+	} else {
+		switch m.platformName() {
+		case "Linux":
+			sections = [][]string{gamepaddb.Linux}
+		case "Windows":
+			sections = [][]string{gamepaddb.XInput, gamepaddb.WGI, gamepaddb.DInput}
+		case "Mac OS X":
+			sections = [][]string{gamepaddb.MacOS}
+		case "Android":
+			sections = [][]string{gamepaddb.Android}
+		case "Web":
+			sections = [][]string{gamepaddb.Web}
+		}
 	}
 	t := gamepaddb.NewTable(sections...)
 	t.Getenv = m.opts.Getenv

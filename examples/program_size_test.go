@@ -3,6 +3,8 @@
 package examples
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"os"
 	"os/exec"
@@ -79,5 +81,86 @@ func TestTheProgramStaysSmall(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, tt.check)
+	}
+}
+
+// webSizes are the limits of the release builds for the web (stripped, as glutter-web build makes them) that step 83.2 set, a
+// little above the sizes it reached; the counter's raw limit is the target of step 83.1 itself. Brotli is checked when the
+// brotli program is installed.
+var webSizes = []struct {
+	pkg                 string
+	raw, gzip, brotli   int64
+	reachedRaw, reached string
+}{
+	{"./examples/counter", 36 << 20, 7_700_000, 5_250_000, "35.97 MiB", "gzip 7.30 MiB, brotli 4.94 MiB"},
+	{"./examples/gallery", 60 << 20, 11_250_000, 7_450_000, "58.46 MiB", "gzip 10.52 MiB, brotli 6.97 MiB"},
+}
+
+// TestTheWebProgramsStaySmall checks the web sizes of step 83.2 (docs/PERFORMANCE.md, "What a web app downloads and does
+// before its first frame"): app.wasm raw, with gzip and with brotli under the limits of webSizes; and the counter links
+// none of net/http, crypto/tls and crypto/x509 (the platform's fetch requests the network images, painting.HTTPClient).
+func TestTheWebProgramsStaySmall(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the examples for the web; skipped by -short")
+	}
+	env := append(os.Environ(), "CGO_ENABLED=0", "GOOS=js", "GOARCH=wasm", "GOFLAGS=")
+	t.Run("no net/http", func(t *testing.T) {
+		cmd := exec.Command("go", "list", "-deps", "./examples/counter")
+		cmd.Dir, cmd.Env = "..", env
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("go list: %v", err)
+		}
+		for _, pkg := range strings.Fields(string(out)) {
+			if pkg == "net/http" || pkg == "crypto/tls" || pkg == "crypto/x509" {
+				t.Errorf("the counter's web build links %s", pkg)
+			}
+		}
+	})
+	brotli, brotliErr := exec.LookPath("brotli")
+	for _, ws := range webSizes {
+		t.Run(filepath.Base(ws.pkg), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			defer cancel()
+			out := filepath.Join(t.TempDir(), "app.wasm")
+			cmd := exec.CommandContext(ctx, "go", "build", "-o", out, "-ldflags=-s -w", ws.pkg)
+			cmd.Dir, cmd.Env = "..", env
+			if msg, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("go build: %v\n%s", err, msg)
+			}
+			data, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var zipped bytes.Buffer
+			zw, err := gzip.NewWriterLevel(&zipped, gzip.BestCompression)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := zw.Write(data); err != nil {
+				t.Fatal(err)
+			}
+			if err := zw.Close(); err != nil {
+				t.Fatal(err)
+			}
+			t.Logf("%s: %d bytes, gzip %d (step 83.2 reached %s, %s)", ws.pkg, len(data), zipped.Len(), ws.reachedRaw, ws.reached)
+			if int64(len(data)) > ws.raw {
+				t.Errorf("%s is %d bytes for the web, more than the limit of %d", ws.pkg, len(data), ws.raw)
+			}
+			if int64(zipped.Len()) > ws.gzip {
+				t.Errorf("%s is %d bytes with gzip, more than the limit of %d", ws.pkg, zipped.Len(), ws.gzip)
+			}
+			if brotliErr != nil {
+				t.Log("the brotli program is not installed: brotli is not checked")
+				return
+			}
+			br, err := exec.CommandContext(ctx, brotli, "-q", "11", "-c", out).Output()
+			if err != nil {
+				t.Fatalf("brotli: %v", err)
+			}
+			if int64(len(br)) > ws.brotli {
+				t.Errorf("%s is %d bytes with brotli, more than the limit of %d", ws.pkg, len(br), ws.brotli)
+			}
+		})
 	}
 }

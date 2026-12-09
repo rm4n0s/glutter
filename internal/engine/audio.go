@@ -51,6 +51,10 @@ func (h *handler) Prefs() platform.Prefs { return processPrefs(h.appID) }
 // Flutter: no counterpart
 func PrefsFor(appID string) platform.Prefs { return processPrefs(appID) }
 
+// HTTP implements platform.HTTPHost: the HTTP client of the platform, which the images and the SVG pictures of the network
+// request with when the app gives none (step 83.2).
+func (h *handler) HTTP() platform.HTTP { return processHTTP() }
+
 // Secrets implements platform.SecretsHost: the secret store of the platform (step 81.1).
 func (h *handler) Secrets() platform.Secrets { return processSecrets() }
 

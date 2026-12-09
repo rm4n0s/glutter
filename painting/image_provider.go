@@ -3,7 +3,6 @@ package painting
 import (
 	"context"
 	"io"
-	"net/http"
 	"os"
 	"sort"
 	"strconv"
@@ -603,33 +602,30 @@ func (n *NetworkImage) LoadImage(binding *PaintingBinding, key any, decode Image
 	})
 }
 
-func (n *NetworkImage) loadAsync(ctx context.Context, client *http.Client, chunks chan<- ImageChunkEvent, decode ImageDecoderCallback) (*ui.Codec, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, n.URL, nil)
+func (n *NetworkImage) loadAsync(ctx context.Context, client HTTPClient, chunks chan<- ImageChunkEvent, decode ImageDecoderCallback) (*ui.Codec, error) {
+	status, length, body, err := client.Get(ctx, n.URL, n.Headers)
 	if err != nil {
+		if _, ok := errors.FromError(err); ok {
+			return nil, err
+		}
+		// A client of the app's that is not the module's.
 		return nil, errors.NewErr(tagNetworkImageRequestFailed, err).SetMetadata("url", n.URL)
 	}
-	for name, value := range n.Headers {
-		req.Header.Add(name, value)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, errors.NewErr(tagNetworkImageRequestFailed, err).SetMetadata("url", n.URL)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
+	defer func() { _ = body.Close() }()
+	if status != 200 {
 		// NetworkImageLoadException: the error NetworkImage fails with when the server
 		// answers with a status other than 200.
-		return nil, errors.New(tagNetworkImageLoadFailed, "HTTP request failed, statusCode: "+strconv.Itoa(resp.StatusCode)+", "+req.URL.String(),
-			"statusCode", resp.StatusCode, "uri", req.URL.String())
+		return nil, errors.New(tagNetworkImageLoadFailed, "HTTP request failed, statusCode: "+strconv.Itoa(status)+", "+n.URL,
+			"statusCode", status, "uri", n.URL)
 	}
 	total := foundation.None[int]()
-	if resp.ContentLength >= 0 {
-		total = foundation.Some(int(resp.ContentLength))
+	if length >= 0 {
+		total = foundation.Some(int(length))
 	}
 	var data []byte
 	buf := make([]byte, 32*1024)
 	for {
-		read, rerr := resp.Body.Read(buf)
+		read, rerr := body.Read(buf)
 		data = append(data, buf[:read]...)
 		if read > 0 {
 			select {
@@ -641,11 +637,14 @@ func (n *NetworkImage) loadAsync(ctx context.Context, client *http.Client, chunk
 			break
 		}
 		if rerr != nil {
+			if _, ok := errors.FromError(rerr); ok {
+				return nil, rerr
+			}
 			return nil, errors.NewErr(tagNetworkImageRequestFailed, rerr).SetMetadata("url", n.URL)
 		}
 	}
 	if len(data) == 0 {
-		return nil, errors.New(tagNetworkImageEmpty, "NetworkImage is an empty file: "+req.URL.String(), "url", n.URL)
+		return nil, errors.New(tagNetworkImageEmpty, "NetworkImage is an empty file: "+n.URL, "url", n.URL)
 	}
 	return decode(ctx, data, nil)
 }

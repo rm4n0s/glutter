@@ -221,3 +221,25 @@ process.stdout.write(JSON.stringify({ms: input.texts.map((s) => globalThis.dur(s
 		t.Errorf("the times of the line %+v", got.Times)
 	}
 }
+
+// TestLoaderFontRequests: the loader fetches the fonts of glutterConfig.startFonts that glutterConfig.fonts names, in that
+// order, and nothing for a page without them.
+func TestLoaderFontRequests(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("Node.js is not installed (sudo dnf install nodejs)")
+	}
+	script := `eval(process.argv[1] + "\n;globalThis.f = glutterFontRequests;");
+process.stdout.write(JSON.stringify([
+  undefined, {}, {fonts: {A: "a.ttf"}},
+  {fonts: {A: "a.ttf", B: "b.otf", C: "c.ttf"}, startFonts: ["B", "A", "D"]},
+  {fonts: {A: 1}, startFonts: ["A"]},
+].map(globalThis.f)));`
+	out, err := exec.Command(node, "-e", script, LoaderJS()).Output()
+	if err != nil {
+		t.Fatalf("node failed: %v", err)
+	}
+	if want := `[[],[],[],[["B","b.otf"],["A","a.ttf"]],[]]`; string(out) != want {
+		t.Errorf("glutterFontRequests gives %s, want %s", out, want)
+	}
+}

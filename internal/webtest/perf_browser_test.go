@@ -34,6 +34,12 @@ func TestBrowserPerfMeasuresTheCounter(t *testing.T) {
 			if len(res.FirstFrames) != 2 || res.FirstFrames[0] <= 0 || res.FirstFrames[1] <= 0 {
 				t.Errorf("FirstFrames = %v, want two times", res.FirstFrames)
 			}
+			// The program's name holds its hash and it is immutable (step 83.2): the second load takes it from the cache without
+			// a byte over the network, not even a request to revalidate it.
+			if res.WasmRequests != 1 {
+				t.Errorf("the server answered %d requests for the program in two loads, want one", res.WasmRequests)
+			}
+			t.Logf("%s: the program took %v bytes over the network in the two loads", b, startBytes(res.Starts))
 			if res.Renderer == "" {
 				t.Error("the renderer of the first frame was not read")
 			}
@@ -69,4 +75,13 @@ func TestBrowserPerfMeasuresTheCounter(t *testing.T) {
 			}
 		})
 	})
+}
+
+// startBytes are the bytes of the program over the network in each start.
+func startBytes(starts []PerfStart) []int64 {
+	out := make([]int64, len(starts))
+	for i, s := range starts {
+		out[i] = s.Bytes
+	}
+	return out
 }

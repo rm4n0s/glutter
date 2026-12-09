@@ -123,13 +123,14 @@ func TestBuildCommand(t *testing.T) {
 	if err := run(context.Background(), []string{"build", "-o", out, "-host", "#app", hello}, &stdout, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"index.html", "wasm_exec.js", "app.wasm", "app.wasm.gz"} {
+	m := regexp.MustCompile(`built .* into .*: (app\.[0-9a-f]{16}\.wasm) [0-9.]+ MB, gzip [0-9.]+ MB`).FindStringSubmatch(stdout.String())
+	if m == nil {
+		t.Fatalf("the command printed %q", stdout.String())
+	}
+	for _, name := range []string{"index.html", m[1], m[1] + ".gz"} {
 		if _, err := os.Stat(filepath.Join(out, name)); err != nil {
 			t.Errorf("no %s: %v", name, err)
 		}
-	}
-	if !regexp.MustCompile(`built .* into .*app\.wasm [0-9.]+ MB, app\.wasm\.gz [0-9.]+ MB`).MatchString(stdout.String()) {
-		t.Errorf("the command printed %q", stdout.String())
 	}
 	index, err := os.ReadFile(filepath.Join(out, "index.html"))
 	if err != nil || !strings.Contains(string(index), `"hostElement":"#app"`) {
@@ -193,8 +194,15 @@ func TestServeCommand(t *testing.T) {
 	if res.StatusCode != 200 || !strings.Contains(string(body), "glutterConfig") {
 		t.Errorf("GET / = %d %q", res.StatusCode, body)
 	}
-	plain, plainBody := get("/app.wasm", "")
-	zipped, zippedBody := get("/app.wasm", "gzip")
+	m := regexp.MustCompile(`"wasm":"(app\.[0-9a-f]{16}\.wasm)"`).FindStringSubmatch(string(body))
+	if m == nil {
+		t.Fatalf("index.html names no program: %q", body)
+	}
+	plain, plainBody := get("/"+m[1], "")
+	zipped, zippedBody := get("/"+m[1], "gzip")
+	if got := plain.Header.Get("Cache-Control"); got != "public, max-age=31536000, immutable" {
+		t.Errorf("the program has Cache-Control %q, want it kept for good", got)
+	}
 	if plain.Header.Get("Content-Type") != "application/wasm" || plain.Header.Get("Content-Encoding") != "" {
 		t.Errorf("plain app.wasm: type %q encoding %q", plain.Header.Get("Content-Type"), plain.Header.Get("Content-Encoding"))
 	}

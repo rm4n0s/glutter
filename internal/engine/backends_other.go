@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/internal/netget"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/text"
 )
@@ -57,3 +58,18 @@ func processPrefs(string) platform.Prefs { return platform.UnavailablePrefs{Name
 
 // processSecrets is the secret store of a system that Glutter has no platform for: none.
 func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "other"} }
+
+// processHTTP is the HTTP client of a system that Glutter has no platform for: Go's net/http (step 83.2).
+func processHTTP() platform.HTTP { return netget.New(nil) }
+
+// PageFonts returns nil: only a page gives the program its fonts (step 83.2); the native programs embed them.
+//
+// Flutter: no counterpart
+func PageFonts() []platform.FontFile { return nil }
+
+// FetchPageFont fails with PageFontUnavailable: only a page has font files to fetch (step 83.2).
+//
+// Flutter: no counterpart
+func FetchPageFont(_ context.Context, family string) ([]byte, error) {
+	return nil, errors.New(platform.TagPageFontUnavailable, "only a page has font files to fetch", "family", family)
+}

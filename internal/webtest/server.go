@@ -55,6 +55,43 @@ type Server struct {
 	mu         sync.Mutex
 	pages      map[string][]byte
 	unisolated bool
+	served     []Served
+}
+
+// Served is a file of the build that the server sent: its path, status and Content-Encoding.
+//
+// Flutter: no counterpart
+type Served struct {
+	Path     string
+	Status   int
+	Encoding string
+}
+
+// Served returns the files of the build that the server sent, in order: a test sees what the page fetched, and how.
+//
+// Flutter: no counterpart
+func (s *Server) Served() []Served {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]Served(nil), s.served...)
+}
+
+// recorder keeps the status of an answer.
+type recorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *recorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *recorder) Write(b []byte) (int, error) {
+	if r.status == 0 {
+		r.status = http.StatusOK
+	}
+	return r.ResponseWriter.Write(b)
 }
 
 // NewServer starts a server for the build in dir (the directory webtool.Build wrote). Close
@@ -99,7 +136,14 @@ func newServer(files http.Handler) *Server {
 			_, _ = w.Write(page) // the browser went away: nothing to report
 			return
 		}
-		files.ServeHTTP(w, r)
+		rec := &recorder{ResponseWriter: w}
+		files.ServeHTTP(rec, r)
+		if rec.status == 0 {
+			rec.status = http.StatusOK
+		}
+		s.mu.Lock()
+		s.served = append(s.served, Served{Path: r.URL.Path, Status: rec.status, Encoding: w.Header().Get("Content-Encoding")})
+		s.mu.Unlock()
 	}))
 	s.Server = httptest.NewServer(s.mux)
 	return s

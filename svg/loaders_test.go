@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,10 +13,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"testing/iotest"
 	"time"
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/gluttertest"
+	"github.com/rm4n0s/glutter/painting/nethttp"
 	"github.com/rm4n0s/glutter/services"
 	"github.com/rm4n0s/glutter/ui"
 	"github.com/rm4n0s/glutter/widgets"
@@ -564,16 +567,22 @@ func TestLoadersFailWithSvgLoadFailed(t *testing.T) {
 			"fileSource.load.SvgLoadFailed", dir, nil},
 		{"file: context ended", &fileSource{path: dir}, &loadEnv{}, canceled,
 			"fileSource.load.SvgLoadFailed", dir, context.Canceled},
-		{"network: status 404", &networkSource{url: srv.URL + "/missing.svg"}, &loadEnv{}, context.Background(),
+		{"network: status 404", &networkSource{url: srv.URL + "/missing.svg"}, &loadEnv{client: nethttp.New(nil)}, context.Background(),
 			"networkSource.load.SvgLoadFailed", srv.URL + "/missing.svg", nil},
-		{"network: connection refused", &networkSource{url: closedURL + "/a.svg"}, &loadEnv{}, context.Background(),
-			"networkSource.load.SvgLoadFailed", closedURL + "/a.svg", nil},
-		{"network: invalid URL", &networkSource{url: "http://bad host/\x7f"}, &loadEnv{}, context.Background(),
-			"networkSource.load.SvgLoadFailed", "http://bad host/\x7f", nil},
-		{"network: context ended", &networkSource{url: srv.URL + "/a.svg"}, &loadEnv{}, canceled,
-			"networkSource.load.SvgLoadFailed", srv.URL + "/a.svg", context.Canceled},
-		{"network: larger than the limit", &networkSource{url: srv.URL + "/big.svg"}, &loadEnv{limit: 50}, context.Background(),
-			"networkSource.load.SvgLoadFailed", srv.URL + "/big.svg", nil},
+		{"network: connection refused", &networkSource{url: closedURL + "/a.svg"}, &loadEnv{client: nethttp.New(nil)}, context.Background(),
+			"networkSource.load->Client.Get.HTTPRequestFailed", closedURL + "/a.svg", nil},
+		{"network: invalid URL", &networkSource{url: "http://bad host/\x7f"}, &loadEnv{client: nethttp.New(nil)}, context.Background(),
+			"networkSource.load->Client.Get.HTTPRequestFailed", "http://bad host/\x7f", nil},
+		{"network: context ended", &networkSource{url: srv.URL + "/a.svg"}, &loadEnv{client: nethttp.New(nil)}, canceled,
+			"networkSource.load->Client.Get.HTTPRequestFailed", srv.URL + "/a.svg", context.Canceled},
+		{"network: larger than the limit", &networkSource{url: srv.URL + "/big.svg"}, &loadEnv{client: nethttp.New(nil), limit: 50},
+			context.Background(), "networkSource.load.SvgLoadFailed", srv.URL + "/big.svg", nil},
+		{"network: no client", &networkSource{url: srv.URL + "/a.svg"}, &loadEnv{}, context.Background(),
+			"networkSource.load->UnavailableHTTP.Get.HTTPUnavailable", srv.URL + "/a.svg", nil},
+		{"network: a client of the app's", &networkSource{url: srv.URL + "/a.svg"}, &loadEnv{client: failingClient{}},
+			context.Background(), "networkSource.load.SvgLoadFailed", srv.URL + "/a.svg", io.ErrUnexpectedEOF},
+		{"network: a body of the app's", &networkSource{url: srv.URL + "/a.svg"}, &loadEnv{client: failingClient{body: true}},
+			context.Background(), "networkSource.load.SvgLoadFailed", srv.URL + "/a.svg", io.ErrUnexpectedEOF},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -638,4 +647,15 @@ func TestSourceDescriptions(t *testing.T) {
 			t.Errorf("%T = %q, want %q", tt.src, got, tt.want)
 		}
 	}
+}
+
+// failingClient is an HTTP client of an app's that fails with an error that is not the module's: at the request, or while its
+// body is read.
+type failingClient struct{ body bool }
+
+func (c failingClient) Get(context.Context, string, map[string]string) (int, int64, io.ReadCloser, error) {
+	if c.body {
+		return 200, -1, io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF)), nil
+	}
+	return 0, 0, nil, io.ErrUnexpectedEOF
 }

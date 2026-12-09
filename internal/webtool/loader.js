@@ -1,7 +1,10 @@
 // The loader of a Glutter web app (SPEC §23.1). It copies the query parameters of the
 // page's URL whose names start with GLUTTER_ into the Go program's environment, so that
 // ?GLUTTER_RENDERER=webgl works as the environment variable does on Linux, then fetches
-// app.wasm with WebAssembly.instantiateStreaming and runs it.
+// the program (glutterConfig.wasm, a name with the hash of its contents, or app.wasm) with
+// WebAssembly.instantiateStreaming and, at the same time, the fonts of glutterConfig.startFonts,
+// which a web build keeps beside the program instead of in it (step 83.2), and runs it with
+// the fonts in globalThis.glutterFonts.
 //
 // glutterEnvFromQuery follows platform/web.EnvFromQuery (Go); loader_test.go runs both on
 // the same inputs.
@@ -96,6 +99,28 @@ function glutterLogEvery(search) {
   return m ? parseInt(m[1], 10) : 0;
 }
 
+// glutterFontRequests are the fonts to fetch before the program starts: [family, url] for each
+// family of config.startFonts that config.fonts names a file for, in the order of startFonts.
+function glutterFontRequests(config) {
+  const fonts = (config && config.fonts) || {};
+  const start = (config && config.startFonts) || [];
+  return start.filter((family) => typeof fonts[family] === "string").map((family) => [family, fonts[family]]);
+}
+
+// glutterFetchFonts fetches the fonts of glutterFontRequests at once and gives [{family, data}],
+// data a Uint8Array, in their order. A font that cannot be fetched is left out with a warning in
+// the console: the program then draws its text without it.
+function glutterFetchFonts(config) {
+  return Promise.all(glutterFontRequests(config).map(([family, url]) =>
+    fetch(url).then((r) => {
+      if (!r.ok) throw new Error("the server answered " + r.status);
+      return r.arrayBuffer();
+    }).then((b) => ({ family, data: new Uint8Array(b) }), (e) => {
+      console.warn("Glutter: the font " + family + " (" + url + ") could not be fetched: " + e);
+      return null;
+    }))).then((list) => list.filter((f) => f !== null));
+}
+
 async function glutterBoot() {
   if (typeof WebAssembly !== "object" || typeof WebAssembly.instantiate !== "function") {
     glutterShow("This browser does not support WebAssembly, which this app needs.");
@@ -107,10 +132,10 @@ async function glutterBoot() {
   const logEvery = report ? glutterLogEvery(location.search) : 0;
   // pending is the output not yet posted, for glutter_log_every; timings are when, in milliseconds
   // since the page began to load, app.wasm was requested and downloaded (the browser's resource timing;
-  // bytes is what came over the network, 0 from the cache), the program was instantiated and it drew its
-  // first frame.
+  // bytes is what came over the network, 0 from the cache), the program was instantiated, the fonts of
+  // its first frame had arrived and it drew its first frame.
   let pending = "";
-  const timings = { requested: 0, downloaded: 0, bytes: -1, instantiated: 0, firstFrame: 0, sinceRun: -1, firstBuild: -1, firstRaster: -1 };
+  const timings = { requested: 0, downloaded: 0, bytes: -1, instantiated: 0, fonts: 0, firstFrame: 0, sinceRun: -1, firstBuild: -1, firstRaster: -1 };
   let log = "";
   if (globalThis.fs && globalThis.fs.writeSync) {
     // Keep what the program writes to standard output and error (the last 64 KiB), to show why it
@@ -161,16 +186,23 @@ async function glutterBoot() {
     finish(code, "");
     exit(code);
   };
+  const config = globalThis.glutterConfig || {};
+  const wasmURL = typeof config.wasm === "string" ? config.wasm : "app.wasm";
   try {
+    // The program and the fonts of its first frame download at the same time.
+    const wasm = fetch(wasmURL);
+    const fonts = glutterFetchFonts(config);
     let result;
     if (WebAssembly.instantiateStreaming) {
-      result = await WebAssembly.instantiateStreaming(fetch("app.wasm"), go.importObject);
+      result = await WebAssembly.instantiateStreaming(wasm, go.importObject);
     } else {
-      const response = await fetch("app.wasm");
+      const response = await wasm;
       result = await WebAssembly.instantiate(await response.arrayBuffer(), go.importObject);
     }
     timings.instantiated = performance.now();
-    const entry = performance.getEntriesByName(new URL("app.wasm", document.baseURI).href)[0];
+    globalThis.glutterFonts = await fonts;
+    timings.fonts = performance.now();
+    const entry = performance.getEntriesByName(new URL(wasmURL, document.baseURI).href)[0];
     if (entry) {
       timings.requested = entry.startTime;
       timings.downloaded = entry.responseEnd;

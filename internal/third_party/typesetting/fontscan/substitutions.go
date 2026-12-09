@@ -2,6 +2,7 @@ package fontscan
 
 import (
 	"strings"
+	"sync"
 
 	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
 )
@@ -15,15 +16,24 @@ import (
 // it is generated from fontconfig substitution rules
 // the order matters, since the rules apply sequentially to the current
 // state of the family list
-func init() {
-	// replace families keys by their no case no blank version
-	for i, v := range familySubstitution {
-		for i, s := range v.additionalFamilies {
-			v.additionalFamilies[i] = font.NormalizeFamily(s)
-		}
+//
+// Glutter: the families are normalized on the first use of the table, not in an init function, so that a program that never
+// matches a family (a page, which has no system fonts) does not keep the table (step 83.2).
+var substitutionsOnce sync.Once
 
-		familySubstitution[i].test = v.test.normalize()
-	}
+// substitutions returns familySubstitution with its families normalized.
+func substitutions() []substitution {
+	substitutionsOnce.Do(func() {
+		// replace families keys by their no case no blank version
+		for i, v := range familySubstitution {
+			for i, s := range v.additionalFamilies {
+				v.additionalFamilies[i] = font.NormalizeFamily(s)
+			}
+
+			familySubstitution[i].test = v.test.normalize()
+		}
+	})
+	return familySubstitution
 }
 
 type weightedFamily struct {

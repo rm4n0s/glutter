@@ -7,6 +7,9 @@ import "github.com/rm4n0s/glutter/ui"
 //
 // Flutter: cupertino/colors.dart CupertinoColors
 type CupertinoColorsType struct {
+	// The blank field makes the type not comparable: the compiler then makes no equality function for this struct of
+	// hundreds of colors, which was 87 KB of a web build's code (step 83.2). Compare its colors one by one.
+	_ [0]func()
 	// ActiveBlue is the color activeBlue.
 	//
 	// Flutter: cupertino/colors.dart CupertinoColors.activeBlue

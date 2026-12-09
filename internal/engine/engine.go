@@ -1480,20 +1480,19 @@ func (h *handler) draw(w *window, scene *ui.Scene) error {
 // files (the web), and ends Run when it is done.
 func (h *handler) finishScreenshot(img *image.RGBA) error {
 	if poster, ok := h.conn.(platform.ScreenshotPoster); ok {
-		// A platform that has no files (the web) takes the PNG itself; Run ends when it
-		// has arrived.
-		data, err := h.shot.Encode(img)
-		if err != nil {
-			h.fail(err)
-			return err
-		}
-		poster.PostScreenshot(data, func(err error) {
+		// A platform that has no files (the web) takes the frame itself; Run ends when its
+		// PNG has arrived.
+		poster.PostScreenshot(img, func(err error) {
 			if err != nil {
 				h.fail(err)
 				return
 			}
 			h.cancel()
 		})
+		return nil
+	}
+	if foundation.IsWeb {
+		// Every page is a ScreenshotPoster; the constant leaves Go's PNG encoder out of a web build (step 83.2).
 		return nil
 	}
 	if err := h.shot.Save(img); err != nil {

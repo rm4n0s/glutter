@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"hash/maphash"
 	"reflect"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -55,11 +54,7 @@ func DescribeIdentity(object any) string {
 	return RuntimeTypeName(object) + "#" + ShortHash(object)
 }
 
-var (
-	pathPrefix    = regexp.MustCompile(`[\w.\-]+/`)
-	pkgQualifier  = regexp.MustCompile(`\b[a-z_][a-z0-9_]*\.([A-Z])`)
-	genericBraces = strings.NewReplacer("[", "<", "]", ">")
-)
+var genericBraces = strings.NewReplacer("[", "<", "]", ">")
 
 // RuntimeTypeName returns the name of the object's type the way Dart prints a
 // runtimeType: no package, no pointer star, and angle brackets around type
@@ -78,9 +73,67 @@ func RuntimeTypeName(object any) string {
 	if name == "" {
 		name = t.String()
 	}
-	name = pathPrefix.ReplaceAllString(name, "")
-	name = pkgQualifier.ReplaceAllString(name, "$1")
-	return genericBraces.Replace(name)
+	return genericBraces.Replace(dropPackageQualifiers(dropPackagePaths(name)))
+}
+
+// isWordByte is whether c is in the class \w of Go's regular expressions: an ASCII letter, digit or underscore.
+func isWordByte(c byte) bool {
+	return c == '_' || ('0' <= c && c <= '9') || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z')
+}
+
+// dropPackagePaths removes the directories of the package paths of a type's name: every run of word bytes, dots and
+// dashes that a slash ends, with the slash ("github.com/a/b.T" becomes "b.T"); what the regular expression `[\w.\-]+/`
+// replaced by nothing did. A scanner, not the regular expression, so that no program links package regexp for it and none
+// compiles it at its start (step 83.2).
+func dropPackagePaths(name string) string {
+	if strings.IndexByte(name, '/') < 0 {
+		return name
+	}
+	var b strings.Builder
+	for i := 0; i < len(name); {
+		j := i
+		for j < len(name) && (isWordByte(name[j]) || name[j] == '.' || name[j] == '-') {
+			j++
+		}
+		switch {
+		case j > i && j < len(name) && name[j] == '/':
+			i = j + 1 // the run and its slash
+		case j > i:
+			b.WriteString(name[i:j])
+			i = j
+		default:
+			b.WriteByte(name[i])
+			i++
+		}
+	}
+	return b.String()
+}
+
+// dropPackageQualifiers removes the package names that qualify exported names: a word that starts with a lowercase
+// letter or an underscore, has only lowercase letters, digits and underscores, and is followed by a dot and an
+// uppercase letter ("widgets.Text" becomes "Text"); what the regular expression `\b[a-z_][a-z0-9_]*\.([A-Z])` replaced
+// by "$1" did.
+func dropPackageQualifiers(name string) string {
+	if strings.IndexByte(name, '.') < 0 {
+		return name
+	}
+	var b strings.Builder
+	for i := 0; i < len(name); {
+		c := name[i]
+		if (c == '_' || ('a' <= c && c <= 'z')) && (i == 0 || !isWordByte(name[i-1])) {
+			j := i + 1
+			for j < len(name) && (name[j] == '_' || ('a' <= name[j] && name[j] <= 'z') || ('0' <= name[j] && name[j] <= '9')) {
+				j++
+			}
+			if j+1 < len(name) && name[j] == '.' && 'A' <= name[j+1] && name[j+1] <= 'Z' {
+				i = j + 1 // the qualifier and its dot
+				continue
+			}
+		}
+		b.WriteByte(c)
+		i++
+	}
+	return b.String()
 }
 
 // SameRuntimeType reports whether the two objects have the same runtimeType: the same type once pointers are

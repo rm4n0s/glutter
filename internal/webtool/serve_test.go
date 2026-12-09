@@ -11,6 +11,9 @@ import (
 	"testing"
 )
 
+// hashedWasm is the name of the program in buildDir's directory, with a brotli copy and a gzip copy.
+const hashedWasm = "app.0123456789abcdef.wasm"
+
 // buildDir makes a directory like the one Build writes, with a fake wasm file.
 func buildDir(t *testing.T) (dir string, wasm []byte) {
 	t.Helper()
@@ -27,14 +30,19 @@ func buildDir(t *testing.T) (dir string, wasm []byte) {
 	files := map[string][]byte{
 		"index.html": []byte("<!doctype html>index"), "wasm_exec.js": []byte("// exec"),
 		"app.wasm": wasm, "app.wasm.gz": zipped.Bytes(), "notes.xyz": []byte("x"),
-	}
-	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
-			t.Fatal(err)
-		}
+		hashedWasm: wasm, hashedWasm + ".gz": zipped.Bytes(), hashedWasm + ".br": []byte("brotli of the wasm"),
+		"fonts/Roboto.0123456789abcdef.ttf": []byte("ttf"), "fonts/MaterialIcons.0123456789abcdef.otf": []byte("otf"),
 	}
 	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
 		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "fonts"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return dir, wasm
 }
@@ -60,7 +68,12 @@ func TestHandler(t *testing.T) {
 		{"wasm with gzip", "GET", "/app.wasm", "gzip, deflate, br", 200, "application/wasm", "gzip", wasm, true},
 		{"wasm with gzip among others", "GET", "/app.wasm", "br, gzip;q=0.8", 200, "application/wasm", "gzip", wasm, true},
 		{"wasm with gzip refused", "GET", "/app.wasm", "gzip;q=0", 200, "application/wasm", "", wasm, false},
-		{"wasm with only brotli", "GET", "/app.wasm", "br", 200, "application/wasm", "", wasm, false},
+		{"wasm with only brotli, which it has not", "GET", "/app.wasm", "br", 200, "application/wasm", "", wasm, false},
+		{"hashed wasm with brotli", "GET", "/" + hashedWasm, "gzip, deflate, br", 200, "application/wasm", "br", []byte("brotli of the wasm"), false},
+		{"hashed wasm with brotli refused", "GET", "/" + hashedWasm, "gzip, br;q=0", 200, "application/wasm", "gzip", wasm, true},
+		{"hashed wasm plain", "GET", "/" + hashedWasm, "", 200, "application/wasm", "", wasm, false},
+		{"a font", "GET", "/fonts/Roboto.0123456789abcdef.ttf", "gzip", 200, "font/ttf", "", []byte("ttf"), false},
+		{"an OpenType font", "GET", "/fonts/MaterialIcons.0123456789abcdef.otf", "", 200, "font/otf", "", []byte("otf"), false},
 		{"head", "HEAD", "/app.wasm", "", 200, "application/wasm", "", nil, false},
 		{"unknown type", "GET", "/notes.xyz", "", 200, "application/octet-stream", "", nil, false},
 		{"the gzip file itself is not content-encoded", "GET", "/app.wasm.gz", "gzip", 200, "application/octet-stream", "", nil, false},
@@ -92,8 +105,13 @@ func TestHandler(t *testing.T) {
 			if got := res.Header.Get("Content-Encoding"); got != tc.encoding {
 				t.Errorf("Content-Encoding %q, want %q", got, tc.encoding)
 			}
-			if got := res.Header.Get("Cache-Control"); got != "no-store" {
-				t.Errorf("Cache-Control %q, want no-store", got)
+			// A file whose name holds its hash is kept for good; the others are not kept.
+			wantCache := "no-store"
+			if IsHashedName(tc.path) {
+				wantCache = "public, max-age=31536000, immutable"
+			}
+			if got := res.Header.Get("Cache-Control"); got != wantCache {
+				t.Errorf("Cache-Control %q, want %q", got, wantCache)
 			}
 			// The page is cross-origin isolated, so that the audio worklet can share a ring with it (SPEC §28.3).
 			if got := res.Header.Get("Cross-Origin-Opener-Policy"); got != "same-origin" {

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"image"
-	"net/http"
 	"time"
 
 	"github.com/rm4n0s/glutter/foundation"
@@ -70,9 +69,11 @@ type PaintingBindingOpts struct {
 	// AssetBundle is the root bundle: the one an AssetImage reads from when the
 	// provider and the ImageConfiguration name none.
 	AssetBundle services.AssetBundle
-	// HTTPClient makes the requests of NetworkImage; the default is a new
-	// http.Client.
-	HTTPClient *http.Client
+	// HTTPClient makes the requests of NetworkImage and of the SVG pictures of
+	// the network; the default is the platform's (net/http on the native
+	// platforms, the browser's fetch on the web), or under a test one that
+	// fails every request. painting/nethttp makes one of an http.Client.
+	HTTPClient HTTPClient
 	// ErrorReporter receives the details of the errors nobody handled. When it
 	// is nil they go to Reporter.
 	ErrorReporter func(ImageErrorDetails)
@@ -95,7 +96,7 @@ type PaintingBinding struct {
 	reporter      foundation.ErrorReporter
 	systemFonts   *foundation.ChangeNotifier
 	assetBundle   services.AssetBundle
-	httpClient    *http.Client
+	httpClient    HTTPClient
 }
 
 // NewPaintingBinding creates the binding. The context is the lifetime of the
@@ -107,7 +108,7 @@ func NewPaintingBinding(ctx context.Context, sched *scheduler.SchedulerBinding, 
 	b := &PaintingBinding{ctx: ctx, scheduler: sched, post: o.Post, afterFunc: o.AfterFunc, imageCache: o.ImageCache,
 		errorReporter: o.ErrorReporter, reporter: o.Reporter, systemFonts: foundation.NewChangeNotifier(), assetBundle: o.AssetBundle, httpClient: o.HTTPClient}
 	if b.httpClient == nil {
-		b.httpClient = &http.Client{}
+		b.httpClient = platformHTTPClient(sched.PlatformDispatcher())
 	}
 	if b.post == nil {
 		d := sched.PlatformDispatcher()
@@ -156,7 +157,7 @@ func (b *PaintingBinding) AssetBundle() services.AssetBundle { return b.assetBun
 // HTTPClient is the client NetworkImage requests with.
 //
 // Flutter: painting/_network_image_io.dart debugNetworkImageHttpClientProvider
-func (b *PaintingBinding) HTTPClient() *http.Client { return b.httpClient }
+func (b *PaintingBinding) HTTPClient() HTTPClient { return b.httpClient }
 
 // ImageCache is the singleton cache of images that have been loaded.
 //

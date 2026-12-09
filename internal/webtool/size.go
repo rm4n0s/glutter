@@ -360,11 +360,14 @@ func Size(ctx context.Context, o SizeOptions) (*SizeReport, error) {
 			continue
 		}
 		for _, f := range parts[2:] {
-			st, err := os.Stat(filepath.Join(parts[1], f))
+			content, err := os.ReadFile(filepath.Join(parts[1], f))
 			if err != nil {
 				return nil, errors.NewErr(tagWebWriteFailed, err).SetMetadata("path", filepath.Join(parts[1], f))
 			}
-			sums[parts[0]] += st.Size()
+			// The linker drops an embedded file that nothing reaches (a font that a web build fetches, step 83.2).
+			if embeddedIn(data, content) {
+				sums[parts[0]] += int64(len(content))
+			}
 		}
 	}
 	rep.Embedded = sortedSizes(sums)
@@ -378,6 +381,36 @@ func Size(ctx context.Context, o SizeOptions) (*SizeReport, error) {
 	}
 	rep.Code = sortedSizes(code)
 	return rep, nil
+}
+
+// embeddedIn says whether the program holds the file: whether runs of 32 bytes with no zero byte, taken from the start,
+// the middle and the end of the file, are in it. The linker splits the data of a WebAssembly module at runs of zeros, so
+// a whole file is not one run of the module's bytes. A file with no such run (empty, or mostly zeros) counts when it is
+// shorter than a run or has none: it is too small to matter.
+func embeddedIn(program, file []byte) bool {
+	const run = 32
+	found, tried := 0, 0
+	for _, at := range []int{0, len(file) / 2, len(file) - 4*run} {
+		if at < 0 {
+			at = 0
+		}
+		// The first run of non-zero bytes from at.
+		start := -1
+		for i := at; i+run <= len(file) && i < at+4096; i++ {
+			if bytes.IndexByte(file[i:i+run], 0) < 0 {
+				start = i
+				break
+			}
+		}
+		if start < 0 {
+			continue
+		}
+		tried++
+		if bytes.Contains(program, file[start:start+run]) {
+			found++
+		}
+	}
+	return tried == 0 || found*2 > tried
 }
 
 // Text is the report as text: the sizes, the sections, the embedded files and the top packages of code.

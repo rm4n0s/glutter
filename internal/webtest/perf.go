@@ -88,6 +88,9 @@ type PerfResult struct {
 	FirstBuilds, FirstRasters []time.Duration
 	// Starts are the parts of each load's start, in order (StartParts).
 	Starts []PerfStart
+	// WasmRequests are the requests for the program that the server answered in the loads: one when the later loads took
+	// it from the browser's cache without asking (its hashed name is immutable, step 83.2).
+	WasmRequests int
 	// ColdStages are the engine's "startup" lines of the first load (GLUTTER_FRAME_STATS=1), before its first frame: the
 	// stages of Run (since_run) and of the renderer's first draw (took), in order.
 	ColdStages []PerfStage
@@ -123,7 +126,8 @@ type PerfResult struct {
 // the download of app.wasm, the end of its compilation after the download (WebAssembly.instantiateStreaming compiles while it
 // downloads), the Go program's start before Run (the runtime and the init functions of the packages, then main), the setup
 // of the engine before its first frame (the view, the renderer's device, the fonts), and the build and the raster of the
-// first frame. Bytes is what app.wasm took over the network (0 from the cache, -1 when the browser does not tell).
+// first frame. Bytes is what app.wasm took over the network (0 from the cache in Chromium, -1 when the browser does not tell;
+// Firefox gives the size even for a load from its cache, so PerfResult.WasmRequests says what reached the server).
 //
 // Flutter: no counterpart
 type PerfStart struct {
@@ -274,6 +278,11 @@ func Perf(ctx context.Context, o PerfOptions) (PerfResult, error) {
 	if !o.Blank {
 		if err := awaitStarts(ctx, srv, proc, &res); err != nil {
 			return res, err
+		}
+		for _, s := range srv.Served() {
+			if strings.HasSuffix(s.Path, ".wasm") {
+				res.WasmRequests++
+			}
 		}
 	}
 	if len(o.Clicks) > 0 && !o.Blank {

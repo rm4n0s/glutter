@@ -8,6 +8,7 @@ import (
 	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/gluttertest"
 	"github.com/rm4n0s/glutter/painting"
+	"github.com/rm4n0s/glutter/painting/nethttp"
 	"github.com/rm4n0s/glutter/ui"
 	"github.com/rm4n0s/glutter/widgets"
 )
@@ -15,11 +16,15 @@ import (
 // red20x10 is a red rectangle in a document of 20 by 10 units.
 const red20x10 = `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10" viewBox="0 0 20 10"><rect width="20" height="10" fill="#f00"/></svg>`
 
-// newTester makes a tester with a view of 100 by 100 logical pixels.
+// newTester makes a tester with a view of 100 by 100 logical pixels, whose network pictures are requested with net/http (the
+// servers of the tests are httptest's).
 func newTester(t *testing.T, o ...gluttertest.Opts) *gluttertest.Tester {
 	t.Helper()
 	if len(o) == 0 {
 		o = []gluttertest.Opts{{Size: ui.Size{Width: 100, Height: 100}}}
+	}
+	if o[0].HTTPClient == nil {
+		o[0].HTTPClient = nethttp.New(nil)
 	}
 	return gluttertest.New(t, o[0])
 }

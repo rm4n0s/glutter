@@ -1,17 +1,21 @@
 package painting
 
 import (
+	"context"
 	"image/color"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+	"testing/iotest"
 
 	"github.com/rm4n0s/errors"
 
 	"github.com/rm4n0s/glutter/foundation"
+	"github.com/rm4n0s/glutter/internal/netget"
 	"github.com/rm4n0s/glutter/services"
 	"github.com/rm4n0s/glutter/ui"
 )
@@ -248,7 +252,7 @@ func TestNetworkImage(t *testing.T) {
 	mux.HandleFunc("/bad.png", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("junk")) })
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	pt := newPaintingTester(t, PaintingBindingOpts{HTTPClient: server.Client()})
+	pt := newPaintingTester(t, PaintingBindingOpts{HTTPClient: netget.New(server.Client())})
 
 	t.Run("ok", func(t *testing.T) {
 		p := NewNetworkImage(server.URL+"/ok.png", NetworkImageOpts{Headers: map[string]string{"X-Test": "yes"}, Scale: foundation.Some(2.0)})
@@ -289,8 +293,25 @@ func TestNetworkImage(t *testing.T) {
 		_ = url
 		_, rec := resolveInto(pt, NewNetworkImage(bad+"/x.png"), ImageConfigurationEmpty)
 		pt.waitFor(t, "the error", func() bool { return len(rec.errs) == 1 })
-		requireRoute(t, rec.errs[0], loadRoute+"NetworkImage.LoadImage->NetworkImage.LoadImage.func1->NetworkImage.loadAsync.NetworkImageRequestFailed")
+		requireRoute(t, rec.errs[0], loadRoute+"NetworkImage.LoadImage->NetworkImage.LoadImage.func1->NetworkImage.loadAsync->Client.Get.HTTPRequestFailed")
 	})
+	clients := []struct {
+		name   string
+		client HTTPClient
+		route  string
+	}{
+		{"no client", nil, "NetworkImage.loadAsync->UnavailableHTTP.Get.HTTPUnavailable"},
+		{"a client of the app's", failingClient{}, "NetworkImage.loadAsync.NetworkImageRequestFailed"},
+		{"a body of the app's", failingClient{body: true}, "NetworkImage.loadAsync.NetworkImageRequestFailed"},
+	}
+	for _, tt := range clients {
+		t.Run(tt.name, func(t *testing.T) {
+			pt := newPaintingTester(t, PaintingBindingOpts{HTTPClient: tt.client})
+			_, rec := resolveInto(pt, NewNetworkImage(server.URL+"/ok.png"), ImageConfigurationEmpty)
+			pt.waitFor(t, "the error", func() bool { return len(rec.errs) == 1 })
+			requireRoute(t, rec.errs[0], loadRoute+"NetworkImage.LoadImage->NetworkImage.LoadImage.func1->"+tt.route)
+		})
+	}
 	t.Run("keys", func(t *testing.T) {
 		a, _ := NewNetworkImage("u", NetworkImageOpts{Headers: map[string]string{"a": "1", "b": "2"}}).ObtainKey(pt.PaintingBinding, ImageConfigurationEmpty)
 		b, _ := NewNetworkImage("u", NetworkImageOpts{Headers: map[string]string{"b": "2", "a": "1"}}).ObtainKey(pt.PaintingBinding, ImageConfigurationEmpty)
@@ -393,4 +414,15 @@ func TestResizeImageComposed(t *testing.T) {
 	_, rec := resolveInto(pt, outer, ImageConfigurationEmpty)
 	pt.waitFor(t, "the error", func() bool { return len(rec.errs) == 1 })
 	requireRoute(t, rec.errs[0], "ResizeImageComposed")
+}
+
+// failingClient is an HTTP client of an app's that fails with an error that is not the module's: at the request, or while its
+// body is read.
+type failingClient struct{ body bool }
+
+func (c failingClient) Get(context.Context, string, map[string]string) (int, int64, io.ReadCloser, error) {
+	if c.body {
+		return 200, -1, io.NopCloser(iotest.ErrReader(io.ErrUnexpectedEOF)), nil
+	}
+	return 0, 0, nil, io.ErrUnexpectedEOF
 }

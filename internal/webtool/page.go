@@ -39,6 +39,17 @@ type Page struct {
 	// Body is HTML put into the body before the loader: the host element of a page that
 	// embeds the app in an element of its own (SPEC §23.2).
 	Body string
+	// Wasm is the path of the program, glutterConfig.wasm; "app.wasm" when empty. Build names it
+	// with the hash of its contents (step 83.2).
+	Wasm string
+	// WasmExec is the path of Go's wasm_exec.js; "wasm_exec.js" when empty.
+	WasmExec string
+	// Fonts are the paths of the font files by family, glutterConfig.fonts (step 83.2): the
+	// fonts that Glutter bundles, which a web build keeps beside the program.
+	Fonts map[string]string
+	// StartFonts are the families of Fonts that the loader fetches while the program
+	// downloads, glutterConfig.startFonts; the program fetches the others when it needs them.
+	StartFonts []string
 }
 
 // IndexHTML makes the index.html of the app: the viewport meta tag, globalThis.glutterConfig,
@@ -47,9 +58,22 @@ type Page struct {
 //
 // Flutter: no counterpart (flutter build web's index.html)
 func IndexHTML(p Page) ([]byte, error) {
-	cfg := map[string]string{}
+	cfg := map[string]any{}
 	if p.HostElement != "" {
 		cfg["hostElement"] = p.HostElement
+	}
+	if p.Wasm != "" {
+		cfg["wasm"] = p.Wasm
+	}
+	if len(p.Fonts) > 0 {
+		cfg["fonts"] = p.Fonts
+	}
+	if len(p.StartFonts) > 0 {
+		cfg["startFonts"] = p.StartFonts
+	}
+	execJS := p.WasmExec
+	if execJS == "" {
+		execJS = "wasm_exec.js"
 	}
 	cfgJSON, err := json.Marshal(cfg)
 	if err != nil {
@@ -66,7 +90,7 @@ func IndexHTML(p Page) ([]byte, error) {
 	b.WriteString("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no\">\n")
 	b.WriteString("<title>" + html.EscapeString(title) + "</title>\n")
 	b.WriteString("<script>globalThis.glutterConfig = " + safe + ";</script>\n")
-	b.WriteString("<script src=\"wasm_exec.js\"></script>\n")
+	b.WriteString("<script src=\"" + html.EscapeString(execJS) + "\"></script>\n")
 	b.WriteString("</head>\n<body>\n<noscript>This app needs JavaScript.</noscript>\n")
 	b.WriteString(p.Body)
 	b.WriteString("<script>\n" + strings.ReplaceAll(loaderJS, "</script", `<\/script`) + "</script>\n")

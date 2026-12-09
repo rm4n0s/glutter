@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/foundation"
 	"github.com/rm4n0s/glutter/internal/opts"
 	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
 	ot "github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype"
@@ -198,7 +199,7 @@ type Collection struct {
 	cmaps map[fontKey]font.Cmap
 	// parses counts the fonts that load read in full.
 	parses int
-	scan   *scanMatcher // created on first use when opts.Matcher is nil
+	scan   Matcher // the font scan, created on first use when opts.Matcher is nil; an interface, so that a web build does not keep it (step 83.2)
 }
 
 // fontKey identifies a parsed font: the file and the face in it.
@@ -573,10 +574,22 @@ func (c *Collection) Fallback(ctx context.Context, family string, weight int, it
 	return f, true, nil
 }
 
+// noSystemFonts is the Matcher of a program that has no system fonts: the web's.
+type noSystemFonts struct{}
+
+func (noSystemFonts) Match(context.Context, string, int, bool, string) ([]FontFile, error) {
+	return nil, nil
+}
+
 // matcher returns the Matcher of the options, or the font scan.
 func (c *Collection) matcher() (Matcher, error) {
 	if c.opts.Matcher != nil {
 		return c.opts.Matcher, nil
+	}
+	if foundation.IsWeb {
+		// A page has no font files to scan (SPEC §23.6), and the constant leaves the font scan and its tables out of the
+		// program (step 83.2).
+		return noSystemFonts{}, nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -638,6 +651,9 @@ func (c *Collection) Face(ctx context.Context, f FontFile, variations ...Variati
 func (c *Collection) knownMatcher() Matcher {
 	if c.opts.Matcher != nil {
 		return c.opts.Matcher
+	}
+	if foundation.IsWeb {
+		return nil // no font scan on the web (step 83.2)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

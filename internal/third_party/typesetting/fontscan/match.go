@@ -52,7 +52,7 @@ func (fc familyCrible) fillWithSubstitutions(family string, lang LangID) {
 
 func (fc familyCrible) fillWithSubstitutionsList(families []string, lang LangID) {
 	fl := newFamilyList(families)
-	for _, subs := range familySubstitution {
+	for _, subs := range substitutions() {
 		fl.execute(subs, lang)
 	}
 

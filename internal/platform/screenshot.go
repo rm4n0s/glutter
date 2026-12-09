@@ -1,14 +1,17 @@
 package platform
 
+import "image"
+
 // ScreenshotPoster is implemented by a Platform that cannot write files, so that the
-// self-capture of the engine (GLUTTER_SCREENSHOT) hands the PNG over to it instead: the web
-// posts it to the server that serves the page (SPEC §23.8).
+// self-capture of the engine (GLUTTER_SCREENSHOT) hands the frame over to it instead: the web
+// encodes it as a PNG with the browser and posts it to the server that serves the page (SPEC
+// §23.8), so that a web build does not link Go's PNG encoder (step 83.2).
 //
 // Flutter: no counterpart
 type ScreenshotPoster interface {
-	// PostScreenshot sends the PNG to where the host collects it. It returns at once;
-	// done is called later, on the UI thread, with the error if the PNG did not arrive.
-	PostScreenshot(png []byte, done func(err error))
+	// PostScreenshot sends the frame as a PNG to where the host collects it. It returns at
+	// once; done is called later, on the UI thread, with the error if the PNG did not arrive.
+	PostScreenshot(img *image.RGBA, done func(err error))
 }
 
 // ExitController is implemented by a Platform whose app cannot end itself: a web page cannot
