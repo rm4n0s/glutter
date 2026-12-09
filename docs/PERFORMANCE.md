@@ -2219,3 +2219,42 @@ The commands:
   `./examples/gallery`; `-browser-up` for the browser that runs already), three runs each
 - `go run ./cmd/glutter-web build -o <site> ./examples/counter`, then
   `START=1 RENDERERS=webgl APKS=<fenix-161.0.1.multi.android-x86_64.apk> go run ./benchmarks/ui/androidweb 4 0 <site>`
+
+## WebGPU and a page of text (step 83.4)
+
+1.21 left this open: in Chromium WebGPU drew the scene of 2,000 texts (`benchmarks/ui`, `static`: 40 rows of 50 texts under a bar
+that changes in every frame) at 139 frames a second, against WebGL 2's 509. Measured on 2026-12-09 in headless Chromium on the
+Radeon RX 6800M, `benchmarks/ui/web.sh 4 3` (1280x800 pixels, no frame-rate limit), against the build of step 83.3, three runs:
+
+| Scene | WebGPU, 83.3 | WebGPU, 83.4 | WebGL 2, 83.3 | WebGL 2, 83.4 |
+|---|---|---|---|---|
+| 2,000 texts (`static`) | 130.0 to 131.5 | 717.8 to 727.0 | 739.5 to 752.8 | 740.0 to 768.7 |
+| a list that scrolls (`scroll`) | 651.5 to 663.2 | 924.2 to 928.7 | 955.4 to 988.9 | 978.1 to 991.4 |
+| 480 texts that change (`cells`) | 48.4 to 49.3 | 47.6 to 48.1 | 48.5 to 49.3 | 47.6 to 49.7 |
+
+**The cause.** With `GLUTTER_FRAME_STATS=1` a frame of the 2,000 texts took the WebGPU renderer 14 ms of WebAssembly (the
+`raster` of the engine's statistics), against 0.9 ms for WebGL 2's. The engine made the WebGPU renderer without `Damage`,
+because the browser presents the whole canvas and is told no damage; but the renderer draws into a frame texture that it
+keeps, and copies all of it into the canvas, so it can draw only what changed, as `vulkan` and `gles` do. With damage the
+raster of that frame is 1.0 ms: the damage tracker 0.34 ms and the frame's build 0.40 ms, as for WebGL 2, then 0.15 ms to
+record and submit it.
+
+**The calls.** Counted through `Reflect` (every call from Go into JavaScript goes through it in `wasm_exec.js`) and the
+prototypes of the WebGPU API, a steady frame makes 19 calls into JavaScript and 29 of the API. It made 24: `Configure` no
+longer reads the canvas's size (two), `Acquire` no longer reads the texture's size or makes a view (three), and the pass into
+the canvas begins with a descriptor that the device keeps, whose view the helper makes. WebGL 2 makes some 52 calls into
+JavaScript for the same frame.
+
+**What is left.** WebGPU stays 3 to 5% under WebGL 2 for the 2,000 texts: 0.08 ms of a frame of 1.3 ms. A page that does
+nothing in each frame but take the canvas's texture, clear it in a pass and submit takes 0.23 ms with WebGPU and 0.16 ms with
+WebGL 2's clear (four runs, 2,000 frames each): Chromium's own cost of a WebGPU frame is about the gap. A V8 profile of the two
+renderers (`--js-flags=--prof`, the wasm functions named from the program's name section) puts the rest of the frame within a
+few microseconds of each other. An opaque canvas costs that empty page 0.12 ms more than WebGL 2 instead of 0.065, but a
+premultiplied one made no difference to Glutter's frames, so the canvas stays opaque.
+
+**The list** gains 40%: its frames that scroll move the kept pixels and draw the rows that came in (step 72.5), which the WebGPU
+renderer did not do without damage. **The texts that change** lose 2%: every frame changes almost everywhere, so the damage
+tracker's work buys nothing; WebGL 2 pays it too.
+
+The commands: `BENCH_WORK=<dir> SCENES=static benchmarks/ui/web.sh 4 3 glutter`, and `"glutter@step-83.3 glutter"` for the
+comparison.
