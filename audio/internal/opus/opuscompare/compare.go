@@ -1,8 +1,9 @@
-// Code ported from libopus 1.6.1 (BSD-3-Clause, third_party/opus/LICENSE): the metric of src/opus_compare.c, which says whether
-// a decoder's output of a test vector of RFC 8251 is close enough to the reference's. Changed: translated to Go, the files given
-// as samples, the result returned in place of printed; the metric and its threshold are unchanged.
-
-package opus
+// Package opuscompare is opus_compare of libopus at 48 kHz: the metric that says whether an Opus decoder's output is close enough
+// to a reference's (RFC 8251's test vectors are checked with it). The tests of audio/internal/opus and audio/ogg use it.
+//
+// Code ported from libopus 1.6.1 (BSD-3-Clause, third_party/opus/LICENSE): the metric of src/opus_compare.c. Changed: translated
+// to Go, the files given as samples, the result returned in place of printed; the metric and its threshold are unchanged.
+package opuscompare
 
 import "math"
 
@@ -70,10 +71,10 @@ func bandEnergy(out, ps []float32, bands []int, nbands int, in []float32, nchann
 	}
 }
 
-// opusCompare is opus_compare's main at 48 kHz: ref is the reference's stereo output, out the decoder's output of nchannels
+// Compare is opus_compare's main at 48 kHz: ref is the reference's stereo output, out the decoder's output of nchannels
 // channels (a mono output is compared with the mix of the reference's two channels). It returns the quality metric, which passes
 // at 0 or more, and the internal weighted error; ok is false when the lengths do not match.
-func opusCompare(ref, out []int16, nchannels int) (q float64, weighted float64, ok bool) {
+func Compare(ref, out []int16, nchannels int) (q float64, weighted float64, ok bool) {
 	xlength := len(ref) / 2
 	x := make([]float32, 2*xlength)
 	for i, v := range ref[:2*xlength] {

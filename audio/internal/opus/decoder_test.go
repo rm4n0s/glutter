@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/audio/internal/opus/opuscompare"
 )
 
 // demoInt16 is how opus_demo writes a sample as 16 bits: opus_decode24's 24-bit sample, rounded.
@@ -73,7 +74,7 @@ func TestVectorsPassOpusCompare(t *testing.T) {
 				refName := "testvector" + vector + map[int]string{1: "m.dec", 2: ".dec"}[channels]
 				ref := readPCM16(t, filepath.Join(dir, refName))
 				out := decodeVector(t, packets, channels, nil)
-				q, weighted, ok := opusCompare(ref, out, channels)
+				q, weighted, ok := opuscompare.Compare(ref, out, channels)
 				if !ok {
 					t.Fatalf("%d samples for each channel, the reference has %d", len(out)/channels, len(ref)/2)
 				}

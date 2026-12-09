@@ -89,8 +89,8 @@ func TestErrorsHaveTheirRoutes(t *testing.T) {
 		reason string
 	}{
 		{"no page", decodeBytesWork(make([]byte, 5000)),
-			"DecodeBytes->decode->newStream.OggInvalid", "no logical stream starts with a Vorbis header"},
-		{"an Opus file", decodeBytesWork(readFile(t, "opus.ogg")),
+			"DecodeBytes->decode->newStream.OggInvalid", "no logical stream starts with a Vorbis or Opus header"},
+		{"a FLAC file", decodeBytesWork(readFile(t, "flac.ogg")),
 			"DecodeBytes->decode->newStream.OggCodecUnsupported", ""},
 		{"the headers cut", decodeBytesWork(good[:starts[1]]),
 			"DecodeBytes->decode->newStream->stream.readHeaders.OggInvalid", "the file ends in the Vorbis headers"},
@@ -147,13 +147,13 @@ func TestErrorsHaveTheirRoutes(t *testing.T) {
 			f.noSeekToEnd = true
 			_, err := NewDecoder(t.Context(), f)
 			return err
-		}, "NewDecoder->stream.frames.OggReadFailed", ""},
+		}, "NewDecoder->stream.frames->findLastPage.OggReadFailed", ""},
 		{"the seek to the last pages fails", func(t *testing.T) error {
 			f := broken(good)
 			f.seeksOK = 1
 			_, err := NewDecoder(t.Context(), f)
 			return err
-		}, "NewDecoder->stream.frames->pageReader.seek.OggReadFailed", ""},
+		}, "NewDecoder->stream.frames->findLastPage->pageReader.seek.OggReadFailed", ""},
 		{"the seek back from the last pages fails", func(t *testing.T) error {
 			f := broken(good)
 			f.seeksOK = 2
@@ -178,7 +178,7 @@ func TestErrorsHaveTheirRoutes(t *testing.T) {
 			}
 			f.seeksOK = f.seeks
 			return dec.SeekFrame(dec.Frames() / 2)
-		}, "Decoder.SeekFrame->stream.seekFrame->stream.bisect->pageReader.seek.OggReadFailed", ""},
+		}, "Decoder.SeekFrame->stream.seekFrame->stream.bisect->findPage->pageReader.seek.OggReadFailed", ""},
 		{"a link of another format", func(t *testing.T) error {
 			dec, err := NewDecoder(t.Context(), bytes.NewReader(readFile(t, "chain-other.ogg")))
 			if err != nil {

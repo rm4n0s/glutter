@@ -7837,3 +7837,71 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The output.** Like `opus_decode_float`, the decoder gives float samples with no soft clipping (`opus_pcm_soft_clip` is for 16-bit output). It decodes at 48 kHz only, which is what Ogg Opus asks for; the device's stream resamples.
   - **Additions beyond the plan.** `DecodeFEC`, `SetGain` and `PacketHasLBRR` were not in the plan. Ogg Opus needs the output gain of `OpusHead` (82.3), and a stream player may use FEC.
   - **A constant.** `SILK_FIX_CONST(0.99, 16)` is 64881. A first value of 64880 moved one sample of SILK's concealment by one step. Every constant written by hand from a `SILK_FIX_CONST` is now checked against its formula.
+
+## 82.3 Ogg Opus in `audio/ogg`
+
+- **Date:** 2026-12-09
+- **Branch:** feat/step-82.3-ogg-opus
+- **Summary:** `audio/ogg` decodes Ogg Opus files (RFC 7845) through `Decode`, `DecodeBytes` and `NewDecoder`, as it decodes Ogg Vorbis. An Opus stream no longer fails with `OggCodecUnsupported`.
+  - **The Opus stream** (`opus.go`). The first logical stream that is Vorbis or Opus is read.
+    - `OpusHead` gives the version (0.x), the channels, the pre-skip, the output gain (applied with the decoder's `SetGain`) and the channel mapping:
+      - family 0: one or two channels;
+      - family 1: 1 to 8 channels in Vorbis's order, turned into SDL's as for Vorbis (3 and 5 channels become 5.1);
+      - family 255: up to 8 channels in the file's order, which says nothing of where they are.
+    - `OpusTags` goes into `Tags` and `Vendor`. `BitRate` is 0: Opus has no nominal rate.
+    - The output is 48 kHz.
+  - **Positions.** They come from the granule positions at 48 kHz:
+    - the packets up to a page with a granule position are decoded together, so that the page says where they start;
+    - the pre-skip is dropped from the first page of each link;
+    - the last page's granule position trims the end (§4.4);
+    - a page whose granule position is less than its samples starts at 0.
+    - `Frames` is the last granule position less the start.
+    - A packet of no bytes is concealed for the length of the last one. A packet that the decoder refuses is concealed for the length that its TOC byte gives.
+  - **`SeekFrame`** finds by bisection the last page at least 80 ms (3,840 frames) before the frame, as §6.1 asks. It resets the decoder, decodes from the packet after that page, and drops the frames before the frame. A frame in the first 80 ms is read from the start.
+  - **Chained files.** Opus links go on across links of the same channels, each with its own header, pre-skip and decoder. A link of another codec ends the file with `OggFormatChanged`, whose metadata `codec` names it: Opus after Vorbis, or Vorbis after Opus. A Vorbis file whose next link was Opus used to fail with `OggInvalid` in the middle of the file.
+  - **`MultistreamDecoder`** (`audio/internal/opus/multistream.go`) is a port of `opus_multistream_decoder.c`: one packet of each stream, all self-delimited but the last, with each stream's channels copied to the channels that the mapping names, and 255 for silence. It conceals a lost packet in every stream. `PacketSamples` is `opus_packet_get_nb_samples`.
+  - **`opuscompare`.** `opus_compare` moved from the tests of `audio/internal/opus` into `audio/internal/opus/opuscompare`, which the tests of both packages use.
+  - **Shared helpers.** The search of the last page and of a page by its granule position (`findLastPage`, `findPage`) is now shared by Vorbis and Opus. `codecStream` is the interface of the two streams under `Decoder`.
+- **Files:**
+  - `audio/ogg/{opus,ogg,stream,setup}.go` and their tests (`opus_test.go`, the routes in `errors_test.go`, the Opus files in the damage tests, the benchmark);
+  - `audio/ogg/internal/gentestdata` and `audio/ogg/testdata`;
+  - `audio/internal/opus/{multistream,multistream_test}.go`, `audio/internal/opus/opuscompare`;
+  - `CLAUDE.md`.
+- **Tests:**
+  - **The test files.** `go generate ./audio/ogg` makes them with ffmpeg and libopus from sounds made from numbers: a speech-like sound (a glottal pulse through formants, syllables, hiss) and a music-like one (chords with harmonics and ticks). They are:
+    - SILK at 6 kbit/s with packets of 60 ms;
+    - the hybrid mode at 20 kbit/s;
+    - stereo speech at 32 kbit/s;
+    - CELT at 64 and 510 kbit/s (packets of 10 ms);
+    - 5.1 at 256 kbit/s, 7.1 at 320 kbit/s, and three channels of family 255 at 96 kbit/s;
+    - 40 seconds for the seeks;
+    - each with the samples of libopus as decoded by ffmpeg, as 16-bit PCM.
+  - `TestOpusGivesTheSamplesOfLibopus`:
+    - every file has exactly the frames that were encoded;
+    - each channel passes `opus_compare`;
+    - every sample is within one 16-bit step of libopus's, and most are the same.
+  - `TestTheOpusDecoderGivesWhatDecodeGives`: in pieces of 1, 1,000 and 100,000 frames.
+  - `TestOpusSeekFrameGivesWhatDecodeGivesFromThere`: 20 seeks a file, among them 3,839, 3,840 and 3,841. Those that decode from the start are the same as `Decode`. Those after a pre-roll are at the same place (lag 0) and within 10⁻³ of the energy.
+  - `TestAnOpusChainedFileGoesOnAcrossLinks` and `TestALinkOfAnotherCodecEndsTheFile` (Vorbis then Opus, Opus then Vorbis).
+  - `TestTheOpusChannelsAreInSDLsOrder` (5.1).
+  - `TestTheOutputGainOfTheOpusHeadIsApplied` (+6 dB gives 1.995 times).
+  - `TestThePreSkipIsDropped` (480 more frames of pre-skip give the same samples 480 frames later).
+  - `TestASteadyOpusReadAllocatesNothing`.
+  - `TestOpusErrorsHaveTheirRoutes`: 17 cases, with their reasons and codecs.
+  - The damage tests (cut files, damaged bytes) and `FuzzDecode` take the Opus files too. A fuzz run of a few minutes found nothing.
+  - `audio/internal/opus`:
+    - `TestMultistreamDecodesEachStreamIntoItsChannels`: vectors 1, 2, 5 and 10, with mappings that copy, silence and reorder, and concealment. Every sample equals that of a decoder of one stream.
+    - `TestMultistreamSetGainAndReset`, `TestPacketSamples`.
+    - `TestMultistreamErrors`: 10 routes.
+  - `BenchmarkDecode` has four Opus files, on this machine:
+    - 40 s of stereo at 32 kbit/s: 172 times real time;
+    - the short files: 29 times (7.1, 0.2 s, where making the decoder weighs most) to 420 times (SILK).
+- **Checks:** every suite of rule 8, run one after another on this branch ✅: gofmt, `go vet`, golangci-lint, apicheck, errcheck, uintptrcheck, the race tests in both modes, the build and tests with `CGO_ENABLED=0`, the web's build, vet and Node tests in both modes, `scripts/check-android.sh`, the Windows builds (amd64, arm64), vet and the four lint runs, `scripts/test-windows.sh` in both modes, and the benchmarks. The first run of the tests with `CGO_ENABLED=0` failed once in `examples/audioplayer`'s `TestLeaksPlayingSeekingAndChangingTracks`: the live objects at N steps came out about 300 below their usual value, and those at 4N were as usual. Ten runs on this branch and ten on `main` (without the change) grew by 70 to 110 objects against a slack of 300, so it was noise of the measurement and not a leak. The suite passed when run again.
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - **A link of another codec ends the file.** "Chained Vorbis and Opus" in the plan is tested that way: a link of another codec ends the file, even at the same rate and channels, as a link of another format does.
+  - **Family 255 in ffmpeg.** ffmpeg gives three channels of family 255 in the order of 3.0, as if they were Vorbis's, which swaps the last two. The decoder gives them in the file's order, which libopus gives too; the test maps ffmpeg's channels.
+  - **Unsupported Opus streams.** Families 2 and 3 (ambisonics), more than 8 channels, and a version 1.0 or later fail with `OggCodecUnsupported` and their `codec`.
+  - **A fix of the generator.** `trimFloat` cut the zeros of a whole number, so the file `q10-44k-noise` was encoded at quality 1 (and 60 ms frames would have been 6). It now writes the number as it is. `q10-44k-noise` is at quality 10 again, and the other files are unchanged.
+  - **The test data.** `testdata` grows to about 2 MB, and `opus.ogg` is gone: a FLAC file in Ogg is now the codec that is refused.
+  - **For 82.4.** SPEC §28.3 is written in step 82.4, with the speed under Node and on the emulator.

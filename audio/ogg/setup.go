@@ -376,11 +376,15 @@ func le32(b []byte) uint32 {
 }
 
 // parseComments reads the comment header: the vendor and the fields NAME=value, the names in upper case.
-func parseComments(p []byte) (string, Tags, error) {
-	if len(p) < 7 || p[0] != 3 || string(p[1:7]) != "vorbis" {
-		return "", nil, errors.New(TagInvalid, "the comment header is not one", "reason", "not a Vorbis comment header")
+func parseComments(p []byte, magic string) (string, Tags, error) {
+	if len(p) < len(magic) || string(p[:len(magic)]) != magic {
+		reason := "not a Vorbis comment header"
+		if magic == "OpusTags" {
+			reason = "not an OpusTags header"
+		}
+		return "", nil, errors.New(TagInvalid, "the comment header is not one", "reason", reason)
 	}
-	p = p[7:]
+	p = p[len(magic):]
 	read := func() (string, bool) {
 		if len(p) < 4 {
 			return "", false

@@ -21,6 +21,7 @@ type testFile struct {
 	Reference              bool
 	Chain                  []string
 	Codec                  string
+	Family                 int
 	Tags                   map[string]string
 }
 
@@ -35,6 +36,11 @@ func loadFiles(t testing.TB) []testFile {
 		t.Fatal(err)
 	}
 	return files
+}
+
+// soundFiles are the files of one Vorbis or Opus stream.
+func soundFiles(t testing.TB) []testFile {
+	return append(vorbisFiles(t), opusFiles(t)...)
 }
 
 // vorbisFiles are the files of one Vorbis stream.
@@ -261,11 +267,11 @@ func TestALinkOfAnotherFormatEndsTheFile(t *testing.T) {
 	}
 }
 
-func TestAnOpusFileIsRefusedWithItsCodec(t *testing.T) {
-	_, err := DecodeBytes(readFile(t, "opus.ogg"))
+func TestAFLACFileIsRefusedWithItsCodec(t *testing.T) {
+	_, err := DecodeBytes(readFile(t, "flac.ogg"))
 	appErr, ok := errors.FromError(err)
-	if !ok || appErr.Tag != TagCodecUnsupported || appErr.Metadata["codec"] != "Opus" {
-		t.Fatalf("an Opus file: %v, want %s with the codec Opus", err, TagCodecUnsupported)
+	if !ok || appErr.Tag != TagCodecUnsupported || appErr.Metadata["codec"] != "FLAC" {
+		t.Fatalf("a FLAC file: %v, want %s with the codec FLAC", err, TagCodecUnsupported)
 	}
 }
 

@@ -88,9 +88,9 @@ func TestDecodeSkipsBytesThatAreNotPages(t *testing.T) {
 }
 
 func TestAPageOfAnotherStreamIsSkipped(t *testing.T) {
-	// The pages of the Opus file put among those of a Vorbis file, as in a file of two logical streams.
+	// The pages of an Opus file put among those of a Vorbis file, as in a file of two logical streams.
 	vorbis := readFile(t, "q3-22k-mono.ogg")
-	opus := withSerial(readFile(t, "opus.ogg"), 0x6f707573)
+	opus := withSerial(readFile(t, "opus-6k-mono-speech.ogg"), 0x6f707573)
 	vs, os := pageStarts(t, vorbis), pageStarts(t, opus)
 	var mixed []byte
 	// The first pages of both streams, then the rest of each in turn.
@@ -136,7 +136,7 @@ func checkDamaged(t testing.TB, data []byte) *Audio {
 }
 
 func TestAFileThatEndsEarlyGivesTheSamplesBeforeTheEnd(t *testing.T) {
-	for _, f := range vorbisFiles(t) {
+	for _, f := range soundFiles(t) {
 		t.Run(f.Name, func(t *testing.T) {
 			data := readFile(t, f.Name+".ogg")
 			whole := decodeOK(t, data)
@@ -159,7 +159,7 @@ func TestAFileThatEndsEarlyGivesTheSamplesBeforeTheEnd(t *testing.T) {
 }
 
 func TestADamagedFileNeverPanics(t *testing.T) {
-	for _, f := range vorbisFiles(t) {
+	for _, f := range soundFiles(t) {
 		t.Run(f.Name, func(t *testing.T) {
 			data := readFile(t, f.Name+".ogg")
 			seed := uint32(len(data))

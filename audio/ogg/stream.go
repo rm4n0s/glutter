@@ -4,7 +4,8 @@
 // bisection on the pages (seek_to_sample_coarse). Changed: translated to Go over page.go and packets.go; the samples before
 // the first granule position are kept until it says how many of them come before the start, which are dropped, as the
 // specification says (stb_vorbis takes the first sample for the start); the seek starts from the page before the last one
-// at or before the frame and decodes on, and reads from the start when that does not lead to the frame; chained files.
+// at or before the frame and decodes on, and reads from the start when that does not lead to the frame; chained files. The search
+// of the last page and of a page by its granule position (findLastPage, findPage) is shared with the Opus streams of opus.go.
 
 package ogg
 
@@ -13,7 +14,32 @@ import (
 	"io"
 
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/audio"
 )
+
+// codecStream is the decoding of the logical stream of an Ogg file that is read: Vorbis (stream) or Opus (opusStream).
+type codecStream interface {
+	// read reads up to frames frames into out (or skips them when out is nil), and returns how many: fewer at the end.
+	read(out []float32, frames int) (int, error)
+	// frames is the number of frames of the file, -1 when it is not known.
+	frames() (int64, error)
+	// seekFrame makes the next read give a frame and returns the frame it gives.
+	seekFrame(frame int64) (int64, error)
+	// info is the format and the comment header of the first link.
+	info() streamInfo
+	// changed is the error of the end of the stream at a link of a chained file of another format, or nil.
+	changed() error
+	// source is the reader of the file.
+	source() io.ReadSeeker
+}
+
+// streamInfo is what a codecStream says of itself.
+type streamInfo struct {
+	format  audio.Format
+	vendor  string
+	tags    Tags
+	bitRate int
+}
 
 const (
 	// seekLinear is the size of the range of bytes under which a seek reads the pages one after another (stb's 64K).
@@ -84,9 +110,9 @@ type stream struct {
 	pos int64
 }
 
-// newStream reads the start of an Ogg file: the first logical stream that is Vorbis, its three headers, and the packets up to
+// newStream reads the start of an Ogg file: the first logical stream that is Vorbis or Opus, its headers, and the packets up to
 // the first granule position (which says where the samples start).
-func newStream(ctx context.Context, r io.ReadSeeker) (*stream, error) {
+func newStream(ctx context.Context, r io.ReadSeeker) (codecStream, error) {
 	s := &stream{src: r, total: -1, firstDecode: true}
 	s.pages = newPageReader(&ctxReadSeeker{ctx: ctx, r: r}, 0)
 	if err := s.pages.seek(0); err != nil {
@@ -110,6 +136,20 @@ func newStream(ctx context.Context, r io.ReadSeeker) (*stream, error) {
 			}
 			break
 		}
+		if len(p.body) >= 8 && string(p.body[:8]) == "OpusHead" {
+			if err := s.pages.seek(p.offset); err != nil {
+				return nil, err
+			}
+			o, err := newOpusStream(r, s.pages, p.offset, p.serial)
+			if err != nil {
+				return nil, err
+			}
+			o.pages.src = r
+			if err := o.begin(); err != nil {
+				return nil, err
+			}
+			return o, nil
+		}
 		if codec == "" {
 			codec = codecOf(p.body)
 		}
@@ -118,7 +158,7 @@ func newStream(ctx context.Context, r io.ReadSeeker) (*stream, error) {
 		if codec != "" {
 			return nil, errors.New(TagCodecUnsupported, "the file holds no Vorbis stream", "codec", codec)
 		}
-		return nil, errors.New(TagInvalid, "no Ogg Vorbis stream", "reason", "no logical stream starts with a Vorbis header")
+		return nil, errors.New(TagInvalid, "no Ogg Vorbis or Opus stream", "reason", "no logical stream starts with a Vorbis or Opus header")
 	}
 	if err := s.readHeaders(true); err != nil {
 		return nil, err
@@ -150,6 +190,20 @@ func codecOf(p []byte) string {
 	return "an unknown codec"
 }
 
+// linkCodec names the codec of the first page of a link of a chained file.
+func linkCodec(b []byte) string {
+	switch {
+	case len(b) >= 7 && string(b[:7]) == "\x01vorbis":
+		return "Vorbis"
+	case len(b) >= 8 && string(b[:8]) == "OpusHead":
+		return "Opus"
+	}
+	if c := codecOf(b); c != "" {
+		return c
+	}
+	return "a stream that is not sound"
+}
+
 // readHeaders reads the three headers of the stream of pr. The first time (first) it takes the format from them; after, as at
 // the start of a link of a chained file, a header of another format ends the stream with formatChanged.
 func (s *stream) readHeaders(first bool) error {
@@ -174,7 +228,7 @@ func (s *stream) readHeaders(first bool) error {
 		s.done = true
 		return nil
 	}
-	vendor, tags, err := parseComments(hdr[1])
+	vendor, tags, err := parseComments(hdr[1], "\x03vorbis")
 	if err != nil {
 		return err
 	}
@@ -229,11 +283,18 @@ func (s *stream) decodeNext() error {
 	}
 }
 
-// nextLink goes on to the next link of a chained file, whose first page the packet reader met.
+// nextLink goes on to the next link of a chained file, whose first page the packet reader met: one of another codec ends the
+// stream with formatChanged.
 func (s *stream) nextLink() error {
 	p := s.pr.chain
 	s.chained = true
 	s.total = -1
+	if len(p.body) < 7 || string(p.body[:7]) != "\x01vorbis" {
+		s.formatChanged = errors.New(TagFormatChanged, "a link of the chained file has another codec",
+			"codec", linkCodec(p.body), "wasCodec", "Vorbis")
+		s.done = true
+		return nil
+	}
 	if err := s.pages.seek(p.offset); err != nil {
 		return err
 	}
@@ -405,27 +466,9 @@ func (s *stream) frames() (int64, error) {
 	case s.total >= 0:
 		return max(s.total-s.startPos, 0), nil
 	}
-	end, err := s.src.Seek(0, io.SeekEnd)
+	last, err := findLastPage(s.src, s.firstAudioPage, s.serial)
 	if err != nil {
-		return 0, errors.NewErr(TagReadFailed, err).SetMetadata("while", "the end of the file")
-	}
-	pages := newPageReader(s.src, 0)
-	if err := pages.seek(max(end-lastPageSearch, s.firstAudioPage)); err != nil {
 		return 0, err
-	}
-	var last *page
-	for {
-		p, err := pages.next()
-		if err != nil {
-			return 0, err
-		}
-		if p == nil {
-			break
-		}
-		if p.granule >= 0 || p.serial != s.serial {
-			l := *p // the page is the reader's
-			last = &l
-		}
 	}
 	if err := s.pages.resync(); err != nil {
 		return 0, err
@@ -527,63 +570,13 @@ func (s *stream) seekFrame(frame int64) (int64, error) {
 	return s.pos, err
 }
 
-// bisect finds the last page of the stream whose granule position is at or before target, by bisection on the byte offsets
-// until the range is under 64 KB and then page by page, and decodes from the page before it (whose packets end with the one
-// that the next packets overlap) up to target. It says whether it got there; it does not when the page is the first audio
-// page or when the positions known from the pages come after target.
+// bisect finds the last page of the stream whose granule position is at or before target (findPage), and decodes from the
+// page before it (whose packets end with the one that the next packets overlap) up to target. It says whether it got there; it
+// does not when the page is the first audio page or when the positions known from the pages come after target.
 func (s *stream) bisect(target int64) (bool, error) {
-	serial := s.serial
-	lo, hi := s.firstAudioPage, s.lastPage
-	for hi-lo > seekLinear {
-		mid := lo + (hi-lo)/2
-		if err := s.pages.seek(mid); err != nil {
-			return false, err
-		}
-		var found *page
-		for {
-			p, err := s.pages.next()
-			if err != nil {
-				return false, err
-			}
-			if p == nil || p.offset >= hi {
-				break
-			}
-			if p.serial == serial && p.granule >= 0 {
-				found = p
-				break
-			}
-		}
-		switch {
-		case found == nil:
-			hi = mid
-		case found.granule <= target:
-			lo = found.offset
-		default:
-			hi = found.offset
-		}
-	}
-	if err := s.pages.seek(max(lo-seekLinear, s.firstAudioPage)); err != nil {
+	best, bestPrev, err := findPage(s.pages, s.serial, s.firstAudioPage, s.lastPage, target)
+	if err != nil {
 		return false, err
-	}
-	best, bestPrev, prev := int64(-1), int64(-1), int64(-1)
-	for {
-		p, err := s.pages.next()
-		if err != nil {
-			return false, err
-		}
-		if p == nil || p.offset > hi {
-			break
-		}
-		if p.serial != serial {
-			continue
-		}
-		if p.granule > target {
-			break
-		}
-		if p.granule >= 0 {
-			best, bestPrev = p.offset, prev
-		}
-		prev = p.offset
 	}
 	if best <= s.firstAudioPage || bestPrev < 0 {
 		return false, nil
@@ -615,4 +608,102 @@ func (s *stream) bisect(target int64) (bool, error) {
 		s.pos = target - s.startPos
 		return true, nil
 	}
+}
+
+func (s *stream) info() streamInfo {
+	return streamInfo{
+		format:  audio.Format{Rate: s.v.rate, Channels: s.outChannels},
+		vendor:  s.vendor,
+		tags:    s.tags,
+		bitRate: max(int(s.v.bitrateNominal), 0) / 1000,
+	}
+}
+
+func (s *stream) changed() error        { return s.formatChanged }
+func (s *stream) source() io.ReadSeeker { return s.src }
+
+// findLastPage finds the last page of a file, from the page at or after from that starts in the last 64 KB: the last page that
+// has a granule position or is of a stream other than serial's. It is nil when there is none.
+func findLastPage(src io.ReadSeeker, from int64, serial uint32) (*page, error) {
+	end, err := src.Seek(0, io.SeekEnd)
+	if err != nil {
+		return nil, errors.NewErr(TagReadFailed, err).SetMetadata("while", "the end of the file")
+	}
+	pages := newPageReader(src, 0)
+	if err := pages.seek(max(end-lastPageSearch, from)); err != nil {
+		return nil, err
+	}
+	var last *page
+	for {
+		p, err := pages.next()
+		if err != nil {
+			return nil, err
+		}
+		if p == nil {
+			return last, nil
+		}
+		if p.granule >= 0 || p.serial != serial {
+			l := *p // the page is the reader's
+			last = &l
+		}
+	}
+}
+
+// findPage finds the last page of serial's stream from lo to hi whose granule position is at or before target, by bisection on
+// the byte offsets until the range is under 64 KB and then page by page. It returns where that page starts and where the page of
+// the stream before it starts, -1 for one that is not found.
+func findPage(pages *pageReader, serial uint32, lo, hi, target int64) (best, bestPrev int64, err error) {
+	from := lo
+	for hi-lo > seekLinear {
+		mid := lo + (hi-lo)/2
+		if err := pages.seek(mid); err != nil {
+			return -1, -1, err
+		}
+		var found *page
+		for {
+			p, err := pages.next()
+			if err != nil {
+				return -1, -1, err
+			}
+			if p == nil || p.offset >= hi {
+				break
+			}
+			if p.serial == serial && p.granule >= 0 {
+				found = p
+				break
+			}
+		}
+		switch {
+		case found == nil:
+			hi = mid
+		case found.granule <= target:
+			lo = found.offset
+		default:
+			hi = found.offset
+		}
+	}
+	if err := pages.seek(max(lo-seekLinear, from)); err != nil {
+		return -1, -1, err
+	}
+	best, bestPrev, prev := int64(-1), int64(-1), int64(-1)
+	for {
+		p, err := pages.next()
+		if err != nil {
+			return -1, -1, err
+		}
+		if p == nil || p.offset > hi {
+			break
+		}
+		if p.serial != serial {
+			continue
+		}
+		if p.granule > target {
+			break
+		}
+		if p.granule >= 0 {
+			best, bestPrev = p.offset, prev
+		}
+		prev = p.offset
+	}
+	return best, bestPrev, nil
 }

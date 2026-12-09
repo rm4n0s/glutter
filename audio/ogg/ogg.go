@@ -1,12 +1,14 @@
-// Package ogg reads Ogg Vorbis files (SPEC §28.3): the Ogg pages (RFC 3533) with their CRC checked, the first logical stream
-// that is Vorbis, and the Vorbis I audio in it, 1 to 8 channels, turned into SDL's channel order, with the samples out as
-// float32 from -1 to 1, ready for audio.Stream.Put, or read as they play through audio.Device.Play. The comment header's
-// fields (TITLE, ARTIST, and LOOPSTART and LOOPLENGTH, which games use for the loop of a music) are in the tags. A chained
-// file goes on across links of the same format; a link of another format ends it. A file that lies ends where it can no longer
-// be read; it never makes this package panic.
+// Package ogg reads Ogg Vorbis and Ogg Opus files (SPEC §28.3): the Ogg pages (RFC 3533) with their CRC checked, the first
+// logical stream that is Vorbis or Opus, and the audio in it, 1 to 8 channels, turned into SDL's channel order, with the samples
+// out as float32 from -1 to 1, ready for audio.Stream.Put, or read as they play through audio.Device.Play. An Opus stream (RFC
+// 7845) is always at 48 kHz, its pre-skip dropped, its end trimmed and its output gain applied. The comment header's fields
+// (TITLE, ARTIST, and LOOPSTART and LOOPLENGTH, which games use for the loop of a music) are in the tags. A chained file goes on
+// across links of the same codec and format; a link of another codec or format ends it. A file that lies ends where it can no
+// longer be read; it never makes this package panic.
 //
-// The decoder is plain Go ported from stb_vorbis.c of stb (public domain or MIT, third_party/stb/LICENSE); the Ogg layer is
-// Glutter's. Each ported file says what it takes and how it is changed. Flutter has no audio.
+// The Vorbis decoder is plain Go ported from stb_vorbis.c of stb (public domain or MIT, third_party/stb/LICENSE), and the Opus
+// decoder (audio/internal/opus) from libopus (BSD-3-Clause, third_party/opus/LICENSE); the Ogg layer is Glutter's. Each ported
+// file says what it takes and how it is changed. Flutter has no audio.
 //
 // Flutter: no counterpart
 package ogg
@@ -22,8 +24,8 @@ import (
 	"github.com/rm4n0s/glutter/audio"
 )
 
-// Tags are the fields of the comment header of a Vorbis stream: for each name in upper case, its values in the order of the
-// file.
+// Tags are the fields of the comment header of a Vorbis or Opus stream: for each name in upper case, its values in the order of
+// the file.
 //
 // Flutter: no counterpart
 type Tags map[string][]string
@@ -43,18 +45,19 @@ func (t Tags) add(name, value string) {
 	t[name] = append(t[name], value)
 }
 
-// Audio is a decoded Ogg Vorbis file.
+// Audio is a decoded Ogg Vorbis or Ogg Opus file.
 //
 // Flutter: no counterpart
 type Audio struct {
-	// Format is the sample rate and the number of channels (6 for a file of 3 or 5 channels, which become 5.1).
+	// Format is the sample rate (48 kHz for Opus) and the number of channels (6 for a Vorbis file, or an Opus file of mapping
+	// family 1, of 3 or 5 channels, which become 5.1).
 	Format audio.Format
 	// Samples are the interleaved samples from -1 to 1 in SDL's channel order, a whole number of frames.
 	Samples []float32
 	// Vendor is the encoder that the comment header names, and Tags its fields.
 	Vendor string
 	Tags   Tags
-	// BitRate is the nominal bit rate of the identification header in kbit/s (0 when it gives none).
+	// BitRate is the nominal bit rate of the identification header in kbit/s (0 when it gives none, as Opus never does).
 	BitRate int
 }
 
@@ -68,9 +71,10 @@ func (a *Audio) Frames() int { return len(a.Samples) / a.Format.Channels }
 // Flutter: no counterpart
 func (a *Audio) Duration() time.Duration { return a.Format.Duration(a.Frames()) }
 
-// Decode reads a whole Ogg Vorbis file from r. It fails with OggInvalid when r is not one (with a reason), with
-// OggCodecUnsupported when its streams are of another codec (Opus, FLAC; the metadata "codec" names it), and with OggReadFailed
-// when r fails or ctx ends. A link of a chained file of another format ends the samples.
+// Decode reads a whole Ogg Vorbis or Ogg Opus file from r. It fails with OggInvalid when r is not one (with a reason), with
+// OggCodecUnsupported when its streams are of another codec (FLAC, Speex; the metadata "codec" names it) or its Opus stream has
+// a channel mapping that this package does not read, and with OggReadFailed when r fails or ctx ends. A link of a chained file of
+// another codec or format ends the samples.
 //
 // Flutter: no counterpart
 func Decode(ctx context.Context, r io.Reader) (*Audio, error) {
@@ -81,7 +85,7 @@ func Decode(ctx context.Context, r io.Reader) (*Audio, error) {
 	return decode(ctx, data)
 }
 
-// DecodeBytes reads a whole Ogg Vorbis file from data, as Decode does.
+// DecodeBytes reads a whole Ogg Vorbis or Ogg Opus file from data, as Decode does.
 //
 // Flutter: no counterpart
 func DecodeBytes(data []byte) (*Audio, error) {
@@ -94,7 +98,8 @@ func decode(ctx context.Context, data []byte) (*Audio, error) {
 	if err != nil {
 		return nil, err
 	}
-	ch := s.outChannels
+	info := s.info()
+	ch := info.format.Channels
 	var samples []float32
 	buf := make([]float32, 4096*ch)
 	for {
@@ -113,30 +118,23 @@ func decode(ctx context.Context, data []byte) (*Audio, error) {
 	if len(samples) == 0 {
 		return nil, errors.New(TagInvalid, "the file has no samples", "reason", "no audio packet gives samples")
 	}
-	return &Audio{
-		Format:  audio.Format{Rate: s.v.rate, Channels: ch},
-		Samples: samples,
-		Vendor:  s.vendor,
-		Tags:    s.tags,
-		BitRate: max(int(s.v.bitrateNominal), 0) / 1000,
-	}, nil
+	return &Audio{Format: info.format, Samples: samples, Vendor: info.vendor, Tags: info.tags, BitRate: info.bitRate}, nil
 }
 
-// Decoder reads the samples of an Ogg Vorbis file as they are asked for, so that a long file plays without being held whole
-// in memory (audio.Device.Play).
+// Decoder reads the samples of an Ogg Vorbis or Ogg Opus file as they are asked for, so that a long file plays without being
+// held whole in memory (audio.Device.Play).
 //
 // Flutter: no counterpart
 type Decoder struct {
-	s       *stream
-	frames  int64
-	rate    int
-	bitRate int
+	s      codecStream
+	frames int64
+	info   streamInfo
 }
 
 var _ audio.Decoder = (*Decoder)(nil)
 
-// NewDecoder reads the start of an Ogg Vorbis file from r (its headers and its first packets) and the granule position of
-// its last page, with a seek to the end, for Frames. It fails as Decode does (also when ctx ends while the start is read).
+// NewDecoder reads the start of an Ogg Vorbis or Ogg Opus file from r (its headers and its first packets) and the granule
+// position of its last page, with a seek to the end, for Frames. It fails as Decode does (also when ctx ends while the start is read).
 // Close closes r when it is an io.Closer.
 //
 // Flutter: no counterpart
@@ -149,13 +147,13 @@ func NewDecoder(ctx context.Context, r io.ReadSeeker) (*Decoder, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Decoder{s: s, frames: frames, rate: s.v.rate, bitRate: max(int(s.v.bitrateNominal), 0) / 1000}, nil
+	return &Decoder{s: s, frames: frames, info: s.info()}, nil
 }
 
-// Format returns the rate and the channels of the file (6 for a file of 3 or 5 channels).
+// Format returns the rate and the channels of the file (48 kHz for Opus; 6 channels for a file of 3 or 5, as Audio.Format).
 //
 // Flutter: no counterpart
-func (d *Decoder) Format() audio.Format { return audio.Format{Rate: d.rate, Channels: d.s.outChannels} }
+func (d *Decoder) Format() audio.Format { return d.info.format }
 
 // Frames returns the number of frames of the file, from the granule position of its last page, or -1 when it has none or
 // the file is chained.
@@ -166,25 +164,25 @@ func (d *Decoder) Frames() int64 { return d.frames }
 // Tags returns the fields of the comment header.
 //
 // Flutter: no counterpart
-func (d *Decoder) Tags() Tags { return d.s.tags }
+func (d *Decoder) Tags() Tags { return d.info.tags }
 
 // Vendor returns the encoder that the comment header names.
 //
 // Flutter: no counterpart
-func (d *Decoder) Vendor() string { return d.s.vendor }
+func (d *Decoder) Vendor() string { return d.info.vendor }
 
 // BitRate returns the nominal bit rate of the file in kbit/s, as Audio.BitRate.
 //
 // Flutter: no counterpart
-func (d *Decoder) BitRate() int { return d.bitRate }
+func (d *Decoder) BitRate() int { return d.info.bitRate }
 
 // Read reads the next frames into out, as audio.Decoder says: at most len(out)/Channels, and io.EOF with the last ones. It
 // fails with OggReadFailed when the reader fails, and with OggFormatChanged after the last frame before a link of a chained
-// file of another format.
+// file of another codec or format.
 //
 // Flutter: no counterpart
 func (d *Decoder) Read(out []float32) (int, error) {
-	want := len(out) / d.s.outChannels
+	want := len(out) / d.info.format.Channels
 	if want == 0 {
 		return 0, nil
 	}
@@ -193,8 +191,8 @@ func (d *Decoder) Read(out []float32) (int, error) {
 		return n, err
 	}
 	if n < want {
-		if d.s.formatChanged != nil {
-			return n, d.s.formatChanged
+		if changed := d.s.changed(); changed != nil {
+			return n, changed
 		}
 		return n, io.EOF
 	}
@@ -202,8 +200,8 @@ func (d *Decoder) Read(out []float32) (int, error) {
 }
 
 // SeekFrame makes the next Read begin at a frame, from 0 to Frames (any frame not before 0 when Frames is -1). It searches the
-// pages by bisection on their granule positions, as stb_vorbis does, and decodes from there; a file of no known length is read
-// from the start. It fails with OggSeekOutOfRange for a frame outside the file (Read then begins at the end) and with
+// pages by bisection on their granule positions, as stb_vorbis does, and decodes from there (an Opus stream from 80 ms before
+// the frame, as RFC 7845 asks); a file of no known length is read from the start. It fails with OggSeekOutOfRange for a frame outside the file (Read then begins at the end) and with
 // OggReadFailed when the reader fails.
 //
 // Flutter: no counterpart
@@ -225,7 +223,7 @@ func (d *Decoder) SeekFrame(frame int64) error {
 //
 // Flutter: no counterpart
 func (d *Decoder) Close() error {
-	c, ok := d.s.src.(io.Closer)
+	c, ok := d.s.source().(io.Closer)
 	if !ok {
 		return nil
 	}
@@ -265,8 +263,8 @@ func (c *ctxReadSeeker) Seek(off int64, whence int) (int64, error) { return c.r.
 
 // The tags of the errors of this package (SPEC §28.7).
 const (
-	// TagInvalid is the tag of the error of a file that is not an Ogg Vorbis file this package reads: no Vorbis stream, a
-	// header that is not valid, no samples. Its metadata "reason" says which.
+	// TagInvalid is the tag of the error of a file that is not an Ogg Vorbis or Ogg Opus file this package reads: no Vorbis or
+	// Opus stream, a header that is not valid, no samples. Its metadata "reason" says which.
 	//
 	// Flutter: no counterpart
 	TagInvalid = "OggInvalid"
@@ -274,13 +272,14 @@ const (
 	//
 	// Flutter: no counterpart
 	TagReadFailed = "OggReadFailed"
-	// TagCodecUnsupported is the tag of the error of an Ogg file with no Vorbis stream whose streams are of another codec, or
-	// of a Vorbis stream with floor 0. Its metadata "codec" names it (Opus, FLAC, Speex).
+	// TagCodecUnsupported is the tag of the error of an Ogg file with no Vorbis or Opus stream whose streams are of another
+	// codec, of a Vorbis stream with floor 0, or of an Opus stream of a channel mapping family other than 0, 1 and 255, of more
+	// than 8 channels, or of a version other than 0.x. Its metadata "codec" names it (FLAC, Speex, Opus channel mapping family 2).
 	//
 	// Flutter: no counterpart
 	TagCodecUnsupported = "OggCodecUnsupported"
-	// TagFormatChanged is the tag of the error of Decoder.Read at a link of a chained file whose rate or channels are not those
-	// of the links before.
+	// TagFormatChanged is the tag of the error of Decoder.Read at a link of a chained file whose codec, rate or channels are not
+	// those of the links before (the metadata "codec" names another codec).
 	//
 	// Flutter: no counterpart
 	TagFormatChanged = "OggFormatChanged"

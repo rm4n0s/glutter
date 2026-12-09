@@ -11,7 +11,8 @@ import (
 // BenchmarkDecode decodes files through a Decoder, as a stream that plays them does, and reports how many seconds of sound a
 // second of CPU decodes (realtime-x).
 func BenchmarkDecode(b *testing.B) {
-	for _, name := range []string{"long-44k", "q10-44k-noise", "q6-48k-stereo", "q2-22k-5.1", "q-1-8k-mono"} {
+	for _, name := range []string{"long-44k", "q10-44k-noise", "q6-48k-stereo", "q2-22k-5.1", "q-1-8k-mono",
+		"opus-long-stereo", "opus-510k-stereo-music", "opus-320k-7.1-music", "opus-6k-mono-speech"} {
 		b.Run(name, func(b *testing.B) {
 			data := readFile(b, name+".ogg")
 			a, err := DecodeBytes(data)

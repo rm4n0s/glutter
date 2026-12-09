@@ -167,13 +167,171 @@
 		]
 	},
 	{
-		"Name": "opus",
+		"Name": "opus-6k-mono-speech",
+		"Sound": "speech",
+		"Rate": 48000,
+		"Channels": 1,
+		"Frames": 24000,
+		"Quality": 0,
+		"Reference": true,
+		"BitRate": 6,
+		"Application": "voip",
+		"FrameMs": 60,
+		"Seconds": 0.5,
+		"Codec": "Opus",
+		"Tags": {
+			"ARTIST": "Glutter",
+			"TITLE": "Speech"
+		}
+	},
+	{
+		"Name": "opus-20k-mono-speech",
+		"Sound": "speech",
+		"Rate": 48000,
+		"Channels": 1,
+		"Frames": 24000,
+		"Quality": 0,
+		"Reference": true,
+		"BitRate": 20,
+		"Application": "audio",
+		"Seconds": 0.5,
+		"Codec": "Opus"
+	},
+	{
+		"Name": "opus-32k-stereo-speech",
+		"Sound": "speech",
+		"Rate": 48000,
+		"Channels": 2,
+		"Frames": 14400,
+		"Quality": 0,
+		"Reference": true,
+		"BitRate": 32,
+		"Application": "voip",
+		"Seconds": 0.3,
+		"Codec": "Opus"
+	},
+	{
+		"Name": "opus-64k-stereo-music",
+		"Sound": "music",
+		"Rate": 48000,
+		"Channels": 2,
+		"Frames": 14400,
+		"Quality": 0,
+		"Reference": true,
+		"BitRate": 64,
+		"Seconds": 0.3,
+		"Codec": "Opus"
+	},
+	{
+		"Name": "opus-510k-stereo-music",
+		"Sound": "music",
+		"Rate": 48000,
+		"Channels": 2,
+		"Frames": 14400,
+		"Quality": 0,
+		"Reference": true,
+		"BitRate": 510,
+		"FrameMs": 10,
+		"Seconds": 0.3,
+		"Codec": "Opus"
+	},
+	{
+		"Name": "opus-256k-5.1-sine",
+		"Sound": "sine",
+		"Rate": 48000,
+		"Channels": 6,
+		"Frames": 9600,
+		"Quality": 0,
+		"Reference": true,
+		"BitRate": 256,
+		"Seconds": 0.2,
+		"Codec": "Opus"
+	},
+	{
+		"Name": "opus-320k-7.1-music",
+		"Sound": "music",
+		"Rate": 48000,
+		"Channels": 8,
+		"Frames": 9600,
+		"Quality": 0,
+		"Reference": true,
+		"BitRate": 320,
+		"Seconds": 0.2,
+		"Codec": "Opus"
+	},
+	{
+		"Name": "opus-96k-255-3ch",
+		"Sound": "music",
+		"Rate": 48000,
+		"Channels": 3,
+		"Frames": 9600,
+		"Quality": 0,
+		"Reference": true,
+		"BitRate": 96,
+		"Family": 255,
+		"Seconds": 0.2,
+		"Codec": "Opus"
+	},
+	{
+		"Name": "opus-long-stereo",
+		"Sound": "music",
+		"Rate": 48000,
+		"Channels": 2,
+		"Frames": 1920000,
+		"Quality": 0,
+		"Reference": false,
+		"BitRate": 32,
+		"Seconds": 40,
+		"Codec": "Opus"
+	},
+	{
+		"Name": "chain-opus",
+		"Sound": "",
+		"Rate": 48000,
+		"Channels": 1,
+		"Frames": 0,
+		"Quality": 0,
+		"Reference": false,
+		"Chain": [
+			"opus-6k-mono-speech",
+			"opus-6k-mono-speech"
+		]
+	},
+	{
+		"Name": "chain-vorbis-opus",
+		"Sound": "",
+		"Rate": 22050,
+		"Channels": 1,
+		"Frames": 0,
+		"Quality": 0,
+		"Reference": false,
+		"Chain": [
+			"q3-22k-mono",
+			"opus-6k-mono-speech"
+		]
+	},
+	{
+		"Name": "chain-opus-vorbis",
+		"Sound": "",
+		"Rate": 48000,
+		"Channels": 2,
+		"Frames": 0,
+		"Quality": 0,
+		"Reference": false,
+		"Chain": [
+			"opus-64k-stereo-music",
+			"q6-48k-stereo"
+		]
+	},
+	{
+		"Name": "flac",
 		"Sound": "sine",
 		"Rate": 48000,
 		"Channels": 1,
-		"Frames": 7200,
+		"Frames": 2400,
 		"Quality": 0,
 		"Reference": false,
-		"Codec": "Opus"
+		"Seconds": 0.05,
+		"Codec": "FLAC"
 	}
 ]
