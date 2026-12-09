@@ -8124,3 +8124,46 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The emulator's first run failed every load** of both apps (the page did not answer in time). Runs of `main`'s build, of this branch's program with `main`'s loader, and of this branch again all passed, so it is put down to the emulator; its cause was not found.
   - **Input that comes before the first frame** of a Chromium that has just started is handled before the first layout, and a tap there is lost. Nothing is on the screen then, so the engine is left as it is; the test apps wait for their first frame.
   - `GOOS=js golangci-lint run` reports `(*Platform).lockListeners` as unused in `internal/platform/web/pointerlock_js.go`; it was so before this step, and it is not one of the checks.
+
+## 83.4 WebGPU draws text as fast as WebGL 2
+
+- **Date:** 2026-12-09
+- **Branch:** `feat/step-83.4-webgpu-text`, merged into `main` by a fast-forward and tagged `step-83.4`.
+- **Summary:** in Chromium, WebGPU drew the scene of 2,000 texts at a fifth of WebGL 2's frames a second because it drew every frame whole. The engine now makes it with damage, as on the other platforms, and the scene goes from 130–132 to 718–727 frames a second (WebGL 2: 740–769). A steady frame also makes fewer calls into JavaScript. `docs/PERFORMANCE.md`, "WebGPU and a page of text"; SPEC §9.3, §9.5, "Decided in step 83.4".
+  - **The profile.**
+    - With `GLUTTER_FRAME_STATS=1`, a frame of the scene took the WebGPU renderer 14 ms in WebAssembly, against 0.9 ms for WebGL 2's.
+    - The engine made the WebGPU renderer without `Damage` ("the browser presents the whole canvas"). But the renderer draws into a frame texture that it keeps and copies all of it into the canvas, so it can draw only what changed.
+    - With damage, a frame takes 1.0 ms: the damage tracker 0.34 ms and the build 0.40 ms, as for WebGL 2, and 0.15 ms to record and submit.
+    - A V8 profile of both renderers (`--js-flags=--prof`, the wasm functions named from the program's name section, processed by Node) puts the rest of their frames within a few microseconds of each other.
+  - **Damage on WebGPU** (`internal/engine/webgpu_renderer.go`): `webgpuOptions` is `explicitOptions` (damage, the raster cache, unsupported commands skipped) plus the web's capture. `GLUTTER_DAMAGE=0` and `Config.DisableDamage` turn damage off as elsewhere.
+  - **The geometry of a part** (`internal/gpu/explicit/frame.go`, `effects.go`, `primitives.go`): `shapeContext.geom` is the clip's pixels in the whole surface, or in the layer, as `gles`'s since step 77.2. The shape and image encoders, the coverage tiles, the blurred shapes and the shadows are cut to it; only the scissor is cut to the part.
+    - In a frame that draws a part, a draw now has the quads of the same draw in a whole frame. With quads cut to the part, Chromium and Firefox drew one pixel a level away next to the edge of a part (frames 84 and 94 of `gputest.PartialFrames`).
+    - Whole frames are unchanged, since `geom` is then `outer`. Coverage tiles wholly outside the scissor are skipped.
+  - **The calls of a steady frame** (`internal/gpu/webgpu`): 24 → 19 calls into JavaScript.
+    - `swapchain.Configure` neither reads nor sets the canvas's size when it is the size it gave.
+    - `Acquire` takes the texture's size from `Configure` and makes no view (`texture.viewOf` makes it when asked).
+    - The pass into the canvas begins with a descriptor that the device keeps for the swapchain (`passKey.canvas`, `dropCanvasPassDescs`). The helper's `beginPassC` puts the view of the frame's texture into it.
+  - **Frames a second** in Chromium, `benchmarks/ui/web.sh` for 4 s, three runs, against `glutter@step-83.3` (in brackets):
+
+    | Scene | WebGPU | WebGL 2 |
+    |---|---|---|
+    | static, 2,000 texts | 717.8–727.0 (130–131.5) | 740–769 |
+    | the list that scrolls | 924–929 (652–663) | 955–991 |
+    | cells, 480 texts that change | 47.6–48.1 (48.4–49.3) | 47.6–49.7 |
+- **Tests:**
+  - `webgpu`:
+    - Browser test `TestBrowserASteadyFrameOfTextsCallsJavaScriptLittle` (mode `calls` of `gpuwebtest`: the scene in the engine, Chromium and Firefox). In the frames of two seconds, once they are steady, it counts the calls into JavaScript (through `Reflect.get`, `set`, `apply` and `construct`, which `wasm_exec.js` uses for every one), the calls of the WebGPU API, the objects made and the bytes that `writeBuffer` uploads. Limits: 24 calls, 36 calls of the API, 32 KiB and 0.05 objects a frame. Measured: 19, 29, about 12 KB (386 KB with `GLUTTER_DAMAGE=0`) and one object in some 240 frames.
+    - `TestBrowserWebGPUPartialFramesAreWholeFrames` and `TestBrowserWebGPUScrolledFramesAreWholeFrames` (modes `partial` and `scroll`, `newRigWith`): 120 frames drawn by parts against frames drawn whole, with and without the raster cache, pixel for pixel. The first failed on the pixel above before `geom`.
+  - `engine`: `TestExplicitOptions` runs its eight cases for `explicitOptions` and for `webgpuOptions` (damage on by default with WebGPU).
+  - `explicit`: `TestCullsShapesOutsideTheClip` draws its shape "in view" in a rectangle 5 pixels higher and 15 pixels tall, not 30. The arc is the lower part of its oval: under the scale (2, 3) its coverage fell below the clip, and its tile was drawn only because the scissor discarded it afterwards. Now that tiles wholly outside the scissor are skipped, it made no instance.
+  - The display tests `TestVulkanPartialFramesAreWholeFrames` and `TestVulkanScrolledFramesAreWholeFrames` pass with `geom`.
+  - Every browser test of `internal/webtest`, `internal/gpu/webgpu`, `internal/gpu/gles`, `internal/platform/web`, `examples/counter`, `examples` and `internal/engine` passes in Chromium and Firefox.
+- **Checks:** `gofmt`, `go vet`, `golangci-lint`, the API, error and pointer checks, the tests in both modes with the race detector, the cgo-free build and tests, the web build, vet and Node tests in both modes, `scripts/check-android.sh`, the Windows builds, vet, lints and Wine tests in both modes: all pass. The first run failed in `TestCullsShapesOutsideTheClip` (above), in the five runs of `internal/gpu/explicit`, which passed again after the change.
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - **The target is not met by 3 to 5%**: 718–727 frames a second against WebGL 2's 740–769 in the same session, 0.08 ms of a frame of 1.3 ms.
+    - A page that only takes the canvas's texture, clears it and submits takes Chromium 0.23 ms a frame with WebGPU and 0.16 ms with WebGL 2's clear (four runs). That is about the gap: the rest of a frame costs the same with both renderers.
+    - An opaque WebGPU canvas costs that empty page 0.12 ms more than WebGL 2, not 0.065 ms. A premultiplied canvas made no difference to Glutter's frames, so it stays opaque.
+  - **The 480 changing texts lose 2% with WebGPU** (48.4–49.3 → 47.6–48.1). Every frame changes almost everywhere, so tracking the damage buys nothing; WebGL 2 pays the same cost (47.6–49.7).
+  - **The list that scrolls gains 40% with WebGPU** (652–663 → 924–929): its frames that scroll move the kept pixels (step 72.5).
+  - Step 83.5 measures the 2D comparison of `docs/BENCHMARKS.md` again.

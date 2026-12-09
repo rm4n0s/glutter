@@ -366,7 +366,9 @@ func TestCullsShapesOutsideTheClip(t *testing.T) {
 		p    *ui.Paint
 	}{{"fill", solid(0xFF204080)}, {"stroke", strokeWith(6)}, {"hairline", strokeWith(0)}}
 	far := ui.NewRectFromLTWH(500, 300, 40, 30)
-	near := ui.NewRectFromLTWH(10, 10, 40, 30)
+	// near is in view under every transform, and so is the coverage of each shape: the arc is the
+	// lower part of its oval, which the scale would take below the clip from a lower rectangle.
+	near := ui.NewRectFromLTWH(10, 5, 40, 15)
 	for _, pp := range paints {
 		for _, tr := range gputest.CullTransforms() {
 			for _, sh := range gputest.CullShapes() {
