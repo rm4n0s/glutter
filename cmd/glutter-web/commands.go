@@ -218,6 +218,7 @@ func runPerf(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	clicks := fs.String("clicks", "", "measure the response to clicks instead of the steady state: positions x,y separated by \";\" in CSS pixels, such as \"100,218;100,306\"")
 	clickGap := fs.Duration("click-gap", 1500*time.Millisecond, "the time between two clicks")
 	blank := fs.Bool("blank", false, "measure a page with no app, for the CPU time that the browser takes by itself (no package)")
+	browserUp := fs.Bool("browser-up", false, "start the first load once the browser draws frames, as in a browser that was running before the page was opened (without it the first load starts as the browser starts)")
 	drag := fs.String("drag", "", "keep a drag of the primary button going round x,y (CSS pixels) through the measurement, such as \"640,360\": a 3D view that orbits then draws at every frame")
 	var query queryFlag
 	fs.Var(&query, "query", "a query string added to the URL, such as GLUTTER_GALLERY_PAGE=data (may be repeated)")
@@ -268,7 +269,7 @@ func runPerf(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	res, err := webtest.Perf(ctx, webtest.PerfOptions{
 		Clicks: points, ClickGap: *clickGap, Drag: dragPoint,
 		Dir: dir, Browser: browser, Query: q, Width: *width, Height: *height, ScaleFactor: *scale,
-		Loads: *loads, Settle: *settle, Measure: *measure, Blank: *blank,
+		Loads: *loads, Settle: *settle, Measure: *measure, Blank: *blank, BrowserUp: *browserUp,
 	})
 	if err != nil {
 		return err

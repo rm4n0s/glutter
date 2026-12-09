@@ -131,7 +131,10 @@ h.request = function (codes, job) {
 	if (early !== undefined) { globalThis.glutterGPU = undefined; }
 	(async function () {
 		var gpu = (typeof navigator !== 'undefined') ? navigator.gpu : undefined;
-		if (!gpu) { throw {tag: 'unavailable', msg: 'navigator.gpu is not defined: this browser or this page has no WebGPU'}; }
+		if (!gpu) {
+			if (early) { Promise.resolve(early).then(function (g) { if (g && g.device) { g.device.destroy(); } }, function () {}); }
+			throw {tag: 'unavailable', msg: 'navigator.gpu is not defined: this browser or this page has no WebGPU'};
+		}
 		var adapter, device;
 		var got = early ? await Promise.resolve(early).catch(function () { return null; }) : null;
 		if (got && got.adapter && got.device) {

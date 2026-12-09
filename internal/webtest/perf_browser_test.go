@@ -4,6 +4,8 @@ package webtest
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +76,52 @@ func TestBrowserPerfMeasuresTheCounter(t *testing.T) {
 				t.Errorf("window %v, first frames %v", res.Window, res.FirstFrames)
 			}
 		})
+	})
+}
+
+// TestBrowserPerfStartsTheFrameworkBeforeTheDevice measures the counter's start in Chromium with WebGPU (step 83.3): the
+// framework starts and builds the first frame while the browser gives the WebGPU device, which the loader asked for while the
+// program downloaded, so the engine's stages show the first frame waiting for the device after the framework started, and the
+// warm starts are no slower than step 83.1's (0.93 s; the targets and the medians of record are docs/PERFORMANCE.md's, from
+// glutter-web perf runs on an idle machine).
+func TestBrowserPerfStartsTheFrameworkBeforeTheDevice(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := webtool.Build(context.Background(), webtool.BuildOptions{Package: "./examples/counter", Dir: ModuleRoot(t), OutDir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	EachBrowser(t, func(t *testing.T, b Browser) {
+		if b != Chromium {
+			t.Skip("the start is measured in Chromium, whose WebGPU device is most of it")
+		}
+		res, err := Perf(context.Background(), PerfOptions{
+			Dir: dir, Browser: b, Loads: 4, Settle: time.Second, Measure: time.Second, Timeout: 2 * time.Minute,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasPrefix(res.Renderer, "webgpu") {
+			t.Skipf("the renderer is %q: this browser gave no WebGPU device", res.Renderer)
+		}
+		at := map[string]time.Duration{}
+		for _, st := range res.ColdStages {
+			if _, ok := at[st.Stage]; !ok {
+				at[st.Stage] = st.SinceRun
+			}
+		}
+		started, okStarted := at["framework started"]
+		waits, okWaits := at["first frame waits for the GPU device"]
+		if !okStarted || !okWaits || waits < started {
+			t.Errorf("the cold start's stages are %+v: want the first frame waiting for the GPU device after the framework started", res.ColdStages)
+		}
+		if len(res.FirstFrames) != 4 {
+			t.Fatalf("FirstFrames = %v, want four", res.FirstFrames)
+		}
+		warm := append([]time.Duration(nil), res.FirstFrames[1:]...)
+		slices.Sort(warm)
+		t.Logf("first frames: cold %v, warm %v", res.FirstFrames[0], warm)
+		if median := warm[1]; median > 930*time.Millisecond {
+			t.Errorf("the warm first frame took %v (median of three), more than step 83.1's 0.93 s", median)
+		}
 	})
 }
 

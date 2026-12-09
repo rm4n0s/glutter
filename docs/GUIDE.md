@@ -2498,6 +2498,10 @@ If you know Flutter on the web, this is what is the same and what is not.
   ```
 
   `glutter-web serve` does all of this, and so does `webtool.Handler` in your own Go server.
+  `index.html` preloads the program and the fonts of the first frame, and asks for the WebGPU
+  device while they download; the app builds its first frame while the browser gives the device.
+  A page of your own keeps the `<link rel="preload">` lines and the loader script of the one that
+  `glutter-web build` writes.
 - **Renderers.** Flutter web has CanvasKit and Skwasm. Glutter has WebGPU, then WebGL 2, then a
   software renderer on a 2D canvas, chosen at the first frame (`?GLUTTER_RENDERER=webgl` in the
   address chooses by hand). The first two are the same engine as on Linux, so a frame looks the same

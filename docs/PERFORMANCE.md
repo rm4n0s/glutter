@@ -2121,3 +2121,101 @@ gives the size even from its cache.
 The commands: `go run ./cmd/glutter-web size ./examples/counter` (and `./examples/gallery`, `./examples/game3d`); the size of
 each change came from `GOOS=js GOARCH=wasm go build -ldflags=-s -w ./examples/counter` after it.
 
+
+## A first frame sooner (step 83.3)
+
+Measured on 2026-12-09 with `glutter-web perf -loads 4`, as in step 83.1 (headless, the Radeon RX 6800M, release builds), the
+median of three runs for each line; the parts are the medians of the parts, so they need not add up to the total. What changed:
+
+- **The WebGPU device is not awaited.** The loader asks for the adapter and the device while the program downloads, and the
+  engine starts the framework and builds the first frame while it comes (`webgpu.Start`; the chooser keeps the renderer on
+  trial while its first device is coming). The first frame's build now happens inside the setup, while the device comes, so
+  the build part of a WebGPU start is 0: the frame that is presented is the one that the device's arrival asks for, which
+  draws the tree that was built.
+- **The shader modules compile side by side**: the renderer hands every module to the browser before it awaits the first
+  answer (about 50 ms of a cold start, 4 ms of a warm one).
+- **Preloads.** `index.html` preloads the program and the start fonts in its head.
+- **`init`.** `gles`'s two regular expressions are a scanner. A profile of the counter's start under Node now gives 39 ms
+  of `init` functions (56 ms in 83.1); the largest left are 2 to 4.5 ms each (`material`, `cupertino`, `unicode`,
+  `net/netip`, which `net/url` imports, `widgets`): no more worth moving.
+
+First frame, in milliseconds (step 83.1 in brackets; the targets of step 83.3 after them):
+
+| App, browser | Cold | Warm | Target cold | Target warm |
+|---|---|---|---|---|
+| counter, Chromium, WebGPU | 1,863 (2,054) | 741 (932) | 1,600: not met | 700: not met |
+| counter, Chromium, WebGL 2 | 2,487 (2,519) | 396 (438) | 2,000: not met | 450: met |
+| gallery, Chromium, WebGPU | 1,973 (2,331) | 835 (1,111) | 1,900: not met | 850: met |
+| gallery, Chromium, WebGL 2 | 2,333 (2,322) | 673 (831) | | |
+| counter, Firefox, WebGPU | 451 (715) | 370 (544) | | |
+| gallery, Firefox, WebGPU | 802 (1,112) | 759 (892) | | |
+
+The parts (as in step 83.1's table):
+
+| App, browser | Load | Page | Download | Compile | Init | Setup | Build | Raster |
+|---|---|---|---|---|---|---|---|---|
+| counter, Chromium, WebGPU | cold | 12 | 107 | 46 | 52 | 1,602 | 0 | 44 |
+| | warm | 15 | 78 | 78 | 5 | 421 | 0 | 20 |
+| counter, Chromium, WebGL 2 | cold | 12 | 105 | 48 | 50 | 1,023 | 60 | 1,190 |
+| | warm | 15 | 110 | 154 | 8 | 44 | 16 | 42 |
+| counter, Firefox, WebGPU | cold | 42 | 25 | 283 | 6 | 76 | 0 | 23 |
+| | warm | 6 | 12 | 270 | 5 | 51 | 0 | 21 |
+| gallery, Chromium, WebGPU | cold | 13 | 151 | 74 | 62 | 1,524 | 0 | 149 |
+| | warm | 10 | 153 | 238 | 9 | 337 | 0 | 178 |
+| gallery, Chromium, WebGL 2 | cold | 13 | 150 | 82 | 63 | 923 | 170 | 927 |
+| | warm | 12 | 130 | 217 | 10 | 46 | 89 | 176 |
+| gallery, Firefox, WebGPU | cold | 35 | 46 | 386 | 7 | 147 | 0 | 171 |
+| | warm | 11 | 23 | 386 | 5 | 138 | 0 | 152 |
+
+**Why the cold targets of Chromium are not met.** Step 83.1 took the 1.5 to 1.6 s of the device for time that the loader
+could hide behind the download. It is not: a Chromium that has just started gives its first WebGPU adapter about 1.6 s
+after its launch however early it is asked for. With timing lines in the loader, the request began at 30 ms and the adapter
+came at 1,680 ms, against 227 and 1,661 ms when the program asked for it; and its first animation frame comes about 0.9 s
+after `Run` too (the cold WebGL 2 setup). Both wait for the browser's GPU process, which starts with the browser. A cold
+load of `glutter-web perf` is the first page of a browser that has just been launched. In a browser that runs already the
+adapter comes in 0.12 to 0.7 s: `glutter-web perf -browser-up`, new in this step, starts the first load once the browser
+draws frames, and then the cold first frame is
+
+| App, browser | Cold, browser up | Setup | Build | Raster |
+|---|---|---|---|---|
+| counter, Chromium, WebGPU | 1,094 | 718 | 0 | 58 |
+| counter, Chromium, WebGL 2 | 2,257 | 214 | 81 | 1,601 |
+| gallery, Chromium, WebGPU | 1,320 | 631 | 0 | 209 |
+
+Its warm loads are slower than those of the plain runs (1,263 ms for the counter), because in that mode Chromium gave every
+later adapter in about 0.9 s, with the framework ready at 55 ms: the adapter's time in Chromium goes from 0.12 to 0.9 s from
+one load to the next with nothing changed in the page, which is also why the warm target of the counter (0.70 s, 0.74 s
+measured: the adapter came about 0.4 s after `Run`, the framework 30 ms after it) is out of reach of the page. The cold
+WebGL 2 start is the shaders that ANGLE compiles for the first frame (the raster, 1.2 to 1.6 s cold, 40 ms warm), which a
+browser that ran before keeps in its cache.
+
+The emulator's browsers (`START=1 RENDERERS=webgl`, as in step 83.1: AVD `glutter-37`, SwiftShader, Firefox for Android
+161.0.1; neither browser has WebGPU there, so the device is not part of these starts):
+
+| App, browser | Load | Total | Page | Download | Compile | Init | Setup | Build | Raster |
+|---|---|---|---|---|---|---|---|---|---|
+| counter, Chrome | cold | 11,126 | 668 | 831 | 81 | 79 | 217 | 90 | 9,160 |
+| | warm (3) | 1,732 to 2,127 | 356 to 427 | 352 to 803 | 36 to 104 | 128 to 177 | 152 to 445 | 85 to 123 | 299 to 498 |
+| counter, Firefox | cold | 2,281 | 335 | 141 | 1,203 | 10 | 54 | 16 | 522 |
+| | warm (3) | 1,656 to 1,865 | 138 to 241 | 47 to 69 | 1,217 to 1,319 | 5 to 6 | 36 to 66 | 13 to 17 | 166 to 185 |
+| gallery, Chrome | cold | 4,559 | 606 | 1,455 | 77 | 127 | 372 | 203 | 1,719 |
+| | warm (3) | 1,632 to 1,942 | 214 to 236 | 554 to 591 | 56 to 136 | 71 to 132 | 175 to 370 | 158 to 297 | 314 to 406 |
+| gallery, Firefox | cold | 2,719 | 227 | 256 | 1,783 | 12 | 68 | 84 | 289 |
+| | warm (3) | 2,003 to 2,205 | 216 to 275 | 120 to 487 | 1,147 to 1,518 | 6 to 9 | 40 to 42 | 51 to 59 | 183 to 185 |
+
+The target of the emulator (the counter warm at most 1.5 s in Firefox and in Chrome) is not met: 1.66 to 1.87 s in Firefox
+(1.73 to 1.95 s in 83.1) and 1.73 to 2.13 s in Chrome (1.49 to 2.03 s). Firefox compiles the module again at each load,
+1.2 to 1.3 s here (0.8 to 1.0 s in 83.1, on the same emulator: its times move by a third from one session to the next),
+and step 83.2 made the code only 9% smaller; Chrome's warm loads spend 0.35 to 0.8 s on the page and on taking the
+program from its cache. Neither part is the engine's: its own part (init to raster) is 0.25 to 0.3 s in Firefox and
+0.7 to 1.1 s in Chrome. The first run of this measurement timed out in every load of both apps (no report from the page in
+three minutes), and so did one more run of a site without the preloads; a run of `main`'s build, of the branch's program
+with `main`'s loader and of the same site again then passed, and so did this run: the emulator, not the page (the cause
+was not found).
+
+The commands:
+
+- `go run ./cmd/glutter-web perf -browser chromium -loads 4 ./examples/counter` (`-renderer webgl`, `-browser firefox`,
+  `./examples/gallery`; `-browser-up` for the browser that runs already), three runs each
+- `go run ./cmd/glutter-web build -o <site> ./examples/counter`, then
+  `START=1 RENDERERS=webgl APKS=<fenix-161.0.1.multi.android-x86_64.apk> go run ./benchmarks/ui/androidweb 4 0 <site>`

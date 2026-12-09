@@ -159,7 +159,7 @@ func TestInjectRAFCounter(t *testing.T) {
 }
 
 func TestPerfFramePage(t *testing.T) {
-	page := string(PerfFramePage("/__glutter/perf-app.html?GLUTTER_FRAME_STATS=1&a=<b>", 1536, 864, 4, [][2]float64{{100, 218}, {100, 306}}, 1500*time.Millisecond, [2]float64{}))
+	page := string(PerfFramePage("/__glutter/perf-app.html?GLUTTER_FRAME_STATS=1&a=<b>", 1536, 864, 4, [][2]float64{{100, 218}, {100, 306}}, 1500*time.Millisecond, [2]float64{}, 0))
 	for _, want := range []string{"width:1536px;height:864px", "loads=4", "clicks=[[100,218],[100,306]]", "gap=1500", "/__glutter/results", "glutterTimings", "drag=null", "jsHeap", "glutterFrames.length=0"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
@@ -168,11 +168,20 @@ func TestPerfFramePage(t *testing.T) {
 	if strings.Contains(page, "<b>") {
 		t.Error("the address is not escaped")
 	}
-	if page := string(PerfFramePage("/x", 10, 10, 1, nil, time.Second, [2]float64{})); !strings.Contains(page, "clicks=[]") {
+	if page := string(PerfFramePage("/x", 10, 10, 1, nil, time.Second, [2]float64{}, 0)); !strings.Contains(page, "clicks=[]") {
 		t.Error("no clicks must be an empty list")
 	}
-	if page := string(PerfFramePage("/x", 10, 10, 1, nil, time.Second, [2]float64{640, 360})); !strings.Contains(page, "drag=[640,360]") {
+	if page := string(PerfFramePage("/x", 10, 10, 1, nil, time.Second, [2]float64{640, 360}, 0)); !strings.Contains(page, "drag=[640,360]") {
 		t.Error("the drag's position is not in the page")
+	}
+	// The first load starts at once, or after the browser has drawn frames (PerfOptions.BrowserUp, step 83.3).
+	for _, tt := range []struct {
+		up   int
+		want string
+	}{{0, "var up=0;"}, {BrowserUpFrames, "var up=60;"}, {-3, "var up=0;"}} {
+		if page := string(PerfFramePage("/x", 10, 10, 1, nil, time.Second, [2]float64{}, tt.up)); !strings.Contains(page, tt.want) || !strings.Contains(page, "requestAnimationFrame(waitUp)") {
+			t.Errorf("with %d frames to wait the page lacks %q", tt.up, tt.want)
+		}
 	}
 }
 

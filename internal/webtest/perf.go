@@ -58,6 +58,12 @@ type PerfOptions struct {
 	// that answers a drag at every move (the orbit of examples/cad) then draws at every frame, so that its steady
 	// frame rate can be measured (step 67.11).
 	Drag [2]float64
+	// BrowserUp makes the first load wait until the browser draws frames (BrowserUpFrames animation frames of the page that
+	// holds the app), as a browser that was running before the page was opened does (step 83.3): a browser that has just
+	// started gives its first animation frame, and in Chromium its first WebGPU adapter, only when its GPU process has
+	// started, about 1.6 s after its launch, which no page can make sooner. Without it the first load starts as the browser
+	// starts, as step 83.1 measured.
+	BrowserUp bool
 	// Blank measures a page that has no app at all, for the CPU time that the browser itself
 	// takes (the baseline that the idle CPU of an app is read against): there are no loads and no
 	// frames.
@@ -258,7 +264,11 @@ func Perf(ctx context.Context, o PerfOptions) (PerfResult, error) {
 		q.Set("GLUTTER_FRAME_STATS", "1")
 		q.Set("glutter_report", web.ResultsPath)
 		q.Set("glutter_log_every", "1000")
-		page = PerfFramePage(PerfAppPath+"?"+q.Encode(), width, height, loads, o.Clicks, clickGap, o.Drag)
+		upFrames := 0
+		if o.BrowserUp {
+			upFrames = BrowserUpFrames
+		}
+		page = PerfFramePage(PerfAppPath+"?"+q.Encode(), width, height, loads, o.Clicks, clickGap, o.Drag, upFrames)
 	}
 	srv.AddPage(FramePath, page)
 	proc, err := Launch(o.Browser, srv.URL+FramePath, LaunchOptions{
@@ -491,10 +501,11 @@ func awaitClicks(ctx context.Context, srv *Server, proc *Process, res *PerfResul
 // of InjectRAFCounter keeps: the start and end of each requestAnimationFrame callback); else it posts {kind: "raf", data: {count, timers,
 // intervals, jsHeap}} every two seconds (emptying window.glutterFrames, which only the clicks read, so that the measurement does
 // not grow the page's heap), and, when drag is not the zero point, keeps a drag of the primary button going round it
-// (PerfOptions.Drag).
+// (PerfOptions.Drag). The first load starts after upFrames animation frames of the page (PerfOptions.BrowserUp), at once
+// when it is 0.
 //
 // Flutter: no counterpart
-func PerfFramePage(src string, width, height, loads int, clicks [][2]float64, gap time.Duration, drag [2]float64) []byte {
+func PerfFramePage(src string, width, height, loads int, clicks [][2]float64, gap time.Duration, drag [2]float64, upFrames int) []byte {
 	srcJSON, _ := json.Marshal(src) // a string always marshals
 	safe := strings.NewReplacer("<", "\\u003c", ">", "\\u003e", "&", "\\u0026").Replace(string(srcJSON))
 	const script = `
@@ -543,7 +554,9 @@ function start(){f.src=src+"&load="+n;var t=setInterval(function(){
   setInterval(function(){var c=-1,t=-1,v=[],m=-1;try{c=f.contentWindow.glutterRafCount();t=f.contentWindow.glutterTimerCount();v=f.contentWindow.glutterIntervals();
     f.contentWindow.glutterFrames.length=0;if(f.contentWindow.gc)f.contentWindow.gc();var pm=f.contentWindow.performance.memory;if(pm)m=pm.usedJSHeapSize;}catch(e){}post("raf",{count:c,timers:t,intervals:v,jsHeap:m});},2000);
 },20);}
-start();
+var up=%UP%;
+function waitUp(){if(up<=0){start();return;}up--;requestAnimationFrame(waitUp);}
+waitUp();
 `
 	clicksJSON, _ := json.Marshal(clicks) // numbers always marshal
 	if clicks == nil {
@@ -555,11 +568,17 @@ start();
 		dragJSON = string(b)
 	}
 	body := strings.NewReplacer("%SRC%", safe, "%LOADS%", strconv.Itoa(loads), "%CLICKS%", string(clicksJSON), "%DRAG%", dragJSON,
-		"%GAP%", strconv.Itoa(int(gap.Milliseconds())), "%RESULTS%", web.ResultsPath).Replace(script)
+		"%GAP%", strconv.Itoa(int(gap.Milliseconds())), "%RESULTS%", web.ResultsPath, "%UP%", strconv.Itoa(max(upFrames, 0))).Replace(script)
 	return []byte("<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>glutter perf</title>\n" +
 		"<style>html,body{margin:0;background:#808080}iframe{border:0;display:block;width:" + strconv.Itoa(width) + "px;height:" +
 		strconv.Itoa(height) + "px}</style></head>\n<body><iframe id=\"app\"></iframe>\n<script>" + body + "</script></body></html>\n")
 }
+
+// BrowserUpFrames is how many animation frames the page that holds the app waits for before its first load, with
+// PerfOptions.BrowserUp: a second at 60 frames a second, once the browser draws.
+//
+// Flutter: no counterpart
+const BrowserUpFrames = 60
 
 // StartTimes are the loader's times of one load (window.glutterTimings), in milliseconds since the start of the page.
 //

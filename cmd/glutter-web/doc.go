@@ -4,7 +4,7 @@
 //	go run ./cmd/glutter-web build [-o dir] [-debug] [-brotli] <package>
 //	go run ./cmd/glutter-web serve [-addr :8080] [-debug] <package>
 //	go run ./cmd/glutter-web shot -browser chromium|firefox [-renderer r] [-debug=false] [-events script] [-after d] -o file.png <package>
-//	go run ./cmd/glutter-web perf -browser chromium|firefox [-renderer r] [-debug] [-query k=v] [-drag x,y] <package>
+//	go run ./cmd/glutter-web perf -browser chromium|firefox [-renderer r] [-debug] [-query k=v] [-drag x,y] [-browser-up] <package>
 //	go run ./cmd/glutter-web size [-top n] <package>
 //
 // build writes index.html and, under names with the hash of their contents, the program (app.<hash>.wasm), wasm_exec.js and
