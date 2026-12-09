@@ -8063,3 +8063,64 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **Brotli.** It is opt-in (`-brotli`), through the `brotli` program, so the build works without it (rule 7). A plain-Go encoder was left out. The owner may want it the other way.
   - **Firefox's resource timing** reports the program's size for a load from its cache, so the test counts the server's requests instead.
   - **The raw target.** The counter's raw size reached its target by 0.03 MiB, so its limit in `TestTheWebProgramsStaySmall` is the target itself.
+
+## 83.3 A first frame sooner
+
+- **Date:** 2026-12-09
+- **Branch:** `feat/step-83.3-first-frame-sooner`, merged into `main` by a fast-forward and tagged `step-83.3`.
+- **Summary:** the WebGPU device, most of a start in Chromium, is no longer awaited. The loader asks for it while the program downloads, and the engine builds the first frame while it comes. The page preloads the program and its start fonts. Each change was measured with step 83.1's tools (`docs/PERFORMANCE.md`, "A first frame sooner"; SPEC §9.5, §9.6, §23.1, §23.3, "Decided in step 83.3").
+  - **The loader asks for the device** (`internal/webtool/loader.js`): `glutterRequestGPU` calls `requestAdapter` and then `requestDevice` with the optional features of the renderer that the adapter has, into `globalThis.glutterGPU`. It does so when the renderer can be WebGPU (`glutterWantsWebGPU`: no `GLUTTER_RENDERER`, `auto` or `webgpu`).
+  - **The renderer takes it** (`internal/gpu/webgpu/script_js.go`): the first request takes the page's adapter and device, and asks the browser itself when there are none. It hands every shader module to the browser before awaiting the first `getCompilationInfo`, so they compile side by side (about 50 ms cold before, now about 4 ms warm). `webgpu.DiscardPageDevice` destroys the page's device for a program whose renderer is not WebGPU.
+  - **`webgpu.Start`** (`provider_js.go`, `supply.go`, `options.go`) asks for the device without waiting:
+    - `Open` gives `GPUDevicePending` until the device is there; then `Options.OnDeviceReady` names the window.
+    - `Open` checks the first device's adapter for software (`WebGPUSoftwareAdapter`).
+    - A request that the browser does not answer within `Options.Timeout` fails with `WebGPUDeviceFailed`, and a device that comes after that, or after `Close`, is destroyed (`supply.deliver` keeps only the answer of a request that is out; `supply.expire`).
+    - `Acquire` is now `Start` plus the wait; the tests and the browser test apps use it.
+  - **The engine does not wait** (`internal/engine/backends_js.go`, `webgpu_renderer.go`, `renderers.go`, `engine.go`):
+    - `connectDisplay` calls `Start`.
+    - The `webgpu` renderer's first frame fails with `GPUDevicePending` while its first device is coming.
+    - The chooser keeps that candidate on trial: neither chosen nor closed, and released and closed with the chooser.
+    - The engine draws nothing for that frame, reports nothing and counts no first frame (a `startup` stage `first frame waits for the GPU device`).
+    - The frame that `OnDeviceReady` asks for draws with the device, or falls to WebGL 2 as before.
+  - **Preloads** (`internal/webtool/page.go`): `<link rel="preload" as="fetch" crossorigin>` for the program and the start fonts, in the head; the loader's `fetch` takes those responses.
+  - **`init`**: `internal/gpu/gles`'s two regular expressions are a scanner now (`glVersionMajor`). A profile of the counter's start under Node gives 39 ms of `init` (56 ms in 83.1); the largest left are `gles` (before this change), `material`, `cupertino`, `unicode` and `net/netip` (imported by `net/url`), at 2 to 4.5 ms each.
+  - **`glutter-web perf -browser-up`** (`webtest.PerfOptions.BrowserUp`): the first load starts once the browser draws frames, as in a browser that was running before the page was opened. Without it, the first load starts as the browser starts, as in step 83.1.
+- **Numbers** (median of three runs of `glutter-web perf -loads 4`, step 83.1 in brackets):
+  - Chromium, WebGPU: the counter's first frame 1,863 ms cold (2,054) and 741 ms warm (932); the gallery's 1,973 (2,331) and 835 (1,111).
+  - Chromium, WebGL 2: the counter's 2,487 cold (2,519) and 396 warm (438); the gallery's 2,333 (2,322) and 673 (831).
+  - Firefox, WebGPU: the counter's 451 cold (715) and 370 warm (544); the gallery's 802 (1,112) and 759 (892).
+  - With `-browser-up`, cold: the counter 1,094 ms with WebGPU and 2,257 with WebGL 2, the gallery 1,320 with WebGPU.
+  - On the emulator (`benchmarks/ui/androidweb`, the counter, warm): Firefox 1.66 to 1.87 s, Chrome 1.73 to 2.13 s.
+- **Tests:**
+  - `webgpu`: `TestSupplyKeepsOnlyTheAnswerOfARequestThatIsOut` (a request that expired or was released keeps no device that comes later). Browser test `TestBrowserStartDoesNotWait` in Chromium and Firefox (mode `start` of `gpuwebtest`):
+    - `Open` is pending, then `OnDeviceReady` names the window and `Open` gives the device;
+    - a browser that does not answer in time gives `Provider.Open.WebGPUDeviceFailed`, and a software adapter `Provider.Open.WebGPUSoftwareAdapter`;
+    - a device that the page asked for ahead is taken with one `requestAdapter`;
+    - `DiscardPageDevice` destroys the page's device.
+    The modes that patch WebGPU first discard the loader's device (`applyPatches`).
+  - `engine`:
+    - `TestChooserKeepsARendererWhoseDeviceIsComing`: the device comes, it fails (the next candidate, on a new surface), or the renderer was asked for by name;
+    - `TestChooserReleasesAndClosesTheRendererOnTrial`;
+    - `TestRunWaitsForTheDeviceOfTheFirstFrame`: no failure, and no `first frame presented` until the frame after the device;
+    - `TestWebGPURendererSaysWhileItsFirstDeviceIsComing`: route `webgpuRenderer.Draw.GPUDevicePending`.
+  - `webtool`:
+    - `TestLoaderAsksForTheGPUAheadOfTheProgram`, under Node with fake `navigator.gpu` objects;
+    - `TestLoaderAsksForTheFeaturesOfTheRenderer`: the loader's list of features is the renderer's;
+    - `TestIndexHTML` and `TestIndexHTMLOrder`: the preloads.
+  - `gles`: `TestGLVersionMajorReadsAsTheExpressionsDid`. `webtest`: `TestPerfFramePage` (the frames to wait).
+  - `examples/counter`: `TestBrowserLoadsTheCompressedFiles` also checks that each file is fetched once.
+  - Every browser test of `internal/webtest`, `internal/gpu/webgpu`, `internal/gpu/gles`, `internal/platform/web`, `examples/counter`, `examples` and `internal/engine` passes in Chromium and Firefox. `TestBrowserPerfStartsTheFrameworkBeforeTheDevice` (`internal/webtest`, Chromium) checks that the stage `first frame waits for the GPU device` comes after `framework started`, and that the median warm first frame of the counter is at most 930 ms.
+  - The test apps `inputtest`, `padtest`, `texttest` and `desktoptest` of `internal/platform/web` now say that they are ready after their first frame, not after their first build. A Chromium that has just started gives its first animation frame about 1.6 s after launch. The apps now build before that, since the device is not awaited, and a tap made 1 s after the first build was handled before the first layout and lost (`TestBrowserInput`, `TestBrowserGamepads` and `TestBrowserHoversOnlyWhenThePointerMoves` failed in Chromium).
+- **Checks:** all passed: `gofmt`, `go vet ./...`, `golangci-lint run`, `go test -race -timeout 30m ./...` and with `-tags debug_mode`, `CGO_ENABLED=0 go build ./...` and `go test ./...`, the `apicheck`, `errcheck` and `uintptrcheck` passes, the wasm build, vet and `scripts/test-wasm.sh` in both modes, `scripts/check-android.sh`, the Windows builds, vet, the four lint runs and `scripts/test-windows.sh` in both modes. The first run found three failures, which are fixed: a tag literal in a test (`errcheck`, and its test in the three test runs), a Node test of `webgpu` that delivered to a supply that had no request out, and the three Chromium tests above. After the fixes the failing tests, the `errcheck` pass and the browser tests of `internal/platform/web` were run again and passed. The opus bench was not run (no change to `audio`).
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - **Four targets of the step are not met.**
+    - Chromium cold: the counter with WebGPU 1,863 ms against 1,600; with WebGL 2 2,487 against 2,000; the gallery with WebGPU 1,973 against 1,900. A Chromium that has just started gives its first adapter, and its first animation frame, only about 1.6 s after its launch, however early the page asks (its GPU process). With `-browser-up` the counter starts in 1,094 ms and the gallery in 1,320. The cold WebGL 2 start is ANGLE compiling the shaders of the first frame (1.2 to 1.6 s).
+    - The counter warm with WebGPU: 741 ms against 700. The adapter came about 0.4 s after `Run`, and the framework was ready 30 ms later; in Chromium the adapter's time moves between 0.12 and 0.9 s from one load to the next.
+    - The counter warm on the emulator: at most 1.5 s was the target; Firefox gives 1.66 to 1.87 s (compiling the module is 1.2 to 1.3 s of it on every load), Chrome 1.73 to 2.13 s (most of it the page and taking the program from the cache, not the engine).
+  - **The build part of a WebGPU start is 0** in `glutter-web perf`: the first frame is built in the setup, while the device comes, and the frame that is presented is the one that the device asks for.
+  - **`-browser-up`'s warm loads are slower** than those of the plain runs (1,263 ms for the counter): in that mode Chromium gave every later adapter in about 0.9 s. Its numbers are a guide, not a target.
+  - **`init` is left as it is** after `gles`: the largest left (`material`, `cupertino`, `unicode`, `net/netip`, `widgets`) are 2 to 4.5 ms each.
+  - **The emulator's first run failed every load** of both apps (the page did not answer in time). Runs of `main`'s build, of this branch's program with `main`'s loader, and of this branch again all passed, so it is put down to the emulator; its cause was not found.
+  - **Input that comes before the first frame** of a Chromium that has just started is handled before the first layout, and a tap there is lost. Nothing is on the screen then, so the engine is left as it is; the test apps wait for their first frame.
+  - `GOOS=js golangci-lint run` reports `(*Platform).lockListeners` as unused in `internal/platform/web/pointerlock_js.go`; it was so before this step, and it is not one of the checks.
