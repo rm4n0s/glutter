@@ -204,6 +204,30 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
 }
 ```
 
+**What is new in 1.27.** Web apps that download less and start sooner, and WebGPU as fast as WebGL 2
+([docs/PERFORMANCE.md](docs/PERFORMANCE.md), "Measured again for 1.27", has the numbers).
+
+- **A smaller program.** The counter's `app.wasm` is 7.07 MB with gzip, against 9.65 MB in 1.26. The gallery's is 10.52 MB,
+  against 13.03 MB. Three things left the web build:
+  - `net/http` and its TLS: on the web, network images and SVG pictures use the browser's `fetch`;
+  - the bundled fonts: they are now files beside the program, and the page fetches them while the program downloads;
+  - the font scan, the other systems' gamepad mappings and the PNG encoder, which a page never used.
+
+  The files' names hold a hash of their contents, so a second visit takes them from the browser's cache without asking the
+  server.
+- **A first frame sooner.** The page asks for the WebGPU device while the program downloads, and the framework builds the first
+  frame while the device comes. The counter's first frame from the cache takes 0.73 s in Chromium with WebGPU, against 0.93 s,
+  and 0.40 s in Firefox, against 0.54 s. A cold start in Firefox takes 0.49 s, against 0.72 s.
+- **WebGPU draws only what changed**, as WebGL 2 and the native renderers already did. A page of 2,000 texts with one moving bar
+  draws 720 frames a second in Chromium, against 130.
+- **Changed API:** `painting.PaintingBindingOpts.HTTPClient`, `RunAppOpts.HTTPClient` and `gluttertest.Opts.HTTPClient` are now
+  the interface `painting.HTTPClient`, not an `*http.Client`. An app that set its own client passes `nethttp.New(client)`, from
+  `painting/nethttp`.
+- **`glutter-web`** gained three things:
+  - `size` prints what `app.wasm` is made of;
+  - `perf` measures the parts of a start, and `perf -browser-up` measures a first visit in a browser that is already running;
+  - `build -brotli` also writes brotli copies of the files, with the `brotli` program.
+
 **What is new in 1.26.** Ogg Opus files, the codec of voice and of most new Ogg files.
 
 - **`audio/ogg`** reads Ogg Opus files as it reads Ogg Vorbis, through the same `Decode`, `DecodeBytes` and `NewDecoder`: mono,
@@ -567,8 +591,9 @@ drag and drop out of the app, file dialogs, the tray, `KeepScreenOn`, and closin
 app. Opening a link and notifications (without buttons) work. An app asks `foundation.IsWeb` where it
 must differ; [docs/GUIDE.md](docs/GUIDE.md) has a note for Flutter web developers.
 
-A release build of the counter is 38 MB of WebAssembly and 8.8 MB gzipped, the gallery 58 MB and
-11.9 MB; [docs/PERFORMANCE.md](docs/PERFORMANCE.md) has the web numbers and the targets that are not met.
+A release build of the counter is 36 MB of WebAssembly, 7.1 MB gzipped, and the gallery's is 58 MB, 10.5 MB gzipped (1.27).
+The page also fetches the fonts of its first frame beside the program, at the same time: 1.9 MB gzipped.
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md) has the web numbers and the targets that are not met.
 
 ## Android
 

@@ -1744,3 +1744,48 @@ Answers:
 - KDE desktop: _(not yet recorded)_
 - Windows PC: _(not yet recorded)_
 - Android phone: _(not yet recorded)_
+
+## 83.5 The start of a web app in a phone's browsers
+
+1.27 makes a web app start sooner:
+- **A smaller program.** The gallery's `app.wasm` is 10.5 MB with gzip, not 13.0 MB.
+- **Fonts beside the program.** The fonts are files beside the program, fetched at the same time.
+- **Cached files.** A second visit takes the program and the fonts from the browser's cache without asking the server.
+- **A device request that doesn't hold the start up.** The page asks for the WebGPU device while the program downloads, and the
+  first frame is built while the device comes.
+
+On the Linux machine, `glutter-web perf` measured this in desktop Chromium and Firefox, and `benchmarks/ui/androidweb` measured it
+in the Android emulator's Chrome and Firefox (`docs/PERFORMANCE.md`, "Measured again for 1.27"). Neither browser has WebGPU on the
+emulator, and its GPU is SwiftShader, which compiles the shaders of a first frame on the CPU. Only a real phone shows its own
+GPU, its own WebGPU, and a download over Wi-Fi.
+
+1. On the Linux machine, from the module root, with the phone on the same network:
+
+   ```sh
+   go run ./cmd/glutter-web serve -addr :8080 ./examples/gallery
+   ```
+
+2. Connect the phone with USB debugging on, and open its browser's console from a desktop browser:
+   - for Chrome: `chrome://inspect` in Chrome or Chromium;
+   - for Firefox: `about:debugging` in desktop Firefox, after "Remote debugging via USB" is turned on in the phone's Firefox
+     settings.
+
+   The engine writes the line `first frame presented since_run=… renderer=…` to that console.
+
+3. In Chrome, then in Firefox, do these loads:
+   - **Cold:** clear the data of the site first (the lock icon, then "Site settings", then "Clear and reset" in Chrome; "Delete
+     browsing data" in Firefox), then open `http://<the machine's address>:8080`.
+   - **Cached:** close the tab and open the address again, three times.
+
+   For each load, write down:
+   - the time from the tap until the gallery shows (a stopwatch is enough);
+   - the `since_run` and the `renderer` of the console line.
+
+   A pass is a cached start of the gallery in under 1 s in both browsers, with no blank or half-drawn screen before the first
+   frame (SPEC §15, "Start to first frame, `app.wasm` in the browser's cache"). Record the numbers whether or not it passes. When it
+   fails, send back the phone's model, Android's version, each browser's version and the numbers.
+
+Answers:
+- The phone, the browsers and their versions: _(not yet recorded)_
+- Chrome, cold and cached: _(not yet recorded)_
+- Firefox, cold and cached: _(not yet recorded)_

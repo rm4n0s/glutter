@@ -8167,3 +8167,57 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - **The 480 changing texts lose 2% with WebGPU** (48.4–49.3 → 47.6–48.1). Every frame changes almost everywhere, so tracking the damage buys nothing; WebGL 2 pays the same cost (47.6–49.7).
   - **The list that scrolls gains 40% with WebGPU** (652–663 → 924–929): its frames that scroll move the kept pixels (step 72.5).
   - Step 83.5 measures the 2D comparison of `docs/BENCHMARKS.md` again.
+
+## 83.5 Measured again, and 1.27
+
+- **Date:** 2026-12-09
+- **Branch:** `feat/step-83.5-release-1.27`, merged into `main` by a fast-forward and tagged `step-83.5`. **Release 1.27**: `v1.27.0` on the same commit; M83 is published.
+- **Summary:** step 83.1's tables, measured again on the code of 1.27, and the 2D comparison on the web, 1.26 against 1.27. These
+  are in `docs/PERFORMANCE.md` ("Measured again for 1.27"), `docs/BENCHMARKS.md` ("1.27: WebGPU draws only what changed"),
+  `README.md` ("What is new in 1.27", and the web sizes of its Web section), and SPEC §15 ("Measured for 1.27") and §23
+  ("Decided in step 83.5").
+  - **The size** (`glutter-web size`):
+    - The counter's `app.wasm` is 35.90 MB, 7.07 MB with gzip and 4.81 MB with brotli (1.26: 42.80, 9.65 and 6.77).
+    - The gallery's is 58.47 MB, 10.52 MB and 6.93 MB (65.03, 13.03 and 8.82).
+    - `game3d`'s is 41.49 MB, 8.34 MB and 5.67 MB (48.41, 10.94 and 7.64).
+  - **The start on the desktop** (`glutter-web perf -loads 4`, medians of three runs), the first frame cold and warm, in ms:
+
+    | App, browser | 1.27 | 1.26 |
+    |---|---|---|
+    | counter, Chromium, WebGPU | 1,869 and 728 | 2,054 and 932 |
+    | counter, Chromium, WebGL 2 | 2,521 and 390 | 2,519 and 438 |
+    | counter, Firefox | 492 and 402 | 715 and 544 |
+    | gallery, Chromium, WebGPU | 1,984 and 802 | 2,331 and 1,111 |
+    | gallery, Chromium, WebGL 2 | 2,309 and 772 | 2,322 and 831 |
+    | gallery, Firefox | 790 and 760 | 1,112 and 892 |
+
+    These are within a few percent of step 83.3's.
+  - **The start on the emulator** (`START=1 RENDERERS=webgl`):
+    - The counter warm takes 1.47 to 1.75 s in Chrome and 1.64 to 2.04 s in Firefox.
+    - The gallery cold in Chrome takes 3.8 s (10.5 to 10.8 s in 83.1). The difference is the raster of SwiftShader's shaders.
+      The run measures the gallery after the counter in the same browser, so the page is not shown to have caused it.
+  - **The 2D comparison on the web**, frames a second, 1.26 → 1.27:
+    - with WebGPU, the 2,000 texts 136 → 721, the list 680 → 926, the changing texts 48.7 → 48.3;
+    - with WebGL 2, 757 → 765, 972 → 968 and 48.6 → 49.1.
+  - **Two small fixes:**
+    - `glutter-web`'s usage line for `build` was missing `-brotli`;
+    - `benchmarks/ui/summary.py` now reads its standard input when it is given no file. Five scripts' comments say to pipe their
+      output into it, but it read only a file named on its command line and failed on its input.
+- **Tests:** none new.
+- **Checks:** `gofmt`, `go vet`, `golangci-lint`, the API, error and pointer checks, the tests in both modes with the race detector, the cgo-free build and tests, the web build, vet and Node tests in both modes, `scripts/check-android.sh`, the Windows builds, vet, lints and Wine tests in both modes, and the browser tests of `internal/webtest`, `internal/gpu/webgpu`, `internal/gpu/gles`, `internal/platform/web`, `examples/counter`, `examples` and `internal/engine`: all pass on the first run.
+- **Proof:** none.
+- **Manual checks:** `docs/MANUAL-CHECKS.md` § 83.5, the start of the gallery in a phone's Chrome and Firefox, cold and cached:
+  pending.
+- **Deviations and follow-ups:**
+  - **Flutter's web build was not measured.** This session's `BENCH_WORK` has no Flutter SDK, so the comparison has 1.26 and 1.27
+    only. The tables of the 1.21 session keep Flutter's numbers.
+  - **The comparison ran on the Radeon RX 6800M**, as the other measurements of M83 did. The tables of the 1.21 session used the
+    Radeon 680M.
+  - **The targets of M83 that are not met:**
+    - the cold starts of Chromium (the browser's GPU process, step 83.3);
+    - the counter's warm 0.7 s in Chromium with WebGPU (0.73 s);
+    - the emulator's 1.5 s for the counter warm (Firefox compiles the module at every load);
+    - WebGPU level with WebGL 2 for the 2,000 texts (3 to 6% under, the browser's floor, step 83.4);
+    - SPEC §15's `app.wasm.gz` under 4 MB and 5 MB (7.07 and 10.52).
+
+    Met: the sizes of step 83.2, a cached start under 1 s on the desktop, and the warm targets of the gallery and of WebGL 2.

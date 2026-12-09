@@ -2667,6 +2667,12 @@ The fakes keep logs that grow (the text input states, cursors and window actions
 | Size of `app.wasm.gz`, counter / gallery | < 4 MB / < 5 MB (on 2026-10-21, without the web platform and renderers: 2.3 MB / 2.4 MB) |
 | Start to first frame, `app.wasm` in the browser's cache | < 1 s |
 
+**Measured for 1.27** (step 83.5, `docs/PERFORMANCE.md`, "Measured again for 1.27"; the Radeon RX 6800M, headless):
+- **The size of `app.wasm.gz` is not met:** 7.07 MB for the counter and 10.52 MB for the gallery (9.65 and 13.03 in 1.26). The
+  limits of 4 MB and 5 MB were set in 1.1, from a program without the web platform and renderers.
+- **A start with `app.wasm` in the cache is met** in desktop Chromium and Firefox: the counter's first frame takes 0.39 to
+  0.73 s and the gallery's 0.76 to 0.80 s. On the Android emulator, whose GPU draws on the CPU, they take 1.5 to 2.2 s.
+
 **Android** (1.6), release builds made by `glutter-android build` (a debug build, `-debug`, is far slower: its frames are 5 to 10 times longer), measured with `scripts/perf-android.sh` (`glutter-android perf`, §24.13). Proposed in step 26.5 from the emulator (an API 37 x86_64 image: the host's CPU, and a GPU that is SwiftShader, a software Vulkan, so a frame's GPU time is not a phone's) and confirmed or changed on the owner's phone (`docs/MANUAL-CHECKS.md`, 26.5):
 
 | Metric | Target |
@@ -3092,6 +3098,23 @@ Port from `lib/web_ui/lib/src/engine/text_editing/` (`text_editing.dart`, `compo
 - **The cause.** The WebGPU renderer drew every frame whole: the engine made it without `Damage`, because the browser is told no damage. A page of 2,000 texts whose only change is a bar was drawn whole at each frame, 14 ms of the renderer's work in WebAssembly against 0.9 ms with WebGL 2, which draws only what changed (step 73.1). The engine now makes it with `explicitOptions` (`webgpuOptions`), damage included.
 - **The calls of a frame.** `Configure` keeps the size it gave the canvas, `Acquire` makes no view, and the pass into the canvas begins with a kept descriptor (§9.5): a steady frame of that page calls into JavaScript 19 times and the WebGPU API 29 times. `TestBrowserASteadyFrameOfTextsCallsJavaScriptLittle` (mode `calls` of `gpuwebtest`, the scene in the engine, Chromium and Firefox) counts them through `Reflect` and the prototypes of the API, with the bytes that `writeBuffer` uploads (about 12 KB; 386 KB when every frame is whole), and keeps them under limits.
 - **Measured.** WebGPU 130 to 132 → 718 to 727 frames a second for the 2,000 texts, against WebGL 2's 740 to 769 in the same session; the list that scrolls 652 to 663 → 924 to 929 (WebGL 2 955 to 991). WebGPU stays 3 to 5% under WebGL 2 for the 2,000 texts: a page that does nothing but clear the canvas in each frame takes Chromium 0.065 ms more with WebGPU than with WebGL 2 (0.23 against 0.16 ms on this machine), which is about the gap; the rest of a frame costs the same with both.
+
+**Decided in step 83.5** (1.27; `docs/PERFORMANCE.md`, "Measured again for 1.27"; `docs/BENCHMARKS.md`, "1.27: WebGPU draws only what changed"):
+- **The size and the start**, against 1.26 (step 83.1):
+  - The counter's `app.wasm` is 35.90 MB, 7.07 MB with gzip and 4.81 MB with brotli (42.80, 9.65 and 6.77). The gallery's is
+    58.47 MB, 10.52 MB and 6.93 MB (65.03, 13.03 and 8.82).
+  - The counter's first frame in desktop Chromium with WebGPU takes 1,869 ms cold and 728 ms warm (2,054 and 932); with WebGL 2,
+    2,521 and 390 ms (2,519 and 438). In Firefox it takes 492 and 402 ms (715 and 544).
+- **The 2D comparison on the web**, in frames a second, 1.26 → 1.27 with WebGPU:
+  - the 2,000 texts, 136 → 721;
+  - the list, 680 → 926;
+  - the changing texts, level at 48.
+
+  WebGL 2 is unchanged: 765, 968 and 49.
+- **The targets of M83 that are not met** are listed with the reasons in `docs/PERFORMANCE.md`: the cold starts of Chromium,
+  the counter's warm 0.7 s with WebGPU, the emulator's 1.5 s, and WebGPU level with WebGL 2. The size of §15 is not met either.
+- **`benchmarks/ui/summary.py`** reads its standard input when it is given no file, as the scripts that say "pipe the output
+  into summary.py" expect.
 
 ## 24. Android (`GOOS=android`, 1.6)
 

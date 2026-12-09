@@ -2258,3 +2258,104 @@ tracker's work buys nothing; WebGL 2 pays it too.
 
 The commands: `BENCH_WORK=<dir> SCENES=static benchmarks/ui/web.sh 4 3 glutter`, and `"glutter@step-83.3 glutter"` for the
 comparison.
+
+## Measured again for 1.27 (step 83.5)
+
+Step 83.1's tables, measured again on 2026-12-09 on the code of 1.27 with the same tools on the same machine. Step 83.1 measured
+the code of 1.26, so its numbers are in brackets.
+
+### The size of `app.wasm`
+
+`glutter-web size` (release builds, stripped; MB is 2^20 bytes):
+
+| | counter | gallery | game3d |
+|---|---|---|---|
+| raw | 35.90 MB (42.80) | 58.47 MB (65.03) | 41.49 MB (48.41) |
+| gzip (best level) | 7.07 MB (9.65) | 10.52 MB (13.03) | 8.34 MB (10.94) |
+| brotli (quality 11) | 4.81 MB (6.77) | 6.93 MB (8.82) | 5.67 MB (7.64) |
+| code (functions) | 17.84 MB, 25,645 (19.57 MB, 26,807) | 27.34 MB, 45,904 (28.83 MB, 46,928) | 20.60 MB, 28,245 (22.34 MB, 29,427) |
+| data | 17.21 MB (22.37) | 30.20 MB (35.26) | 20.03 MB (25.21) |
+| of which embedded files | 0.31 MB (4.39) | 0.31 MB (4.39) | 0.62 MB (4.70) |
+
+These are within 0.1 MB of step 83.2's. A page also downloads the start fonts beside the program, at the same time: Roboto is
+1.33 MB with gzip and Material Icons 0.54 MB.
+
+### The start
+
+The first frame on the desktop, headless, on the Radeon RX 6800M (`glutter-web perf -loads 4`, the median of three runs), in
+milliseconds:
+
+| App, browser | Cold | Warm |
+|---|---|---|
+| counter, Chromium, WebGPU | 1,869 (2,054) | 728 (932) |
+| counter, Chromium, WebGL 2 | 2,521 (2,519) | 390 (438) |
+| counter, Firefox, WebGPU | 492 (715) | 402 (544) |
+| gallery, Chromium, WebGPU | 1,984 (2,331) | 802 (1,111) |
+| gallery, Chromium, WebGL 2 | 2,309 (2,322) | 772 (831) |
+| gallery, Firefox, WebGPU | 790 (1,112) | 760 (892) |
+
+The parts, as in step 83.1's table:
+
+| App, browser | Load | Page | Download | Compile | Init | Setup | Build | Raster |
+|---|---|---|---|---|---|---|---|---|
+| counter, Chromium, WebGPU | cold | 14 | 108 | 48 | 52 | 1,602 | 0 | 46 |
+| | warm | 12 | 79 | 80 | 5 | 418 | 0 | 20 |
+| counter, Chromium, WebGL 2 | cold | 13 | 107 | 49 | 51 | 1,012 | 62 | 1,221 |
+| | warm | 16 | 115 | 156 | 8 | 41 | 16 | 43 |
+| counter, Firefox, WebGPU | cold | 60 | 36 | 292 | 6 | 80 | 0 | 23 |
+| | warm | 5 | 12 | 291 | 6 | 64 | 0 | 20 |
+| gallery, Chromium, WebGPU | cold | 12 | 156 | 78 | 64 | 1,520 | 0 | 152 |
+| | warm | 10 | 173 | 253 | 9 | 333 | 0 | 165 |
+| gallery, Chromium, WebGL 2 | cold | 13 | 160 | 80 | 65 | 915 | 169 | 921 |
+| | warm | 18 | 167 | 251 | 9 | 47 | 85 | 165 |
+| gallery, Firefox, WebGPU | cold | 34 | 82 | 369 | 7 | 144 | 0 | 171 |
+| | warm | 6 | 17 | 397 | 5 | 139 | 0 | 171 |
+
+The emulator's browsers (`START=1 RENDERERS=webgl`; AVD `glutter-37`, SwiftShader; Firefox for Android 161.0.1):
+
+| App, browser | Load | Total | Page | Download | Compile | Init | Setup | Build | Raster |
+|---|---|---|---|---|---|---|---|---|---|
+| counter, Chrome | cold | 11,102 (11,501) | 510 | 1,009 | 100 | 110 | 213 | 95 | 9,065 |
+| | warm (3) | 1,469 to 1,751 (1,493 to 2,026) | 234 to 335 | 384 to 480 | 38 to 57 | 109 to 207 | 151 to 373 | 56 to 93 | 214 to 473 |
+| counter, Firefox | cold | 3,331 (5,723) | 368 | 274 | 1,473 | 51 | 538 | 2 | 624 |
+| | warm (3) | 1,640 to 2,041 (1,725 to 1,948) | 202 to 233 | 39 to 112 | 1,145 to 1,490 | 6 to 10 | 36 to 55 | 12 to 15 | 165 to 171 |
+| gallery, Chrome | cold | 3,757 (10,524 to 10,815) | 474 | 1,171 | 70 | 78 | 243 | 184 | 1,536 |
+| | warm (3) | 1,719 to 2,155 (2,666 to 3,205) | 228 to 341 | 415 to 737 | 67 to 467 | 67 to 153 | 183 to 243 | 133 to 307 | 307 to 372 |
+| gallery, Firefox | cold | 3,044 (3,838) | 348 | 488 | 1,790 | 10 | 57 | 71 | 282 |
+| | warm (3) | 1,804 to 2,156 (1,943 to 2,078) | 146 to 523 | 101 to 122 | 1,057 to 1,479 | 6 to 8 | 41 to 44 | 50 to 55 | 175 to 190 |
+
+What 1.27 changed, against step 83.1:
+
+- **Desktop Chromium with WebGPU.** The warm first frame is 0.2 to 0.3 s sooner (728 against 932 ms for the counter, 802
+  against 1,111 for the gallery). The cold one is 0.2 to 0.35 s sooner. Most of it is still the adapter of a Chromium that
+  has just started (step 83.3).
+- **Desktop Firefox.** The first frame is 0.13 to 0.32 s sooner, cold and warm, now that the device is not awaited.
+- **WebGL 2 in desktop Chromium.** The cold start is the same, because it is the shaders that ANGLE compiles. The warm one is
+  40 to 60 ms sooner.
+- **The emulator's Chrome.** The counter's cold start is still the shaders that SwiftShader compiles on the CPU (a raster of
+  9 s). Its warm start is 1.47 to 1.75 s, against 1.49 to 2.03 s.
+  - The gallery's cold start is 3.8 s, against 10.5 to 10.8 s in 83.1 and 4.6 s in 83.3. The difference is the raster: 1.5 s,
+    against 7.9 s.
+  - The run measures the gallery after the counter, in the same browser. Clearing the site's data does not clear the browser's
+    GPU shader cache, so the gallery's cold raster may find the counter's shaders there.
+  - This is not shown to be a change of the page.
+- **The emulator's Firefox.** It compiles the module again at every load, 1.1 to 1.5 s, warm too, so it is level with 83.1:
+  1.64 to 2.04 s for the counter warm.
+
+**The targets of M83.** These are the targets that SPEC §15 and steps 83.2 to 83.4 set:
+- **Met:**
+  - the sizes of step 83.2;
+  - SPEC §15's start under 1 s with `app.wasm` in the cache, in every desktop browser;
+  - the warm targets of step 83.3 for the gallery and for WebGL 2.
+- **Not met:**
+  - SPEC §15's size of `app.wasm.gz`, under 4 MB for the counter and 5 MB for the gallery. Those limits were written in 1.1 for a
+    program without the web platform and renderers;
+  - the cold targets of Chromium, for the reason in step 83.3;
+  - the counter's warm 0.7 s in Chromium with WebGPU (0.73 s);
+  - the emulator's 1.5 s for the counter warm, which Chrome reaches in one load of three and Firefox in none;
+  - WebGPU at least as fast as WebGL 2 for the 2,000 texts: 3 to 5% under, which is the browser's floor (step 83.4).
+
+The commands are those of step 83.1: `go run ./cmd/glutter-web size ./examples/counter`, then
+`go run ./cmd/glutter-web perf -browser chromium -loads 4 ./examples/counter` (`-renderer webgl`, `-browser firefox`,
+`./examples/gallery`, three runs each), and `START=1 RENDERERS=webgl APKS=<fenix-161.0.1.multi.android-x86_64.apk> go run
+./benchmarks/ui/androidweb 4 0 <site>`.

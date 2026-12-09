@@ -218,6 +218,27 @@ Natively at 2.625 a step of 7 costs `gles` 1.67 to 1.76 ms of CPU a frame (3.42 
 against 1.21.2: the same with `vulkan`, and with `gles` the changing texts 16.7 to 17.8 → 11.0 to 12.2 ms and the 2,000 texts 2.04 to
 2.20 → 1.71.
 
+**1.27: WebGPU draws only what changed** (step 83.5, 2026-12-09, `benchmarks/ui/web.sh 4 3 "glutter@v1.26.0 glutter"`).
+Headless Chromium on the Radeon RX 6800M (the tables above used the Radeon 680M), at 1280x800. Flutter's web build was not built
+in this session. Frames a second, with the median and the 99th percentile of the times between frames in ms, the median of three
+runs of 4 seconds:
+
+| Scene | 1.26 WebGPU | 1.27 WebGPU | 1.26 WebGL 2 | 1.27 WebGL 2 |
+|---|---|---|---|---|
+| 480 texts that all change | 48.7 (19.4 / 32.8) | 48.3 (19.5 / 35.1) | 48.6 (19.2 / 32.6) | 49.1 (19.0 / 33.0) |
+| A list of 10,000 rows that scrolls | 680 (1.43 / 2.07) | 926 (1.00 / 1.94) | 972 (0.93 / 1.88) | 968 (0.94 / 1.98) |
+| 2,000 texts, of which one bar changes | 136 (7.17 / 10.68) | 721 (1.34 / 2.07) | 757 (1.25 / 2.20) | 765 (1.27 / 2.07) |
+
+On WebGPU:
+- **The 2,000 texts draw 5.3 times as fast.** The engine made the WebGPU renderer without damage, so each frame was drawn whole
+  (step 83.4).
+- **The list draws 1.4 times as fast.** Its scroll moves the kept frame, as it does with WebGL 2.
+- **WebGPU is within 6% of WebGL 2 in both scenes.** The rest is the browser's own cost of a WebGPU frame
+  (`docs/PERFORMANCE.md`, "WebGPU and a page of text").
+- **The changing texts are level.** Each frame changes almost everywhere there.
+
+WebGL 2 is unchanged. The start and the size of a web app in 1.27 are in `docs/PERFORMANCE.md`, "Measured again for 1.27".
+
 **The steps of 1.21**, each measured against the build before it in one session:
 
 **OpenGL ES and WebGL 2 draw only what changed** (step 73.1, measured against 1.20 in one session). The scene of 2,000 texts with one

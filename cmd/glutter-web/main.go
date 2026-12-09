@@ -31,7 +31,7 @@ func main() {
 }
 
 const usage = `usage:
-  glutter-web build [-o dir] [-debug] [-symbols] [-host selector] <package>
+  glutter-web build [-o dir] [-debug] [-symbols] [-brotli] [-host selector] <package>
   glutter-web serve [-addr :8080] [-debug] [-symbols] [-host selector] <package>
   glutter-web shot  -browser chromium|firefox [-renderer r] [-debug=false] [-query k=v&k=v] [-events script] [-after d] [-width n] [-height n] -o file.png <package>
   glutter-web perf  -browser chromium|firefox [-renderer r] [-debug] [-symbols] [-query k=v&k=v] [-loads n] [-settle d] [-measure d] [-browser-up] <package>

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""summary.py <results>: the median of the runs of each app and scene in the output of run.sh (lines
+"""summary.py [results]: the median of the runs of each app and scene in the output of run.sh (lines
 "<app> <scene> RESULT fps=... cpu_ms=... rss_mb=... anon_mb=... file_mb=... first_ms=... p50_ms=... p99_ms=... max_ms=..."),
 and the range of the memory (the resident memory, then its anonymous part and the pages of files and shared memory; the
-two are missing from the lines of older builds) and of the time to the first frame. A line "HZ <n>" starts the results of a refresh rate."""
+two are missing from the lines of older builds) and of the time to the first frame. A line "HZ <n>" starts the results of a refresh rate.
+Without a file it reads its standard input, so that the output of a script can be piped into it."""
 import collections
 import re
 import statistics
@@ -11,7 +12,7 @@ import sys
 FIELDS = ("fps", "cpu_ms", "rss_mb", "anon_mb", "file_mb", "first_ms", "p50_ms", "p99_ms", "max_ms")
 hz = "60"
 runs = collections.defaultdict(list)
-for line in open(sys.argv[1]):
+for line in open(sys.argv[1]) if len(sys.argv) > 1 else sys.stdin:
     if line.startswith("HZ"):
         hz = line.split()[1]
         continue
