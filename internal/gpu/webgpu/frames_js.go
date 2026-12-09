@@ -121,6 +121,9 @@ func (d *Device) beginPass(enc uint32, desc explicit.PassDesc) uint32 {
 		d.passArgs = args[:0]
 		d.keepPassDesc(key, id)
 	}
+	if key.canvas != nil {
+		return uint32(d.p.fn.beginPassC.Invoke(enc, id, firstAttachment(desc).tex).Int())
+	}
 	return uint32(d.p.fn.beginPassD.Invoke(enc, id).Int())
 }
 

@@ -804,3 +804,122 @@ func TestBrowserAViewKeepsDrawingWhenItsOverlaysComeAndGo(t *testing.T) {
 		}
 	})
 }
+
+// callsResult is the result of the mode calls (gpuwebtest/calls_js.go).
+type callsResult struct {
+	WebGPU     bool    `json:"webgpu"`
+	Frames     int     `json:"frames"`
+	Crossings  float64 `json:"crossings"`
+	GPUCalls   float64 `json:"gpuCalls"`
+	Creates    float64 `json:"creates"`
+	WriteBytes float64 `json:"writeBytes"`
+}
+
+// TestBrowserASteadyFrameOfTextsCallsJavaScriptLittle: a steady frame of the scene of 2,000 texts of docs/BENCHMARKS.md, whose
+// only change is a bar above the texts, drawn by the engine with WebGPU (step 83.4). It draws again only what changed:
+// its uploads are a few hundred bytes, not the instances of every glyph; it makes no object of the device; and it calls
+// into JavaScript and the WebGPU API a few dozen times.
+func TestBrowserASteadyFrameOfTextsCallsJavaScriptLittle(t *testing.T) {
+	eachBrowserWithWebGPU(t, func(t *testing.T, b webtest.Browser) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		q := url.Values{"mode": {"calls"}, "GLUTTER_RENDERER": {"webgpu"}}
+		res, err := webtest.Await(ctx, webtest.ShotOptions{Dir: gpuwebSite(t), Browser: b, Query: q, Width: 1280, Height: 800, Timeout: time.Minute}, "gpuweb")
+		if err != nil {
+			t.Fatalf("Await in %s: %v", b, err)
+		}
+		var got callsResult
+		if err := json.Unmarshal(res.Data, &got); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("%s: %+v", b, got)
+		if !got.WebGPU || got.Frames < 10 {
+			t.Fatalf("the page drew %d frames, on WebGPU: %v", got.Frames, got.WebGPU)
+		}
+		// Measured in step 83.4 in Chromium and Firefox: 19 crossings, 29 calls of the API, about 12 KB written (386 KB
+		// when every frame is drawn whole, GLUTTER_DAMAGE=0), one object made in some 240 frames.
+		limits := []struct {
+			what       string
+			got, limit float64
+		}{
+			{"calls into JavaScript", got.Crossings, maxSteadyCrossings},
+			{"calls of the WebGPU API", got.GPUCalls, maxSteadyGPUCalls},
+			{"bytes written", got.WriteBytes, maxSteadyWriteBytes},
+			{"objects made", got.Creates, maxSteadyCreates},
+		}
+		for _, l := range limits {
+			if l.got > l.limit {
+				t.Errorf("%s in a steady frame: %.2f, more than %.2f", l.what, l.got, l.limit)
+			}
+		}
+	})
+}
+
+// The limits of a steady frame of TestBrowserASteadyFrameOfTextsCallsJavaScriptLittle: what step 83.4 measured, and
+// some room.
+const (
+	maxSteadyCrossings  = 24
+	maxSteadyGPUCalls   = 36
+	maxSteadyWriteBytes = 32 << 10
+	maxSteadyCreates    = 0.05
+)
+
+// TestBrowserWebGPUPartialFramesAreWholeFrames: on WebGPU a renderer that draws only the part of the frame that changed, into
+// the frame texture it keeps, reads back the pixels of one that draws each frame whole, over the 120 frames of
+// gputest.PartialFrames, with and without the raster cache (step 83.4: the engine draws by parts with WebGPU too).
+func TestBrowserWebGPUPartialFramesAreWholeFrames(t *testing.T) {
+	browserPartialFrames(t, "partial")
+}
+
+// TestBrowserWebGPUScrolledFramesAreWholeFrames: the same with the frames of a list that scrolls, in which the renderer that
+// draws by parts moves the kept commands of the rows and the pixels of the last frame.
+func TestBrowserWebGPUScrolledFramesAreWholeFrames(t *testing.T) {
+	browserPartialFrames(t, "scroll")
+}
+
+// browserPartialFrames runs the mode partial or scroll of gpuwebtest in each browser with WebGPU and checks what it saw.
+func browserPartialFrames(t *testing.T, mode string) {
+	eachBrowserWithWebGPU(t, func(t *testing.T, b webtest.Browser) {
+		var res struct {
+			Runs []struct {
+				CacheAfter int `json:"cacheAfter"`
+				Frames     int `json:"frames"`
+				Partial    int `json:"partial"`
+				Scrolled   int `json:"scrolled"`
+				Moved      int `json:"moved"`
+				Differ     []struct {
+					Frame  int       `json:"frame"`
+					Diff   diffStats `json:"diff"`
+					Sample [][10]int `json:"sample"`
+				} `json:"differ"`
+				Error string `json:"error"`
+			} `json:"runs"`
+		}
+		if err := json.Unmarshal(await(t, b, url.Values{"mode": {mode}}, 8*time.Minute), &res); err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Runs) != 2 {
+			t.Fatalf("%d runs, want 2", len(res.Runs))
+		}
+		for _, run := range res.Runs {
+			if run.Error != "" {
+				t.Errorf("cache after %d: %s", run.CacheAfter, run.Error)
+				continue
+			}
+			t.Logf("cache after %d: %d of %d frames drew a part, %d scrolled, %d pictures moved", run.CacheAfter, run.Partial, run.Frames, run.Scrolled, run.Moved)
+			for _, d := range run.Differ {
+				t.Errorf("cache after %d, frame %d differs from the whole frame: %+v; x, y, by parts, whole: %v", run.CacheAfter, d.Frame, d.Diff, d.Sample)
+			}
+			switch mode {
+			case "scroll":
+				if run.Scrolled < run.Frames/2 || run.Moved < 100 {
+					t.Errorf("cache after %d: %d of %d frames scrolled, %d pictures moved", run.CacheAfter, run.Scrolled, run.Frames, run.Moved)
+				}
+			default:
+				if run.Partial < run.Frames/2 {
+					t.Errorf("cache after %d: only %d of %d frames drew a part", run.CacheAfter, run.Partial, run.Frames)
+				}
+			}
+		}
+	})
+}

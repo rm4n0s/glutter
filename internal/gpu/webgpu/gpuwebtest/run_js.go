@@ -68,8 +68,14 @@ func run() error {
 		return switchApp()
 	case "start":
 		postResult(started())
+	case "calls":
+		return callsApp()
+	case "partial":
+		postResult(partial())
+	case "scroll":
+		postResult(scroll())
 	default:
-		return errors.New(tagGPUWebTestModeUnknown, "the query parameter mode is not probe, parity, scenes, issue, unavailable, loss, gpuapi, viewport3d, choose, failstart, switch or start", "mode", mode)
+		return errors.New(tagGPUWebTestModeUnknown, "the query parameter mode is not probe, parity, scenes, issue, unavailable, loss, gpuapi, viewport3d, choose, failstart, switch, start, calls, partial or scroll", "mode", mode)
 	}
 	// The result is posted by an asynchronous call: the program stays until the test has it, so
 	// that its ending is not taken for the program's failure.
@@ -177,7 +183,10 @@ type rig struct {
 
 // newRig opens WebGPU and a renderer whose background is transparent, so that the frame is the
 // scene alone, as soft draws it.
-func newRig(view, w, h int) (*rig, error) {
+func newRig(view, w, h int) (*rig, error) { return newRigWith(view, w, h, nil) }
+
+// newRigWith is newRig with options of the renderer changed by set.
+func newRigWith(view, w, h int, set func(*explicit.RendererOpts)) (*rig, error) {
 	g := &rig{captured: make(chan capture, 8), ready: make(chan struct{}, 8), h: handleOf(view), w: w, hgt: h}
 	var err error
 	g.prov, err = webgpu.Acquire(context.Background(), webgpu.Options{
@@ -187,10 +196,14 @@ func newRig(view, w, h int) (*rig, error) {
 	if err != nil {
 		return nil, err
 	}
-	g.r = webgpu.NewRenderer(g.prov.Open, explicit.RendererOpts{
+	opts := explicit.RendererOpts{
 		Background: ui.NewColor(0), HasBackground: true,
 		OnCapture: func(img *image.RGBA, err error) { g.captured <- capture{img, err} },
-	})
+	}
+	if set != nil {
+		set(&opts)
+	}
+	g.r = webgpu.NewRenderer(g.prov.Open, opts)
 	return g, nil
 }
 

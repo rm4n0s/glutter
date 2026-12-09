@@ -69,6 +69,9 @@ func (s *swapchain) Configure(width, height int) error {
 	if err := s.d.usable(); err != nil {
 		return err
 	}
+	if s.configured && width == s.w && height == s.h {
+		return nil // the size that this swapchain gave the canvas: nothing to read or set
+	}
 	if s.canvas.Get("width").Int() != width || s.canvas.Get("height").Int() != height {
 		s.canvas.Set("width", width)
 		s.canvas.Set("height", height)
@@ -100,8 +103,10 @@ func (s *swapchain) configureContext() (err error) {
 	return nil
 }
 
-// Acquire implements explicit.Swapchain: the canvas's current texture. It never reports an out
-// of date swapchain: the texture follows the canvas's size.
+// Acquire implements explicit.Swapchain: the canvas's current texture, the size that Configure gave the canvas. It never
+// reports an out of date swapchain: the texture follows the canvas's size. Its view is made when something asks for it:
+// a pass that draws into the canvas makes it in the helper, with the descriptor that the device keeps for the canvas
+// (passdesc_js.go; step 83.4).
 func (s *swapchain) Acquire() (explicit.Texture, error) {
 	if err := s.d.usable(); err != nil {
 		return nil, err
@@ -110,9 +115,8 @@ func (s *swapchain) Acquire() (explicit.Texture, error) {
 	if err != nil {
 		return nil, err
 	}
-	desc := explicit.TextureDesc{Width: v.Get("width").Int(), Height: v.Get("height").Int(), Format: s.format, MipLevels: 1,
-		Usage: explicit.TextureRenderTarget}.Normalized()
-	return &texture{d: s.d, desc: desc, tex: v, view: v.Call("createView"), external: true}, nil
+	desc := explicit.TextureDesc{Width: s.w, Height: s.h, Format: s.format, MipLevels: 1, Usage: explicit.TextureRenderTarget}.Normalized()
+	return &texture{d: s.d, desc: desc, tex: v, view: js.Undefined(), external: true, sc: s}, nil
 }
 
 // Stale implements explicit.Swapchain: a canvas is never turned under the page.
@@ -131,6 +135,7 @@ func (s *swapchain) Destroy() {
 		return
 	}
 	s.destroyed = true
+	s.d.dropCanvasPassDescs(s)
 	if s.configured && !s.d.loss.isLost() {
 		_, _ = tryCall("unconfigure", func() js.Value { return s.ctx.Call("unconfigure") })
 	}

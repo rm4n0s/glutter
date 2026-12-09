@@ -223,9 +223,10 @@ type texture struct {
 	d         *Device
 	desc      explicit.TextureDesc
 	tex       js.Value
-	view      js.Value // every level and layer, for sampling (the level or the layer for a texture made by Level or Layer)
-	rtView    js.Value // level 0, layer 0 only, when the view above has more
-	external  bool     // the swapchain's texture: it goes at the end of the task
+	view      js.Value   // every level and layer, for sampling (the level or the layer for a texture made by Level or Layer)
+	rtView    js.Value   // level 0, layer 0 only, when the view above has more
+	external  bool       // the swapchain's texture: it goes at the end of the task
+	sc        *swapchain // the swapchain of an external texture
 	destroyed bool
 	// base is the mip level of the GPUTexture that this texture starts at, and baseLayer the array
 	// layer.
@@ -306,6 +307,14 @@ func (t *texture) Layer(level, layer int) explicit.Texture {
 func (t *texture) targetView() js.Value {
 	if t.rtView.Truthy() {
 		return t.rtView
+	}
+	return t.viewOf()
+}
+
+// viewOf is the view of the texture: the swapchain's texture makes it at the first use.
+func (t *texture) viewOf() js.Value {
+	if t.external && t.view.IsUndefined() {
+		t.view = t.tex.Call("createView")
 	}
 	return t.view
 }
@@ -649,7 +658,7 @@ func (d *Device) makeBindGroup(owner any, layouts []js.Value, bindings []map[int
 				return nil, errors.New(tagWebGPUTextureBindingMismatch, "the texture is not the dimension or sample type that the shader declares",
 					"group", group, "binding", e.Binding, "kind", int(t.desc.Kind), "dimension", int(plan.Dimension), "format", int(t.desc.Format), "sample", int(plan.Sample))
 			}
-			resource = t.view
+			resource = t.viewOf()
 		case explicit.BindingStorageTexture:
 			t, ok := e.Texture.(*texture)
 			if !ok || t.d != d {
@@ -663,7 +672,7 @@ func (d *Device) makeBindGroup(owner any, layouts []js.Value, bindings []map[int
 			if t.desc.MipLevels > 1 {
 				t = t.Level(0).(*texture)
 			}
-			resource = t.view
+			resource = t.viewOf()
 		case explicit.BindingSampler:
 			s, ok := e.Sampler.(*sampler)
 			if !ok || s.d != d {

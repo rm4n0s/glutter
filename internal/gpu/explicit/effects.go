@@ -119,7 +119,7 @@ func (s *shapeContext) maskFiltered(p *ui.Paint, with func(*ui.Paint) ui.Display
 		}
 	}
 	margin := int(math.Ceil(3 * sigma))
-	rect := deviceBounds(&s.c.Transform, bounds).Inset(-margin).Intersect(s.outer.Inset(-margin))
+	rect := deviceBounds(&s.c.Transform, bounds).Inset(-margin).Intersect(s.geom.Inset(-margin))
 	if rect.Empty() {
 		return true, true, nil
 	}
@@ -169,7 +169,7 @@ func (s *shapeContext) blurredRRect(r ui.Rect, radii [4]ui.Radius, p *ui.Paint, 
 	dev.Write(&in, 20)
 	in[44], in[45] = float32(sigma), float32(style)
 	enc := &gpu.ShapeEncoder{
-		Transform: &s.c.Transform, T: s.t, Outer: s.outer, Clip: s.clip, ClipBounds: s.c.Clip.Bounds,
+		Transform: &s.c.Transform, T: s.t, Outer: s.geom, Clip: s.clip, ClipBounds: s.c.Clip.Bounds,
 		Paint: gpu.ShapePaint{Color: info.color, Antialias: info.aa},
 	}
 	enc.Emit = func(in *gpu.ShapeInstance, covers image.Rectangle) {
@@ -193,7 +193,7 @@ func (s *shapeContext) shadow(v ui.OpDrawShadow) (bool, error) {
 	if !ok {
 		return true, nil
 	}
-	vis := s.outer
+	vis := s.geom
 	fixed, _ := gpu.FixedBlendOf(ui.BlendModeSrcOver)
 	group := &layerRec{cmd: s.c, rect: vis, info: paintInfo{color: [4]float32{1, 1, 1, 1}, blend: fixed, aa: true, spec: s.b.intern(&gpu.PaintSpec{})}}
 	s.b.pushLayer(group)

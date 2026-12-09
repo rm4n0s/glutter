@@ -26,7 +26,7 @@ func (s *shapeContext) pathMask(op ui.DisplayOp, p *ui.Paint) (bool, error) {
 	if !(scale > 0) {
 		return true, nil
 	}
-	tiles, err := s.b.res.masks.Tiles(op, sh, &s.c.Transform, gpu.MaskMargin(sh, scale), s.outer)
+	tiles, err := s.b.res.masks.Tiles(op, sh, &s.c.Transform, gpu.MaskMargin(sh, scale), s.geom)
 	if err != nil {
 		if appErr, ok := errors.FromError(err); ok && appErr.Tag == TagAtlasFull {
 			s.b.atlasFull()
@@ -35,6 +35,9 @@ func (s *shapeContext) pathMask(op ui.DisplayOp, p *ui.Paint) (bool, error) {
 		return false, err
 	}
 	for _, t := range tiles {
+		if t.X0 >= s.outer.Max.X || t.X1 <= s.outer.Min.X || t.Y0 >= s.outer.Max.Y || t.Y1 <= s.outer.Min.Y {
+			continue // outside the scissor: the tiles are those of the whole clip (geom), and draw nothing here
+		}
 		var in [16]float32
 		in[0], in[1], in[2], in[3] = float32(t.X0), float32(t.Y0), float32(t.X1), float32(t.Y1)
 		in[4], in[5] = float32(t.AX), float32(t.AY)
@@ -63,7 +66,7 @@ func typeName(op ui.DisplayOp) string { return fmt.Sprintf("%T", op) }
 // entry, which adds each instance it makes to the frame.
 func (s *shapeContext) imageEncoder(info paintInfo, entry *imageEntry, p *ui.Paint) *gpu.ImageEncoder {
 	return &gpu.ImageEncoder{
-		T: s.t, Outer: s.outer, Clip: s.clip,
+		T: s.t, Outer: s.geom, Clip: s.clip,
 		Paint:   gpu.ShapePaint{Color: info.color, Antialias: info.aa},
 		Quality: p.FilterQuality(), Levels: entry.levels,
 		Emit: func(in *gpu.ImageInstance, covers image.Rectangle) {

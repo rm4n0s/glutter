@@ -25,6 +25,11 @@
 //   - choose: runs a small Material app through the engine and reports the kind of context its
 //     canvas ended up with and what RunApp returned (the query parameter "poison" hides
 //     navigator.gpu, and "poisongl" makes getContext("webgl2") answer null)
+//   - calls: runs the scene of 2,000 texts of docs/BENCHMARKS.md, whose only change is a bar above them, through the
+//     engine, and reports what a steady frame asks of JavaScript: the calls into it, the calls of the WebGPU API, the
+//     objects made and the bytes written (step 83.4)
+//   - partial, scroll: draws the frames of gputest.PartialFrames (or of a list that scrolls) with a renderer that draws
+//     only what changed and with one that draws every frame whole, and reports the frames whose pixels differ (step 83.4)
 //
 // It only does something on the web; elsewhere it says so and exits. It is built by the tests with
 // the web build tool (webtool.Build), not run by hand.

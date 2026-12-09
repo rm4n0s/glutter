@@ -88,6 +88,11 @@ h.end = function (id, n) {
 h.beginPass = function (enc) { return h.reg(objs[enc].beginRenderPass(passDesc(arguments, 1))); };
 h.passDesc = function () { return h.reg(passDesc(arguments, 0)); };
 h.beginPassD = function (enc, desc) { return h.reg(objs[enc].beginRenderPass(objs[desc])); };
+h.beginPassC = function (enc, desc, tex) {
+	var d = objs[desc];
+	d.colorAttachments[0].view = tex.createView();
+	return h.reg(objs[enc].beginRenderPass(d));
+};
 function passDesc(a, i) {
 	var n = a[i++], colors = new Array(n);
 	for (var c = 0; c < n; c++) {

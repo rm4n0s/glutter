@@ -272,7 +272,7 @@ func (b *frameBuilder) context(c gpu.Command, outer image.Rectangle) *shapeConte
 	}
 	sc := b.contexts[b.depth]
 	b.depth++
-	*sc = shapeContext{b: b, c: c, t: gpu.AffineOf(&c.Transform), outer: outer}
+	*sc = shapeContext{b: b, c: c, t: gpu.AffineOf(&c.Transform), outer: outer, geom: gpu.PixelRect(c.Clip.Bounds).Intersect(b.room())}
 	return sc
 }
 
@@ -658,8 +658,14 @@ type shapeContext struct {
 	c gpu.Command
 	t gpu.Affine2D
 	// outer is the pixels the clip reaches, clip its rectangle with fractional edges, and mask
-	// the coverage of its shapes (nil when the clip is a rectangle).
+	// the coverage of its shapes (nil when the clip is a rectangle). outer is cut to the part of the
+	// surface that the frame draws, and is the scissor; geom is not, and is what the geometry of a
+	// draw is cut to, so that a draw in a frame that draws a part makes the quads of the same draw in
+	// a whole frame, and the pixels that the driver interpolates are the same (as gles has it, step
+	// 77.2; step 83.4 found a pixel a level away on WebGPU in Chromium and Firefox, next to the edge of
+	// a part).
 	outer image.Rectangle
+	geom  image.Rectangle
 	clip  [4]float32
 	mask  *clipMask
 }
@@ -807,7 +813,7 @@ func (s *shapeContext) shape(p *ui.Paint, draw func(e *gpu.ShapeEncoder) (needsM
 		return status == paintNothing, err
 	}
 	enc := &gpu.ShapeEncoder{
-		Transform: &s.c.Transform, T: s.t, Outer: s.outer, Clip: s.clip, ClipBounds: s.c.Clip.Bounds,
+		Transform: &s.c.Transform, T: s.t, Outer: s.geom, Clip: s.clip, ClipBounds: s.c.Clip.Bounds,
 		Paint: gpu.ShapePaint{Color: info.color, Antialias: info.aa},
 	}
 	enc.Emit = func(in *gpu.ShapeInstance, covers image.Rectangle) {

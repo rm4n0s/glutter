@@ -88,12 +88,12 @@ func (p *Provider) release(h *objHandle) {
 
 // helperFuncs are the helper's functions that a frame calls (script_js.go).
 type helperFuncs struct {
-	obj, begin, drop, beginPass, passDesc, beginPassD, end, submit, done, unreg js.Value
+	obj, begin, drop, beginPass, passDesc, beginPassD, beginPassC, end, submit, done, unreg js.Value
 }
 
 func helperFuncsOf(h js.Value) helperFuncs {
 	return helperFuncs{obj: h.Get("obj"), begin: h.Get("begin"), drop: h.Get("drop"), beginPass: h.Get("beginPass"), passDesc: h.Get("passDesc"),
-		beginPassD: h.Get("beginPassD"), end: h.Get("end"), submit: h.Get("submit"), done: h.Get("done"), unreg: h.Get("unreg")}
+		beginPassD: h.Get("beginPassD"), beginPassC: h.Get("beginPassC"), end: h.Get("end"), submit: h.Get("submit"), done: h.Get("done"), unreg: h.Get("unreg")}
 }
 
 // put adds words to the command stream of the pass being recorded.

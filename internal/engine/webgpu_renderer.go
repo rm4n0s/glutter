@@ -13,26 +13,14 @@ import (
 )
 
 // newWebGPURenderer makes the WebGPU renderer: the explicit renderer over the browser's WebGPU
-// device, which connectDisplay asked for at startup. It has no damage to report: the browser presents the
-// whole canvas. A capture (the proof screenshot) finishes in a later task, and reaches the engine through
-// Config.captured; a snapshot is drawn by the software renderer (SPEC §9.3).
+// device, which connectDisplay asked for at startup, with webgpuOptions. A capture (the proof screenshot) finishes in
+// a later task, and reaches the engine through Config.captured; a snapshot is drawn by the software renderer (SPEC §9.3).
 func newWebGPURenderer(cfg *Config, log *slog.Logger) renderer {
 	getenv := cfg.Getenv
 	if getenv == nil {
 		getenv = os.Getenv
 	}
-	opts := explicit.RendererOpts{
-		Background: ui.NewColor(developmentColor), HasBackground: true, Log: log, SkipUnsupported: cfg.SkipUnsupported,
-		OnDevice: cfg.gpuEvent, Textures: cfg.gpuTextures,
-		OnCapture: func(img *image.RGBA, err error) {
-			if cfg.captured != nil {
-				cfg.captured(img, err)
-			}
-		},
-	}
-	if !cfg.DisableRasterCache && getenv(RasterCacheEnv) != "0" {
-		opts.RasterCacheAfter = rasterCacheAfter
-	}
+	opts := webgpuOptions(cfg, getenv, log)
 	r := &webgpuRenderer{log: log}
 	r.Renderer = webgpu.NewRenderer(func(h gpu.SurfaceHandle) (explicit.Device, error) {
 		if cfg.webgpuOpen == nil {
@@ -104,3 +92,17 @@ func webgpuAllowsSoftware(want string) bool { return want == "webgpu" }
 const (
 	tagWebGPUUnavailable = "WebGPUUnavailable"
 )
+
+// webgpuOptions are the options of the WebGPU renderer: explicitOptions, with the capture that finishes in a later
+// task. Damage is on as on the other platforms (step 83.4): the browser presents the whole canvas and is told no
+// damage, but the renderer draws only what changed into the frame texture that it keeps, and copies all of it into
+// the canvas; in 1.21 it drew every frame whole, which made a page of text draw at a quarter of WebGL 2's frames.
+func webgpuOptions(cfg *Config, getenv func(string) string, log *slog.Logger) explicit.RendererOpts {
+	opts := explicitOptions(cfg, getenv, log)
+	opts.OnCapture = func(img *image.RGBA, err error) {
+		if cfg.captured != nil {
+			cfg.captured(img, err)
+		}
+	}
+	return opts
+}

@@ -9,6 +9,9 @@ import "github.com/rm4n0s/glutter/internal/gpu/explicit"
 // JavaScript (step 73.5): the device keeps the descriptor in the helper's table, by the attachments and what is done with
 // them, and begins the pass with its handle. A descriptor that names the swapchain's texture (a new one at each frame) or
 // timestamps is not kept; one that names a texture that is destroyed is forgotten, and all are when there are too many.
+// A descriptor whose one attachment is the swapchain's texture is kept for the swapchain (step 83.4): the helper puts the
+// view of the frame's texture into it as it begins the pass (beginPassC), so that the pass into the canvas of each frame
+// crosses into JavaScript once, with the texture.
 
 // maxPassDescs is the most descriptors a device keeps.
 const maxPassDescs = 32
@@ -33,6 +36,9 @@ type passKey struct {
 	depthLoad, depthDiscard, stencilLoad, stencilDiscard bool
 	clearDepth                                           float64
 	clearStencil                                         uint32
+	// canvas is the swapchain of a descriptor whose one color attachment is the swapchain's texture (colors[0].target is
+	// then nil).
+	canvas *swapchain
 }
 
 // makePassKey returns the key of the descriptor of a pass; ok is false when it is not kept.
@@ -44,6 +50,11 @@ func makePassKey(desc explicit.PassDesc) (k passKey, ok bool) {
 	for i, c := range desc.Color {
 		t, _ := c.Target.(*texture)
 		r, _ := c.Resolve.(*texture)
+		if t != nil && t.external && t.sc != nil && len(desc.Color) == 1 && r == nil && desc.Depth == nil {
+			k.canvas = t.sc
+			k.colors[i] = passColorKey{load: c.Load == explicit.LoadLoad, discard: c.Store == explicit.StoreDiscard, clear: c.Clear}
+			return k, true
+		}
 		if t == nil || t.external || (r != nil && r.external) {
 			return k, false
 		}
@@ -86,6 +97,16 @@ func (d *Device) keepPassDesc(k passKey, id uint32) {
 		}
 	}
 	d.passDescs[k] = id
+}
+
+// dropCanvasPassDescs forgets the descriptors of a swapchain that is destroyed.
+func (d *Device) dropCanvasPassDescs(s *swapchain) {
+	for key, h := range d.passDescs {
+		if key.canvas == s {
+			d.p.fn.unreg.Invoke(h)
+			delete(d.passDescs, key)
+		}
+	}
 }
 
 // dropPassDescs forgets the descriptors that name a texture that is destroyed.
