@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/rm4n0s/errors"
+	"github.com/rm4n0s/glutter/internal/procstat"
 )
 
 // setProcessGroup puts the command in a process group of its own, so that the browser and
@@ -105,6 +106,22 @@ func (p *Process) CPUTime() (time.Duration, error) {
 		groups = append(groups, p.display.cmd.Process.Pid)
 	}
 	return groupCPUTime("/proc", groups)
+}
+
+// Memory is the proportional memory (PSS) of the browser's live processes in bytes, as CPUTime finds them: what they hold
+// together, each shared page counted once (step 84.6). It fails with ProcStatUnavailable when /proc cannot be read.
+//
+// Flutter: no counterpart
+func (p *Process) Memory() (int64, error) {
+	groups := []int{p.cmd.Process.Pid}
+	if p.display != nil {
+		groups = append(groups, p.display.cmd.Process.Pid)
+	}
+	u, err := procstat.Of("/proc", procstat.InGroups(groups...))
+	if err != nil {
+		return 0, err
+	}
+	return u.PSS, nil
 }
 
 // groupCPUTime adds the user and system time of the processes in /proc (a directory laid out as

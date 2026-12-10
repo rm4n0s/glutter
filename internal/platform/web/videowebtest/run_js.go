@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"os"
+	"slices"
 	"strings"
 	"syscall/js"
 	"time"
@@ -176,11 +177,11 @@ func describe(err error) (tag, codec, reason string) {
 	return "none", "", fmt.Sprint(err)
 }
 
-// codecs opens each test video, muted, and plays it for half a second.
+// codecs opens each test video and then the MPEG-2 one, muted, and plays it for half a second.
 func codecs(res *result) {
 	v := web.NewVideo()
 	probe := js.Global().Get("document").Call("createElement", "video")
-	for _, vid := range videotest.Videos {
+	for _, vid := range append(slices.Clone(videotest.Videos), videotest.MPEG2) {
 		c := codecResult{Name: vid.Name, CanPlay: probe.Call("canPlayType", vid.MIME).String()}
 		sink := newChanSink()
 		p, err := v.Open(asset(vid.Name), sink)

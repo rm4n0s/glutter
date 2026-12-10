@@ -204,6 +204,31 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
 }
 ```
 
+**What is new in 1.28.** Video, with each platform's own player.
+
+![examples/video playing the 1080p VP9 test video on Linux, at frame 28 of 60](docs/implemented-proof-images/84.6-video-linux.png)
+
+- **`video`** is Flutter's `video_player`: `NewVideoPlayerControllerAsset`, `NewVideoPlayerControllerNetworkURL` (with its HTTP
+  headers) and `NewVideoPlayerControllerFile`, `Initialize`, `Play`, `Pause`, `SeekTo`, `SetLooping`, `SetVolume`,
+  `SetPlaybackSpeed` and `VideoPlayerValue`. The widgets are `VideoPlayer`, `VideoProgressIndicator` (a bar that seeks when it is
+  tapped or dragged), `VideoScrubber` and `ClosedCaption`, with SubRip and WebVTT caption files
+  ([the guide](docs/GUIDE.md#27-video)).
+- The platform's own player decodes the video and plays its sound, so the picture keeps in step with the sound:
+  - GStreamer on Linux, loaded at the first video, with no C library linked;
+  - a `<video>` element on the web, whose frames WebGPU and WebGL 2 copy on the GPU;
+  - `MediaPlayer` on Android;
+  - Media Foundation's media engine on Windows.
+- H.264, VP9 and AV1 play at 320x240 and 1080p on Linux, in Chromium and Firefox, on the Android emulator and under Wine; Windows
+  itself plays H.264, and VP9 and AV1 with the Microsoft Store's extensions where it has none (SPEC §34.3 has the table). A codec
+  that the system cannot play is `VideoUnsupported`, with the codec and, on Linux, the packages that add it.
+- A 1080p video took 0.6 of a core in Chromium and 0.7 for the app's process on the Android emulator, where the frames are
+  converted on the CPU ([docs/PERFORMANCE.md](docs/PERFORMANCE.md), "Video on every platform", has every platform). The software
+  renderer no longer keeps the video's old frames, which had reached 4.3 GB.
+- **`examples/video`** plays the toolkit's test videos and chooses one by codec and size. `gluttertest` has `tester.Video()`, a
+  player whose frames show their numbers and come on the fake clock.
+- **Not yet:** macOS and iOS (AVFoundation, a milestone on the Mac). The frames are copied into the renderer's texture rather than
+  shared with the decoder.
+
 **What is new in 1.27.** Web apps that download less and start sooner, and WebGPU as fast as WebGL 2
 ([docs/PERFORMANCE.md](docs/PERFORMANCE.md), "Measured again for 1.27", has the numbers).
 
@@ -714,7 +739,7 @@ Each one uses only the public packages and has tests that run on a fake platform
 | [`cupertino`](examples/cupertino) | package `cupertino`: a `CupertinoApp` with a tab scaffold (a navigator per tab) whose first tab is a settings page under a large-title bar that collapses as it scrolls (a pull to refresh control above inset grouped sections of list tiles with a switch, additional info and chevrons, an expansion tile and a form section with text rows), whose rows push a page (the iOS parallax and the back swipe), a fullscreen page, present a sheet (dragged down to dismiss it, with a drag handle) and show a modal popup, with a dark mode switch; its second tab shows the controls (switch, checkbox, radios, slider, activity indicators and the two segmented controls), its third the text (text fields with a placeholder, prefix and clear button, the search field and the selection) its fourth the popups (an alert dialog, an action sheet, a context menu and a menu anchor) and its fifth the pickers (the date and time picker, the countdown timer picker and a wheel); it shows every widget of the library | ![](docs/implemented-proof-images/34.10-cupertino-gallery-macos.png) ![](docs/implemented-proof-images/34.10-cupertino-gallery-web.png) ![](docs/implemented-proof-images/34.3-cupertino-tabs.png) ![](docs/implemented-proof-images/34.4-cupertino-controls.png) ![](docs/implemented-proof-images/34.5-cupertino-text.png) ![](docs/implemented-proof-images/34.6-cupertino-dialogs.png) ![](docs/implemented-proof-images/34.7-cupertino-pickers.png) ![](docs/implemented-proof-images/34.8-cupertino-lists.png) ![](docs/implemented-proof-images/34.8-cupertino-lists-expanded.png) |
 | [`audioplayer`](examples/audioplayer) | packages `audio`, `audio/mp3`, `audio/ogg` and `animation`: a player of MP3, Ogg and WAV files that draws the sound as it plays: the wave of the track with a playhead that a tap or a drag moves, the bars of the spectrum with their peak marks, an oscilloscope, a loop of an Ogg file's `LOOPSTART`, a volume and the next track | ![](docs/implemented-proof-images/78.5-audioplayer-linux-spectrum.png) |
 | [`passwords`](examples/passwords) | package `securestorage`: a list of accounts (a service, a username and a password) kept in the system's secret store, which the user adds, shows (the password hidden until asked), edits and deletes; it says so when the system has no store | ![](docs/implemented-proof-images/81.3-passwords-linux.png) |
-| [`video`](examples/video) | package `video`: a video of the app's assets that loops, with a progress bar that seeks, a play and pause button and the time; it names the codec and the packages to install when the system cannot play it | ![](docs/implemented-proof-images/84.2-video-linux.png) |
+| [`video`](examples/video) | package `video`: the toolkit's test videos (H.264, VP9 and AV1, at 320x240 and 1080p), chosen by codec and size, played by the platform's own player in a loop, with a progress bar that seeks, a button that goes back to the start, a play and pause button and the time; it names the codec and the packages to install when the system cannot play it | ![](docs/implemented-proof-images/84.6-video-linux.png) ![](docs/implemented-proof-images/84.6-video-chromium.png) ![](docs/implemented-proof-images/84.6-video-wine.png) ![](docs/implemented-proof-images/84.6-video-android.png) |
 
 ## Performance
 

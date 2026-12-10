@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -130,7 +131,7 @@ func runVideo(t *testing.T, b webtest.Browser, query url.Values, autoplay bool) 
 	return r
 }
 
-// TestBrowserPlaysAVideoOfEachCodec opens each test video in Chromium and Firefox: those of the codecs that SPEC §34.3 says the
+// TestBrowserPlaysAVideoOfEachCodec opens each test video, and the MPEG-2 one, in Chromium and Firefox: those of the codecs that SPEC §34.3 says the
 // browser plays are ready with their size and length, show frames and play; the others fail with VideoUnsupported, whose codec is
 // the MIME type of the source. A closed player leaves no element in the page.
 func TestBrowserPlaysAVideoOfEachCodec(t *testing.T) {
@@ -144,10 +145,11 @@ func TestBrowserPlaysAVideoOfEachCodec(t *testing.T) {
 		if r.LeftElements != 0 {
 			t.Errorf("%d <video> elements are left in the page after every player was closed", r.LeftElements)
 		}
-		if len(r.Codecs) != len(videotest.Videos) {
-			t.Fatalf("%d results for %d videos: %s", len(r.Codecs), len(videotest.Videos), r.Error)
+		videos := append(slices.Clone(videotest.Videos), videotest.MPEG2)
+		if len(r.Codecs) != len(videos) {
+			t.Fatalf("%d results for %d videos: %s", len(r.Codecs), len(videos), r.Error)
 		}
-		for i, vid := range videotest.Videos {
+		for i, vid := range videos {
 			c := r.Codecs[i]
 			if !browserPlaysCodec(b, vid.Codec) {
 				if c.Ready || c.Tag != platform.TagVideoUnsupported || !strings.HasPrefix(vid.MIME, c.Codec) || c.Codec == "" {
@@ -174,7 +176,7 @@ func TestBrowserPlaysAVideoOfEachCodec(t *testing.T) {
 }
 
 // browserCodecs is the table of SPEC §34.3: the codecs that each browser plays (Chromium 158 and Firefox 161 of Fedora 45, step
-// 84.3).
+// 84.3; neither plays MPEG-2, step 84.6).
 var browserCodecs = map[webtest.Browser]map[string]bool{
 	webtest.Chromium: {"h264": true, "vp9": true, "av1": true},
 	webtest.Firefox:  {"h264": true, "vp9": true, "av1": true},

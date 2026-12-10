@@ -109,6 +109,8 @@ type PerfResult struct {
 	// CPU is the CPU time of the browser (every process of its group, and of its X server) in
 	// the window, which lasted Window.
 	CPU, Window time.Duration
+	// PSS is the proportional memory of the browser's processes at the end of the window, in bytes (step 84.6).
+	PSS int64
 	// Intervals are the times between the starts of two callbacks of requestAnimationFrame in the
 	// window, which is the cadence of the frames the browser asked for.
 	Intervals []time.Duration
@@ -332,7 +334,11 @@ func Perf(ctx context.Context, o PerfOptions) (PerfResult, error) {
 	if err != nil {
 		return done(err)
 	}
-	res.Window, res.CPU = window, cpu1-cpu0
+	pss, err := proc.Memory()
+	if err != nil {
+		return done(err)
+	}
+	res.Window, res.CPU, res.PSS = window, cpu1-cpu0, pss
 	return done(nil)
 }
 

@@ -37,6 +37,13 @@ func (*Process) CPUTime() (time.Duration, error) {
 	return 0, errors.New(tagBrowserCPUUnavailable, "the CPU time of the browser is read from /proc, which only Linux has")
 }
 
+// Memory is not available here: only Linux has a browser launcher. It fails with BrowserCPUUnavailable.
+//
+// Flutter: no counterpart
+func (*Process) Memory() (int64, error) {
+	return 0, errors.New(tagBrowserCPUUnavailable, "the memory of the browser is read from /proc, which only Linux has")
+}
+
 // The tags of the errors that this file makes (rm4n0s/errors, R5).
 const (
 	tagBrowserCPUUnavailable = "BrowserCPUUnavailable"

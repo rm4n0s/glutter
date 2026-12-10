@@ -2359,3 +2359,46 @@ The commands are those of step 83.1: `go run ./cmd/glutter-web size ./examples/c
 `go run ./cmd/glutter-web perf -browser chromium -loads 4 ./examples/counter` (`-renderer webgl`, `-browser firefox`,
 `./examples/gallery`, three runs each), and `START=1 RENDERERS=webgl APKS=<fenix-161.0.1.multi.android-x86_64.apk> go run
 ./benchmarks/ui/androidweb 4 0 <site>`.
+
+## Video on every platform (step 84.6)
+
+`examples/video`, a release build, playing the 1080p H.264 test video (`count-1920x1080-h264.mp4`, 1920x1080 at 30 frames a
+second, with AAC sound) in a loop in its 640x640 window (the video drawn at 480x270), measured on 2026-12-10: the CPU time over 10
+seconds after 5 seconds of playback, as a share of one core, and the proportional memory (PSS) at the end. Each number is one run,
+on this machine (16 threads). On every platform each frame is copied out of the decoder into a `ui.Image` (or, on the web, by the
+browser into the texture), so the numbers hold that copy; none of these environments has a GPU that decodes.
+
+| Where | Renderer | CPU, share of a core | PSS | What the number holds |
+|---|---|---|---|---|
+| Linux, under Xvfb | `vulkan` (llvmpipe) | 153% | 454 MB | the app's process: GStreamer's `avdec_h264` decodes in its threads; Xvfb has no GPU, so the drawing is on the CPU too |
+| | `gles` (llvmpipe) | 114% | 504 MB | the same |
+| | `soft` | 136% | 296 MB | the same, the frame scaled on the CPU |
+| Windows under Wine | `d3d12` (vkd3d on lavapipe) | 223% (238% with every process of the prefix) | 961 MB (1,096 MB) | the app's process: Wine's media engine decodes through the host's GStreamer and converts the frames; lavapipe draws on the CPU |
+| | `soft` | 208% (221%) | 347 MB (472 MB) | the same |
+| Chromium | `webgpu` | 62% | 719 MB | every process of the browser (the GPU process decodes; the page copies the element into its texture), without the page's X server |
+| | `webgl` | 61% | 707 MB | the same |
+| The Android emulator (x86_64, API 37) | `vulkan` (SwiftShader behind gfxstream) | 73% | 137 MB | the app's process only (`dumpsys meminfo` for the PSS): it converts each YUV frame into RGBA and uploads it; `MediaPlayer` decodes in the system's media service, whose `c2.goldfish.h264.decoder` decodes on the host |
+| | `gles` (ANGLE on SwiftShader) | 67% | 139 MB | the same |
+
+What the numbers say:
+
+- The frames are copied, on every platform: a 1080p frame is 8 MB, 240 MB a second. A later step can share the decoder's buffers
+  (dma-bufs on Linux, a Direct3D 11 texture on Windows, `AHardwareBuffer`s on Android) with the renderer; on the web the browser
+  copies on the GPU already, which is why Chromium is the cheapest here.
+- On a machine with a GPU the drawing leaves the CPU (llvmpipe and lavapipe take most of the share of `vulkan`, `gles` and `d3d12`
+  here), and a hardware decoder (VA-API through GStreamer's `va` plugin, Media Foundation's DXVA, the phone's codec) takes the
+  decoding.
+- **A leak that the measurement found:** with `soft` the first run on Linux reached a PSS of 3,550 MB in 15 seconds and 4.3 GB
+  after 20. The software renderer's mipmap cache kept the chain of each video frame, which holds the frame, for the 240 frames of
+  its idle limit. It now keeps the chain of a source's newest frame only (SPEC §9.1, step 84.6), and the same run stays at 296 MB;
+  Vulkan and OpenGL ES, which keep one texture for each source, were flat already.
+
+The commands (each test runs only with `GLUTTER_VIDEO_PERF=1`):
+
+- Linux: `scripts/headless-audio.sh -- scripts/headless-x11.sh -- go test -tags glutter_display -run TestVideoPerfOnLinux -v ./examples`
+- Wine: `scripts/headless-audio.sh -- go test -tags glutter_wine -p 1 -run TestVideoPerfUnderWine -v ./examples`
+- Chromium: `go test -tags glutter_browser -run TestVideoPerfInChromium -v ./examples`
+- The emulator: `go run ./cmd/glutter-android perf -avd glutter-37-audio -renderer vulkan -starts 1 -settle 5s -seconds 10 -frames=false -env GLUTTER_VIDEO=count-1920x1080-h264.mp4 ./examples/video` (its "idle" window is the playback)
+
+**An hour of looping.** `TestLeaksGStreamerPlayerThatLoops` (`internal/platform/linux/gst`) plays the 320x240 VP9 video in a loop,
+a step being one loop of its two seconds: 15 loops by default, and with `LEAKTEST_SCALE=150` 1,803 loops, an hour. Run on 2026-12-10: 1,803 loops and 108,181 frames in 3,620 s. The live Go heap was 508 KB at the base, 844 KB after 450 loops (a frame of 300 KB that the player was copying at that moment) and 539 KB after 1,800; the live objects 1,325, 1,504 and 1,521; GStreamer's C heap 9 MB at all three; 4 goroutines, no C block of package `dl` and no handle left. The first hour's run failed on the frame in flight, which a heap profile (`LEAKTEST_PROFILE`) found in `copyFrame`: the test's slack is now three frames.

@@ -25,8 +25,8 @@ const MipBudget = 64 << 20
 // A chain is keyed by the image's pixels (gpu.KeyOfImage), so clones share it, and only the levels
 // that a draw needs are made. EndFrame drops the chain of an image that was not drawn for
 // gpu.IdleFrames frames, of an image whose handle it was last drawn with is disposed, and the chains
-// drawn longest ago while the levels are over MipBudget. A Cache may be used by several goroutines at
-// once.
+// drawn longest ago while the levels are over MipBudget; of a source of frames (a video) it keeps the
+// chain of the newest frame drawn only. A Cache may be used by several goroutines at once.
 //
 // Flutter: no counterpart (Skia keeps the mipmaps of an SkImage with the image)
 type Cache struct {
@@ -40,6 +40,9 @@ type Cache struct {
 	drops  int
 	// frames gives the frames of the sources of frames (SetFrames); set before the cache is used.
 	frames gpu.ExternalFrames
+	// sources has the key of the newest frame drawn of each source of frames, whose chain alone the cache keeps: a video's
+	// every frame is a new image, and a chain holds its image (step 84.6).
+	sources map[int64]gpu.ImageKey
 }
 
 // mipEntry is the mipmap chain of one image's pixels.
@@ -67,7 +70,9 @@ type CacheStats struct {
 // NewCache returns an empty cache.
 //
 // Flutter: no counterpart
-func NewCache() *Cache { return &Cache{budget: MipBudget, chains: map[gpu.ImageKey]*mipEntry{}} }
+func NewCache() *Cache {
+	return &Cache{budget: MipBudget, chains: map[gpu.ImageKey]*mipEntry{}, sources: map[int64]gpu.ImageKey{}}
+}
 
 // RenderInto is the function RenderInto that uses the cache's mipmap chains and keeps the ones it
 // makes. It fails as RenderInto does.
@@ -137,7 +142,27 @@ func (c *Cache) EndFrame() {
 		}
 		c.drop(key, oldest)
 	}
+	for id, k := range c.sources {
+		if _, ok := c.chains[k]; !ok {
+			delete(c.sources, id)
+		}
+	}
 	c.frame++
+}
+
+// sourceFrame says that the image is the newest frame of the source of frames with the id, about to be drawn: the chain of
+// the source's frame before it is dropped at once, since nothing draws an old frame of a video again, and the chain of each
+// frame holds the frame. Without it a video kept gpu.IdleFrames frames alive, 1.9 GB of a 1080p one (step 84.6).
+func (c *Cache) sourceFrame(id int64, img *ui.Image) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	k := gpu.KeyOfImage(img)
+	if old, ok := c.sources[id]; ok && old != k {
+		if e, ok := c.chains[old]; ok {
+			c.drop(old, e)
+		}
+	}
+	c.sources[id] = k
 }
 
 // drop forgets a chain; c.mu is held.

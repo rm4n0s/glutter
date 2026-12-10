@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/rm4n0s/glutter/internal/goldens"
+	"github.com/rm4n0s/glutter/internal/gpu"
 	"github.com/rm4n0s/glutter/ui"
 )
 
@@ -545,5 +546,49 @@ func TestATextureLayerOfASourceOfFramesDrawsItsFrame(t *testing.T) {
 				t.Errorf("pixel outside the layer = %v", got)
 			}
 		})
+	}
+}
+
+// TestATextureLayerKeepsOnlyTheNewestFrameOfItsSource: a video gives a new image for every frame, and the cache's chain of a
+// frame that is drawn scaled down holds the frame itself, so a chain kept until gpu.IdleFrames frames had passed kept 240
+// frames of a video (1.9 GB of a 1080p one, step 84.6). The cache keeps the chain of a source's newest frame only, as the GPU
+// renderers keep one texture for each source; a picture's image keeps its chain.
+func TestATextureLayerKeepsOnlyTheNewestFrameOfItsSource(t *testing.T) {
+	frames := &testFrames{}
+	rec := ui.NewPictureRecorder()
+	still := ui.NewImageFromRGBA(make([]byte, 64*64*4), 64, 64)
+	ui.NewCanvas(rec).DrawImageRect(still, ui.NewRectFromLTWH(0, 0, 64, 64), rectAt(0, 0, 8, 8), ui.NewPaint())
+	picture := rec.EndRecording()
+	b := ui.NewSceneBuilder()
+	b.AddPicture(ui.Offset{}, picture)
+	// Scaled from 64x48 to 16x12, so that the frame's chain has smaller levels.
+	b.AddTexture(7, ui.AddTextureOpts{Offset: ui.Offset{Dx: 8, Dy: 8}, Width: 16, Height: 12, FilterQuality: ui.FilterQualityMedium})
+	scene := b.Build()
+	c := NewCache()
+	c.SetFrames(frames)
+	for i := range 300 {
+		pix := make([]byte, 64*48*4)
+		for j := range pix {
+			pix[j] = byte(i)
+		}
+		frames.frame, frames.version = ui.NewImageFromRGBA(pix, 64, 48), uint64(i+1)
+		if _, err := c.Render(scene, 32, 32); err != nil {
+			t.Fatal(err)
+		}
+		c.EndFrame()
+		if s := c.Stats(); s.Chains > 2 {
+			t.Fatalf("after %d frames the cache holds %d chains: the frames before the newest are kept", i+1, s.Chains)
+		}
+	}
+	// The source ends: its last frame's chain goes after the idle frames, as an image's does.
+	frames.frame = nil
+	for range gpu.IdleFrames + 2 {
+		if _, err := c.Render(scene, 32, 32); err != nil {
+			t.Fatal(err)
+		}
+		c.EndFrame()
+	}
+	if s := c.Stats(); s.Chains != 1 {
+		t.Errorf("after the source ended the cache holds %d chains, want the picture's image's", s.Chains)
 	}
 }

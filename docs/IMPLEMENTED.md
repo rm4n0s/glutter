@@ -8487,3 +8487,52 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
     - `OnVideoStreamTick` saying S_OK for the same frame again and again, which the comparison of times covers;
     - `MFShutdown` waiting for good, which starting Media Foundation once covers.
   - What Wine shows and the tests allow: an MP4's edit list ignored, and the last frame not shown. A Windows PC checks both (§ 84.5).
+
+## 84.6 `examples/video`, the documentation, and 1.28
+
+- **Date:** 2026-12-10
+- **Branch:** `feat/step-84.6-video-docs-1.28`, merged into `main` by a fast-forward and tagged `step-84.6` and `v1.28.0`.
+- **Summary:** the last step of M84 and of 1.28.
+  - **`examples/video`:**
+    - Two segmented buttons choose the test video by codec (H.264, VP9, AV1) and size (320x240, 1080p).
+    - A key makes a new view, with a new controller, for each video, so the old controller is disposed and its player closed.
+    - A button goes back to the start, beside the play and pause button and the progress bar that seeks.
+    - `GLUTTER_VIDEO` (an asset's file name, in every build) names the video to start with, which the measurements use.
+    - The header names each platform's player and the commands that run it on the web, Android and Windows.
+  - **The documentation:**
+    - `docs/GUIDE.md` § 27 "Video": Flutter's player beside the Go one (a checked block), the controller, the captions, a table of the platforms' players, the errors, what differs from Flutter, the cost, and `gluttertest`'s player.
+    - `README.md`: "What is new in 1.28", and the examples table's row with the four proofs.
+    - SPEC §34.3: the table of codecs is 1.28's, with the MPEG-2 cells of Linux and the web filled from new tests. §34.5 has the step's tests, §9.1 the fix below, §19 the example, and CLAUDE.md the commands.
+    - `docs/PERFORMANCE.md` "Video on every platform": the CPU and the PSS of the 1080p H.264 video on Linux, under Wine, in Chromium and on the emulator, with each renderer, and the hour of looping.
+  - **A leak that the measurement found, fixed:**
+    - With `soft`, `examples/video` playing the 1080p video reached a PSS of 3,550 MB in 15 seconds and 4.3 GB after 20. The Go heap that survived each collection grew too: 110, 691, then 1,931 MB.
+    - The cause: `soft.Cache` keyed a mipmap chain by the image and dropped it only after `gpu.IdleFrames` (240) frames unused. A video gives a new 8 MB image for each frame, and a frame drawn scaled down has a chain that holds the frame. The cache's budget counts only the smaller levels.
+    - The fix: the cache keeps, for each source of frames, the key of its newest frame drawn, and drawing a newer frame drops the chain of the one before at once (`Cache.sourceFrame`, called from `textureLayer`). The chain of a source that ends goes after the idle frames, as an image's does.
+    - After the fix the same run stays at 296 MB, and 30 seconds of sampling stay at 323 to 345 MB. Vulkan and OpenGL ES, which keep one texture for each source, were flat already (534 and 587 MB after their start, llvmpipe's memory included).
+    - The fix also covers `gdiwindow`, `nativewindow`, `canvas2d` and `offscreen`, which draw through the same cache.
+  - **The hour of looping:** `TestLeaksGStreamerPlayerThatLoops` plays the 320x240 VP9 video in a loop through GStreamer, a step being one loop. A sink that keeps only counters means the test itself does not grow. The hour (`LEAKTEST_SCALE=150`): 1,803 loops and 108,181 frames in 3,620 s, the Go heap 508 KB at the base, 844 KB after 450 loops and 539 KB after 1,800, the C heap 9 MB throughout, 4 goroutines. The first hour's run failed: the Go heap grew by 330 KB, which a heap profile showed was one 320x240 frame in `copyFrame`, live at the last measurement only. The test now has a slack of three frames, counts the C heap in MB with a slack of one, and no longer lets the handles, the C blocks and the players grow by 512 (its first slack).
+  - **`internal/procstat`** (new, tests only): the CPU time (with the children waited for), the PSS (`smaps_rollup`) and the RSS of the processes of a `/proc` directory, chosen by process group or by an environment variable. `webtest.Process.Memory` and `PerfResult.PSS` give a browser's PSS through it.
+- **Tests:**
+  - `examples/video`:
+    - the page plays, loops, pauses and plays again, and shows the position and the length;
+    - a tap at three quarters of the bar seeks to 1.5 s, and the button goes back to the start without playing;
+    - choosing VP9 and then 1080p plays the 1080p VP9 video with a new controller, with one player open of the three opened;
+    - a codec that cannot play names the codec;
+    - `GLUTTER_VIDEO` chooses the start, and a name that is not an asset's gives the default.
+  - `soft` `TestATextureLayerKeepsOnlyTheNewestFrameOfItsSource`: 300 frames of a source drawn scaled down, each a new image, keep two chains at most (the picture's image's and the newest frame's), and the source's goes after the idle frames once the source ends. It failed before the fix with 3 chains after 2 frames.
+  - `gst` `TestGStreamerPlaysAVideo` also plays the MPEG-2 video (it skips without an MPEG-2 decoder). The video plays, and a seek to frame 30 shows frame 32: the file's second key frame is frame 32 (mpeg2video's GOP), and its decoding times are a frame early (the edit list), so `qtdemux` starts the seek at that key frame and the decoder never gives frames 30 and 31. The test allows that one case, and SPEC §34.3 says so. `waitFor` now lets a test wait for a failure.
+  - `TestLeaksGStreamerPlayerThatLoops`: 15 loops by default, flat (the C heap 9 MB), and the hour above.
+  - The browser's `TestBrowserPlaysAVideoOfEachCodec` also opens the MPEG-2 video. Chromium and Firefox refuse it with `VideoUnsupported`, `codec` `video/mp4` (Chromium: "no supported streams"; Firefox: "no MP4 audio or video tracks").
+  - `internal/procstat`: the sums by group and by environment, a name with parentheses, a directory that is not there (route), and this process.
+  - The measurements (`-run VideoPerf`, only with `GLUTTER_VIDEO_PERF=1`): `TestVideoPerfOnLinux`, `TestVideoPerfUnderWine` and `TestVideoPerfInChromium` in `examples`.
+- **Checks:** every Definition-of-done check passes: gofmt, vet, lint, apicheck, errcheck, uintptrcheck, the race tests in both modes, the cgo-free build and tests, the wasm build, vet and tests in both modes, the Android check, the Windows builds, vet, the four lints and the Wine unit tests in both modes. The first full run failed twice, both in this step's tests, and both packages passed again in every mode after the fix: the loop test on a frame in flight (above), and `TestThePageChoosesAVideo` under Node, where the view of the in-between video was disposed before its player opened, so the test now checks the first and the last video. Also run: `soft`'s tests, the GStreamer tests (with MPEG-2), the browser's `TestBrowserPlaysAVideoOfEachCodec` (Chromium and Firefox), the guide's `TestGoBlocksCompile`, the `examples` lints with the display, Wine and browser tags, the measurements of the four platforms, and the four proofs. The full browser, display, emulator and Wine suites were not run again: 84.2 to 84.5 ran them, and this step changes `soft`'s cache, the example, two tests of those suites and test helpers.
+- **Proof:** `examples/video` playing a 1080p video on each platform. Each frame's squares read its number:
+  - Linux, X11, Vulkan (lavapipe), a release build, the VP9 video 2.3 s after the first frame: frame 28 (00011100) at 0.9 s. ![](implemented-proof-images/84.6-video-linux.png)
+  - Chromium, WebGPU, the AV1 video, 5 s after the first idle frame: frame 25 (00011001) at 0.8 s. Two seconds after it, the same shot still showed frame 0: the player had not started yet. WebGL 2 at 5 s showed frame 17 at 0.6 s. ![](implemented-proof-images/84.6-video-chromium.png)
+  - Wine, Direct3D 12 (vkd3d on lavapipe), a debug build, the H.264 video, 8 s after the first idle frame: frame 56 (00111000) at 1.9 s. At 3 s the player had not started (frame 0, paused): Wine's start with vkd3d takes longer. ![](implemented-proof-images/84.6-video-wine.png)
+  - The emulator (`glutter-37-audio`), the H.264 video, 5 s after the first idle frame, the whole 1080x2400 frame of the app: frame 24 (00011000) at 0.8 s. ![](implemented-proof-images/84.6-video-android.png)
+  - **Manual checks:** none new.
+- **Deviations and follow-ups:**
+  - The measured environments have no GPU that decodes, and on Linux and under Wine none that draws (Xvfb, lavapipe). A real desktop's numbers are lower; the manual checks of 84.2 to 84.5 are where they come from.
+  - Every platform copies the frames. Sharing the decoder's buffers with the renderer is the follow-up of each platform's step (dma-bufs, a Direct3D 11 texture, `AHardwareBuffer`s).
+  - On Android the measured CPU is the app's process only: `MediaPlayer` decodes in the system's media service, and the emulator's `c2.goldfish.h264.decoder` decodes on the host.

@@ -2472,6 +2472,141 @@ its ID (`RunAppOpts.AppID`).
   `SetUnavailable(true)` and `SetLocked(true)` make the calls fail. `examples/passwords` is a list of accounts kept with
   `securestorage`.
 
+## 27. Video
+
+`video` is Flutter's `video_player`: a `VideoPlayerController` of an asset, a URL or a file, the widget `VideoPlayer` that draws its
+frames, `VideoProgressIndicator` (a bar that seeks when it is tapped or dragged), `VideoScrubber`, and the captions of SubRip and
+WebVTT files with `ClosedCaption`. Each platform's own player decodes the video and plays its sound, so a video is in step with its
+sound and costs what it costs in the platform's own apps.
+
+```dart
+// Flutter
+class _PlayerState extends State<Player> {
+  late final VideoPlayerController _controller =
+      VideoPlayerController.asset('assets/intro.mp4');
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(() => setState(() {}));
+    _controller.initialize().then((_) {
+      _controller.setLooping(true);
+      _controller.play();
+    });
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_controller.value.isInitialized) return const CircularProgressIndicator();
+    return Column(children: [
+      AspectRatio(aspectRatio: _controller.value.aspectRatio, child: VideoPlayer(_controller)),
+      VideoProgressIndicator(_controller, allowScrubbing: true),
+    ]);
+  }
+}
+```
+
+```go
+package main
+
+import (
+	"context"
+
+	"github.com/rm4n0s/glutter/foundation"
+	m "github.com/rm4n0s/glutter/material"
+	"github.com/rm4n0s/glutter/video"
+)
+
+type player struct{ m.StatefulWidget }
+
+func (p *player) CreateState() m.State { return &playerState{} }
+
+type playerState struct {
+	m.StateOf[*player]
+	controller *video.VideoPlayerController
+	listener   foundation.ListenerHandle
+	failed     error
+}
+
+// InitState opens the video. Initialize returns a channel, which the work of GoErr waits for: a UI thread never blocks.
+func (s *playerState) InitState() {
+	s.controller = video.NewVideoPlayerControllerAsset("assets/intro.mp4") // an asset of RunAppOpts.Assets
+	s.listener = s.controller.AddListener(func() { s.SetState(nil) })
+	done := s.controller.Initialize(s.Context())
+	s.GoErr(func(ctx context.Context) error {
+		select {
+		case err := <-done:
+			return err
+		case <-ctx.Done():
+			return nil
+		}
+	}, func(err error) {
+		if err != nil { // VideoUnsupported names the codec and what to install; VideoOpenFailed the reason
+			s.SetState(func() { s.failed = err })
+			return
+		}
+		s.controller.SetLooping(true)
+		s.controller.Play()
+	})
+}
+
+func (s *playerState) Dispose() {
+	s.controller.RemoveListener(s.listener)
+	s.controller.Dispose()
+}
+
+func (s *playerState) Build(bc m.BuildContext) m.Widget {
+	v := s.controller.Value()
+	switch {
+	case s.failed != nil:
+		return m.NewText(s.failed.Error())
+	case !v.IsInitialized:
+		return m.NewCircularProgressIndicator()
+	}
+	return m.NewColumn([]m.Widget{
+		m.NewAspectRatio(v.AspectRatio(), video.NewVideoPlayer(s.controller)),
+		video.NewVideoProgressIndicator(s.controller, true),
+	})
+}
+
+func main() { _ = &player{StatefulWidget: m.NewStatefulWidgetBase()} }
+```
+
+**The controller.** `NewVideoPlayerControllerAsset(key)`, `NewVideoPlayerControllerNetworkURL(u, opts)` (with `HTTPHeaders`) and
+`NewVideoPlayerControllerFile(path)` are Flutter's three constructors. `Initialize(bc)` returns a channel of the error, where Flutter
+returns a `Future`. `Play`, `Pause`, `SeekTo`, `SetLooping`, `SetVolume`, `SetPlaybackSpeed` and `SetCaptionOffset` behave as in
+Flutter, and `Value()` is the `VideoPlayerValue`: the duration, the position, the size, the buffered ranges, `IsPlaying`,
+`IsBuffering`, `IsCompleted`, the caption of the position and the error. **Captions:** `NewSubRipCaptionFile(text)` or
+`NewWebVTTCaptionFile(text)` in the options' `ClosedCaptionFile`, and `video.NewClosedCaption(video.ClosedCaptionOpts{Text:
+v.Caption.Text})` over the video.
+
+| Platform | The player | What it plays (SPEC §34.3 has the table) |
+|---|---|---|
+| Linux | GStreamer, loaded at the first video | what its plugins decode: H.264 with `gstreamer1-plugin-openh264` or the libav plugin, VP9 with the good plugins, AV1 with the bad ones |
+| the web | the browser's `<video>` element | what the browser plays: H.264, VP9 and AV1 in Chromium and Firefox. A URL of another origin needs its server to allow the page (CORS), and a video with sound plays only after a gesture of the user (a muted one plays at once) |
+| Android | the system's `MediaPlayer` | what the phone has decoders for |
+| Windows | Media Foundation's media engine | H.264 in MP4; VP9 and AV1 with the Video Extensions of the Microsoft Store where Windows has none |
+
+- **A codec the system cannot play** is `VideoUnsupported`, with the `codec` and, on Linux, the packages to `install`. A source that
+  cannot be opened (a URL that does not answer, bytes that are no video) is `VideoOpenFailed`, and a failure while it plays is
+  `VideoPlaybackFailed`.
+- **Not like Flutter:** the web sends no headers with a URL (an element cannot; Flutter's web player does not either), and Windows
+  sends none either (Media Foundation has no way to). Android plays with `MediaPlayer`, not ExoPlayer.
+- **The frames** are copied out of the decoder on every platform (on the web the browser copies them on the GPU). In the
+  measurements of [PERFORMANCE.md](PERFORMANCE.md) ("Video on every platform"), on machines without a GPU that decodes, a 1080p
+  video took 0.6 of a core in Chromium, 0.7 for the app's process on the Android emulator, and 1.1 to 1.5 on Linux, where the drawing
+  was on the CPU too.
+- **Tests.** `gluttertest`'s player plays every source as a video of the size you give, whose frames show their numbers and come on
+  the fake clock: `tester.Video().Add(key, gluttertest.VideoSpec{Width: 320, Height: 240, Duration: 2 * time.Second, FPS: 30})`;
+  `Unsupported: true` makes it fail as a missing codec. `examples/video` plays the toolkit's test videos and chooses one by codec and
+  size.
+
 ## For Flutter web developers
 
 If you know Flutter on the web, this is what is the same and what is not.

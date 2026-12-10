@@ -223,6 +223,9 @@ func (r *renderer) textureLayer(l *ui.TextureLayer, st *state) error {
 	if !ok || frame.Width() == 0 || frame.Height() == 0 {
 		return nil
 	}
+	if r.cache != nil {
+		r.cache.sourceFrame(l.TextureID, frame)
+	}
 	p := ui.NewPaint()
 	p.SetFilterQuality(l.FilterQuality)
 	src := ui.NewRectFromLTWH(0, 0, float64(frame.Width()), float64(frame.Height()))
