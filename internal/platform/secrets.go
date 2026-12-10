@@ -13,7 +13,7 @@ import (
 //
 // Flutter: no counterpart (flutter_secure_storage_platform_interface FlutterSecureStoragePlatform)
 type Secrets interface {
-	// Platform names the platform in the metadata of the errors: "linux", "windows", "android" or "web".
+	// Platform names the platform in the metadata of the errors: "linux", "windows", "android", "macos", "ios" or "web".
 	Platform() string
 	// Search returns the attributes of every item whose attributes include all of attrs.
 	Search(ctx context.Context, attrs map[string]string) ([]map[string]string, error)

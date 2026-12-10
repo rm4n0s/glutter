@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/netget"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/darwin"
+	"github.com/rm4n0s/glutter/internal/platform/darwin/keychain"
 	"github.com/rm4n0s/glutter/internal/platform/darwin/nspaths"
 	"github.com/rm4n0s/glutter/internal/platform/darwin/userdefaults"
 	"github.com/rm4n0s/glutter/internal/platform/macos"
@@ -156,8 +157,8 @@ func processPaths(appID string) platform.Paths { return nspaths.New(appID, true)
 // processPrefs is the settings store of the app: NSUserDefaults, as shared_preferences_foundation keeps it (step 85.1).
 func processPrefs(appID string) platform.Prefs { return userdefaults.New(appID, "macos") }
 
-// processSecrets is the secret store of a macOS app: none yet (step 81.1). TODO(step 86.1): the Keychain.
-func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "macos"} }
+// processSecrets is the secret store of a macOS app: the Keychain (step 86.1, SPEC §33).
+func processSecrets() platform.Secrets { return keychain.New("macos") }
 
 // processVideo is the video player of the platform (step 84.1, SPEC §34): none yet; a later step of M84 adds it.
 func processVideo() platform.Video { return platform.UnavailableVideo{Name: "macos"} }

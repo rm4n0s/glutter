@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/rm4n0s/errors"
 )
@@ -142,7 +143,7 @@ func Build(ctx context.Context, o BuildOptions) (BuildResult, error) {
 		return res, errors.NewErr(tagIOSBuildFailed, err)
 	}
 	defer func() { _ = os.RemoveAll(tmp) }() // best effort: a temporary directory
-	exe, err := o.compile(ctx, tc, filepath.Join(tmp, "app"))
+	exe, err := o.compile(ctx, tc, filepath.Join(tmp, "app"), info.ID)
 	if err != nil {
 		return res, err
 	}
@@ -174,13 +175,27 @@ func (o BuildOptions) iconPNG() ([]byte, error) {
 	return data, nil
 }
 
-// compile runs `go build` and reads the file it wrote.
-func (o BuildOptions) compile(ctx context.Context, tc Toolchain, out string) ([]byte, error) {
+// compile runs `go build` and reads the file it wrote. A build for the Simulator gets the entitlements of SimulatorEntitlements in
+// the section __TEXT,__entitlements of its executable, where the Simulator reads them, as Xcode does: its ad hoc signature cannot
+// carry them (the Simulator does not start an app whose ad hoc signature has an application identifier), and without them the
+// Simulator's keychain refuses the app (errSecMissingEntitlement).
+func (o BuildOptions) compile(ctx context.Context, tc Toolchain, out, id string) ([]byte, error) {
 	args := []string{"build", "-o", out}
+	var ldflags []string
 	if o.Debug {
 		args = append(args, "-tags", "debug_mode")
 	} else {
-		args = append(args, "-ldflags=-s -w")
+		ldflags = append(ldflags, "-s", "-w")
+	}
+	if o.Simulator {
+		ent := filepath.Join(filepath.Dir(out), "simulated.xcent")
+		if err := os.WriteFile(ent, SimulatorEntitlements(id), 0o600); err != nil {
+			return nil, errors.NewErr(tagIOSBuildFailed, err).SetMetadata("package", o.Package)
+		}
+		ldflags = append(ldflags, "-extldflags=-Wl,-sectcreate,__TEXT,__entitlements,"+ent)
+	}
+	if len(ldflags) > 0 {
+		args = append(args, "-ldflags="+strings.Join(ldflags, " "))
 	}
 	args = append(args, o.Package)
 	var log bytes.Buffer

@@ -65,7 +65,7 @@ func (f Folder) String() string {
 //
 // Flutter: no counterpart (path_provider_platform_interface PathProviderPlatform)
 type Paths interface {
-	// Platform names the platform in the metadata of the errors: "linux", "windows", "android" or "web".
+	// Platform names the platform in the metadata of the errors: "linux", "windows", "android", "macos", "ios" or "web".
 	Platform() string
 	// Folder returns the paths of the folder: one path, or for FolderExternalCache one a storage volume (none when no volume is
 	// mounted). The folders that path_provider makes when they are asked for are made. It fails with PathUnavailable when the

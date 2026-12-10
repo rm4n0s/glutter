@@ -2347,19 +2347,21 @@ func main() { _ = &counterPage{StatefulWidget: m.NewStatefulWidgetBase()} }
 **The folders.** `pathprovider.Of(bc)` (or `pathprovider.ForApp(appID)` before `RunApp`) has the methods of `path_provider`'s
 functions, each with a `ctx`:
 
-| Method | Linux | Windows | Android |
-|---|---|---|---|
-| `TemporaryDirectory` | `$TMPDIR` or `/tmp` | `%TEMP%` | the cache folder |
-| `ApplicationSupportDirectory` | `$XDG_DATA_HOME/<app ID>` | `%APPDATA%\<company>\<product>` | `files` |
-| `ApplicationDocumentsDirectory` | the user's documents (`XDG_DOCUMENTS_DIR`) | the user's Documents | `app_flutter` |
-| `ApplicationCacheDirectory` | `$XDG_CACHE_HOME/<app ID>` | `%LOCALAPPDATA%\<company>\<product>` | `cache` |
-| `DownloadsDirectory` | the user's downloads (`XDG_DOWNLOAD_DIR`) | the user's Downloads | the app's `Download` on shared storage |
-| `ExternalStorageDirectory`, `ExternalCacheDirectories` | — | — | the app's folders on shared storage |
-| `LibraryDirectory` | — | — | — (Apple only) |
+| Method | Linux | Windows | Android | macOS, iOS |
+|---|---|---|---|---|
+| `TemporaryDirectory` | `$TMPDIR` or `/tmp` | `%TEMP%` | the cache folder | `Library/Caches` (macOS: `~/Library/Caches/<bundle ID>`) |
+| `ApplicationSupportDirectory` | `$XDG_DATA_HOME/<app ID>` | `%APPDATA%\<company>\<product>` | `files` | `Library/Application Support` (macOS: `~/Library/Application Support/<bundle ID>`) |
+| `ApplicationDocumentsDirectory` | the user's documents (`XDG_DOCUMENTS_DIR`) | the user's Documents | `app_flutter` | `Documents` (the app's on iOS, the user's on macOS) |
+| `ApplicationCacheDirectory` | `$XDG_CACHE_HOME/<app ID>` | `%LOCALAPPDATA%\<company>\<product>` | `cache` | as `TemporaryDirectory` |
+| `DownloadsDirectory` | the user's downloads (`XDG_DOWNLOAD_DIR`) | the user's Downloads | the app's `Download` on shared storage | `Downloads` |
+| `ExternalStorageDirectory`, `ExternalCacheDirectories` | — | — | the app's folders on shared storage | — |
+| `LibraryDirectory` | — | — | — | `Library` |
 
 - The app's ID is `RunAppOpts.AppID`. On Linux a folder named after the program is kept when only it exists (the folder of an
   older version without an ID, as `path_provider_linux` does). On Windows the company and product come from the version
-  resource of the program (`glutter-windows build` writes the product); without one the app's ID names the folder.
+  resource of the program (`glutter-windows build` writes the product); without one the app's ID names the folder. On macOS and
+  iOS the folders are `NSFileManager`'s, as `path_provider_foundation` asks for them; a program that is not in a bundle (`go run`)
+  uses the app's ID where a bundle's ID would be.
 - The support and cache folders, and Windows' temporary folder, are made when they are asked for.
 - A folder that the platform has not is `PathUnavailable` (where Flutter gives `null` or throws), with the metadata `folder`
   and `platform`; a page on the web has none, since it has no file system. One that cannot be made is `PathCreateFailed`.
@@ -2373,6 +2375,7 @@ process of the app wrote. `prefs.WithCache(ctx, bc, prefs.SharedPreferencesWithC
 |---|---|
 | Linux, Windows | `shared_preferences.json` in the support folder above, a JSON object as Flutter writes it |
 | Android | the `SharedPreferences` named `FlutterSharedPreferences`, with the encodings of `shared_preferences_android` |
+| macOS, iOS | `NSUserDefaults`, the domain of the bundle ID (the app's ID for a program that is not in a bundle), as `shared_preferences_foundation` keeps them |
 | the web | the page's `localStorage`, each value as JSON |
 
 - Every key is stored with the prefix `flutter.`, as the `SharedPreferences` class of Flutter, which most apps use, stores it
@@ -2389,7 +2392,8 @@ process of the app wrote. `prefs.WithCache(ctx, bc, prefs.SharedPreferencesWithC
 
 `securestorage` is Flutter's `flutter_secure_storage`: strings by key, kept in the secret store of the system, and a small layer of
 credentials (a service, a username and a password) for the accounts of an app. The items are kept the way each system keeps its
-own, so its tool shows them (Seahorse or KWallet's manager on Linux, Credential Manager on Windows).
+own, so its tool shows them (Seahorse or KWallet's manager on Linux, Credential Manager on Windows, Keychain Access or Passwords on
+macOS).
 
 ```dart
 // Flutter
@@ -2459,6 +2463,8 @@ its ID (`RunAppOpts.AppID`).
 | Linux | the desktop's Secret Service (GNOME Keyring, KWallet with its Secret Service, KeePassXC), over an encrypted session of the session bus | other users, a copied disk (the keyring is encrypted with the user's password) | another program of the same user while the keyring is unlocked |
 | Windows | Credential Manager, a generic credential `<app ID>/<key>` or `<app ID>/<service>/<username>` (2,560 bytes at most) | other users, a disk read elsewhere | another program of the same user |
 | Android | encrypted with an AES-256 key of the Android Keystore, in the app's `glutter_secure_storage`, which no backup takes | other apps, a copy of the app's files | a phone rooted while the app runs |
+| macOS | the Keychain, a generic password of service `<app ID>` and account `<key>`, or of the credential's service and username: the login keychain, or the data-protection keychain for an app signed with a team and an access group | other users, a disk read elsewhere | another program of the user that the user lets read the item |
+| iOS | the Keychain (the data-protection keychain, the app's access group), readable after the first unlock since a restart | other apps, a disk read elsewhere | |
 | the web | none: every call fails with `SecureStorageUnavailable` | | |
 
 - A secret is never written to a plain file: where the system has no store (a page on the web, a Linux session without a Secret

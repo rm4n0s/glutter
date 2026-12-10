@@ -1,5 +1,6 @@
 // Command android-secrets is a development example (step 81.2): it keeps a value and two credentials with package securestorage and
-// logs what it finds, so that the emulator test (TestAndroidSecureStorageKeepsAcrossARestart) can check that they are kept across a
+// logs what it finds, so that the emulator test (TestAndroidSecureStorageKeepsAcrossARestart), and from step 86.1 the macOS and
+// Simulator tests (TestMacOSSecureStorageKeepsAcrossARestart, TestIOSSecureStorageKeepsAcrossARestart), can check that they are kept across a
 // restart, updated and deleted, and that an entry that cannot be decrypted is dropped. It uses the public API only and runs on every
 // platform. Its values are test values: an app never logs a secret.
 //
@@ -8,12 +9,13 @@
 //	write   writes the value "token" and the credentials of ada and bob at "mail", and logs "secrets written"
 //	update  logs what it finds, then saves a new password for ada, deletes bob and "token", and logs "secrets updated"
 //	read    logs what it finds and "secrets done"
+//	clear   deletes every value and credential of the app and logs "secrets cleared" (the Keychain of a Mac outlives the app)
 //
 // The log lines (the default logger's, so "INFO " comes first):
 //
 //	secrets value key=<key> value=<value>
 //	secrets credential service=<service> username=<username> password=<password>
-//	secrets written|updated|done err=<tag or none>
+//	secrets written|updated|cleared|done err=<tag or none>
 //
 // Run it on a device or the emulator with:
 //
@@ -116,12 +118,26 @@ func (s *pageState) InitState() {
 				}
 			}
 			return nil
+		case "clear":
+			if err := store.DeleteAll(ctx); err != nil {
+				return err
+			}
+			creds, err := store.Credentials(ctx, "")
+			if err != nil {
+				return err
+			}
+			for _, c := range creds {
+				if err := store.DeleteCredential(ctx, c.Service, c.Username); err != nil {
+					return err
+				}
+			}
+			return nil
 		}
 		var err error
 		lines, err = logAll(ctx, store)
 		return err
 	}, func(err error) {
-		msg := map[string]string{"write": "secrets written", "update": "secrets updated"}[phase]
+		msg := map[string]string{"write": "secrets written", "update": "secrets updated", "clear": "secrets cleared"}[phase]
 		if msg == "" {
 			msg = "secrets done"
 		}

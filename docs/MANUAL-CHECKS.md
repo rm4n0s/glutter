@@ -1880,3 +1880,38 @@ Answers:
 - The example, with its sound: _(not yet recorded)_
 - Each video with Direct3D 12 and the software renderer: _(not yet recorded)_
 - Windows on Arm: _(not yet recorded)_
+
+## 86.1 Passwords in the Keychain, on a Mac and an iPhone
+
+`examples/passwords` keeps its accounts with `securestorage` in the Keychain (1.28.2). On the Mac the tests ran the probe app as a bundle
+against the login keychain and in the Simulator; what only a person sees is that Keychain Access shows the items, that the system's
+prompts are right, and that a real iPhone keeps them across a restart.
+
+1. On the Mac, from the module root:
+
+   ```sh
+   go run ./cmd/glutter-macos build -o Passwords.app ./examples/passwords
+   ```
+
+   Open `Passwords.app` from Finder (Control-click, Open, the first time). Add an account (service "check-1.28", username "ada",
+   password "first"), show its password with the eye, edit it to "second", add a second account and delete it. Quit, log out and
+   in again, open the app again and show the password. Open Keychain Access (in macOS 15 and later: open it from
+   `/System/Library/CoreServices/Applications/Keychain Access.app`), the login keychain, "Passwords". A pass: the account is there
+   with "second", and Keychain Access shows an application password named "check-1.28 (ada)", with the account "ada" and the where
+   "check-1.28"; its "Access Control" tab names Passwords.app. Show the password in Keychain Access: macOS asks for your password
+   first (that is the system's, not the app's). Delete the account in the app and check that the item is gone.
+
+2. Build the app again (`go run ./cmd/glutter-macos build -o Passwords.app ./examples/passwords`) and open it: macOS may ask
+   whether "Passwords" may use the item (its signature changed). A pass: "Always Allow" lets it read the account; "Deny" shows the
+   page's error, not a crash.
+
+3. On an iPhone, with your team and a development profile that has the phone:
+   `go run ./cmd/glutter-ios build -team <ID> -profile <file> -id <your id> -o Passwords.app ./examples/passwords`, then
+   `xcrun devicectl device install app --device <UDID> Passwords.app`. Do the steps of 1, swipe the app away, restart the phone,
+   unlock it once and open the app. A pass: the account is there with "second". Delete the app and install it again: the iPhone
+   may keep Keychain items of a deleted app, so say whether the account came back.
+
+Answers:
+- Mac (model and macOS), Keychain Access: _(not yet recorded)_
+- Mac, a rebuilt app: _(not yet recorded)_
+- iPhone (model and iOS): _(not yet recorded)_

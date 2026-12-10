@@ -193,6 +193,19 @@ func Entitlements(team, id string) []byte {
 	return b.bytes()
 }
 
+// SimulatorEntitlements writes the entitlements of a build for the Simulator: the application identifier, which is the bundle
+// identifier with no team (a Simulator build has none). The Simulator's keychain needs it: the app's items go into the access group
+// of that identifier.
+//
+// Flutter: no counterpart
+func SimulatorEntitlements(id string) []byte {
+	var b plistWriter
+	b.begin()
+	b.str("application-identifier", id)
+	b.end()
+	return b.bytes()
+}
+
 // plistWriter writes an XML property list.
 type plistWriter struct{ buf bytes.Buffer }
 

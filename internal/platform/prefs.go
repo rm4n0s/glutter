@@ -18,7 +18,7 @@ const PrefsKeyPrefix = "flutter."
 //
 // Flutter: no counterpart (shared_preferences_platform_interface SharedPreferencesStorePlatform)
 type Prefs interface {
-	// Platform names the platform in the metadata of the errors: "linux", "windows", "android" or "web".
+	// Platform names the platform in the metadata of the errors: "linux", "windows", "android", "macos", "ios" or "web".
 	Platform() string
 	// All returns every value of the store by its stored key. A value of a type that is not one of the five is left out.
 	All(ctx context.Context) (map[string]any, error)

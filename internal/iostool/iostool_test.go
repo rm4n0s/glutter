@@ -169,6 +169,16 @@ func TestEntitlements(t *testing.T) {
 	}
 }
 
+func TestSimulatorEntitlements(t *testing.T) {
+	got := string(iostool.SimulatorEntitlements("dev.glutter.counter"))
+	if !strings.Contains(got, "<key>application-identifier</key>\n\t<string>dev.glutter.counter</string>") {
+		t.Errorf("the Simulator's entitlements lack the application identifier:\n%s", got)
+	}
+	if strings.Contains(got, "team-identifier") {
+		t.Errorf("the Simulator's entitlements name a team:\n%s", got)
+	}
+}
+
 func TestIcons(t *testing.T) {
 	src, err := iostool.DefaultIcon()
 	if err != nil {

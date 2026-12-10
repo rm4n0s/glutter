@@ -5122,7 +5122,39 @@ and each value encrypted with it, with a nonce the Keystore makes, in the app's 
 - What it protects from: other apps, and a copy of the app's files (the key does not leave the phone's Keystore). What it does not: a
   phone that is rooted while the app runs.
 
-### 33.5 Tests
+### 33.5 macOS and iOS: the Keychain
+
+`internal/platform/darwin/keychain` keeps each item as a generic password (`kSecClassGenericPassword`) through `SecItemAdd`,
+`SecItemCopyMatching`, `SecItemUpdate` and `SecItemDelete` of the Security framework, called through purego with dictionaries made by
+`objcx` (step 86.1). The logic is plain Go over a `System`, so its tests run on any host; `system_darwin.go` has the real calls.
+
+- A value is a generic password whose service (`kSecAttrService`) is the app's ID and whose account (`kSecAttrAccount`) is its key; a
+  credential's service and account are its service and username, which is what Keychain Access, Passwords and `security
+  find-generic-password -s <service> -a <account>` show. Both carry the app's ID in `kSecAttrGeneric`, which ties them to the app (the
+  login keychain of a Mac is shared by every program of the user), and an item is read back as a value when its service is its generic
+  attribute and as a credential otherwise; a credential whose service is the app's ID is refused, as are other sets of attributes
+  (`SecureStorageFailed`, reason `attributes`). The label (`kSecAttrLabel`) is §33.1's.
+- `Put` updates the item (`SecItemUpdate`: the secret and the label) and adds it when there is none; an add that finds an item of the
+  same service and account that is not the app's (another program's) is `SecureStorageFailed` with the reason `taken`. A new item is
+  `kSecAttrAccessibleAfterFirstUnlock`, so that an app that starts in the background before the user unlocks the phone again can read
+  it, and is not synchronized (no `kSecAttrSynchronizable`).
+- The keychain: iOS has only the data-protection keychain, in the access group of the app's application identifier. A macOS program
+  uses the data-protection keychain (`kSecUseDataProtectionKeychain`) only when it has the entitlement `keychain-access-groups` or
+  `com.apple.application-identifier` (read with `SecTaskCreateFromSelf` and `SecTaskCopyValueForEntitlement`), which only a program
+  signed with a team and a provisioning profile has; otherwise, as for every program that `glutter-macos` signs ad hoc and for `go run`,
+  the login keychain, where the item's access list names the program that made it.
+- A build for the Simulator gets the entitlement `application-identifier` (its bundle ID; `iostool.SimulatorEntitlements`) in the
+  section `__TEXT,__entitlements` of its executable, as Xcode does: the Simulator's keychain refuses an app without it
+  (`errSecMissingEntitlement`), and the Simulator does not start an app whose ad hoc signature carries it.
+- `errSecItemNotFound` is no item; `errSecUserCanceled`, `errSecAuthFailed` and `errSecInteractionNotAllowed` (the user closed the
+  prompt of a locked keychain, or the phone is locked) are `SecureStorageLocked`; `errSecNotAvailable`, `errSecNoSuchKeychain` and
+  `errSecMissingEntitlement` are `SecureStorageUnavailable`; any other status is `SecureStorageFailed` with the metadata `function` and
+  `status`.
+- What it protects from: other users, a disk read elsewhere (the keychain is encrypted with the user's password, or with the phone's
+  keys), and, on iOS and in the data-protection keychain, other apps. What it does not: on a Mac, another program of the user that the
+  user lets read an item when the system asks.
+
+### 33.6 Tests
 
 `securestorage`'s tests run every call over the test store (`internal/platform/fake.Secrets`), the credentials beside the keys, the
 routes of every call when the store is unavailable or locked, and a log of every error of the failing stores, searched for the values.
@@ -5136,7 +5168,13 @@ Wine's Credential Manager in the test prefix (the limit of 2,560 bytes, the `Use
 tested on the host over a scripted activity (the operations, the names, the answers, the errors), and
 `TestAndroidSecureStorageKeepsAcrossARestart` runs `examples/dev/android-secrets` on the emulator, Android 8 and 16: a value and two
 credentials written, kept across a restart, an entry that no key decrypts dropped and removed, an update and deletes, and no value in
-the clear in the file. Under Node every call of `securestorage.ForApp` is `SecureStorageUnavailable` with the platform `web`, and `TestBrowserSecureStorage` (Chromium and Firefox, the page app `internal/platform/web/secrettest`) checks the route of every call in a page and that the page's storage does not change. `examples/passwords` has widget tests over the test store. One `-run SecureStorage` selects them on every platform; the real devices are `docs/MANUAL-CHECKS.md` § 81.3.
+the clear in the file. Under Node every call of `securestorage.ForApp` is `SecureStorageUnavailable` with the platform `web`, and `TestBrowserSecureStorage` (Chromium and Firefox, the page app `internal/platform/web/secrettest`) checks the route of every call in a page and that the page's storage does not change. `examples/passwords` has widget tests over the test store. `keychain`'s tests run every call over a Keychain in memory (the
+attributes, another program's item, the route of every status), `TestRealKeychain` (macOS) runs them against the user's login keychain
+with an app ID of its own and removes what it made, `TestMacOSSecureStorageKeepsAcrossARestart` (`glutter_display`) runs
+`examples/dev/android-secrets` as an app bundle (the items and their labels seen by `security find-generic-password`, kept across a
+restart, an update and deletes, and a last start that removes them), and `TestIOSSecureStorageKeepsAcrossARestart` (`glutter_ios`)
+does the same in the Simulator. One `-run SecureStorage` selects them on every platform; the real devices are `docs/MANUAL-CHECKS.md`
+§ 81.3 and § 86.1.
 
 ## 34. Video (`video`, 1.28)
 
