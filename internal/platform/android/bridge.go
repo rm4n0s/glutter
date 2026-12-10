@@ -43,6 +43,8 @@ type bridge struct {
 	// Platform.Desktop; the answers and the events of the Java side go through link.
 	link    *desktopLink
 	desktop *mobile.Desktop
+	// videos are the video players of the process (video.go), which the events of the Java side find by number.
+	videos videoPlayers
 }
 
 func newBridge() *bridge { return &bridge{wait: destroyWait, log: slog.Default()} }

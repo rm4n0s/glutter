@@ -193,6 +193,11 @@ var webVideoTolerance = videotest.Tolerance{LagMin: -1.5, LagMax: 6.5, EarlyMs: 
 // frames a second where step 84.3 measured it, so fewer of the video's frames are drawn.
 var canvasVideoTolerance = videotest.Tolerance{LagMin: -1.5, LagMax: 5, EarlyMs: 150, LateMs: 400, MinDistinct: 8}
 
+// firefoxHDVideoTolerance is Firefox's WebGPU with a 1080p video: headless Firefox composites in software (SWGL) and refuses the
+// decoder's dma-buf frames, so each 1080p frame goes through the CPU and the page draws in bursts with gaps of 60 to 70 ms. Step
+// 84.4 measured 8 to 14 of a second's frames drawn over ten runs, on main as on its branch, so fewer are asked for.
+var firefoxHDVideoTolerance = videotest.Tolerance{LagMin: -1.5, LagMax: 6.5, EarlyMs: 150, LateMs: 400, MinDistinct: 6}
+
 // TestBrowserPlaysAVideo plays each test video that the browser plays in Chromium and Firefox, with WebGPU and WebGL 2, as a
 // texture layer that fills the page, and runs videotest.Script on the frames that the renderer drew (-run PlaysAVideo): the
 // numbers rise with the clock and none is far from its time, a seek lands on its frame, the end shows the last frame, and the
@@ -213,7 +218,7 @@ func TestBrowserPlaysAVideo(t *testing.T) {
 					t.Run(vid.Name, func(t *testing.T) {
 						r := runVideo(t, b, url.Values{"GLUTTER_VIDEO_MODE": {"play"}, "GLUTTER_RENDERER": {renderer},
 							"GLUTTER_VIDEO_NAME": {vid.Name}}, true)
-						checkPlayed(t, b, renderer, r)
+						checkPlayed(t, b, renderer, vid.Width, r)
 					})
 				}
 			})
@@ -221,8 +226,8 @@ func TestBrowserPlaysAVideo(t *testing.T) {
 	})
 }
 
-// checkPlayed reads the lines of a run of the mode "play".
-func checkPlayed(t *testing.T, b webtest.Browser, renderer string, r videoResult) {
+// checkPlayed reads the lines of a run of the mode "play"; width is the video's, or 0 when the test does not know it.
+func checkPlayed(t *testing.T, b webtest.Browser, renderer string, width int, r videoResult) {
 	t.Helper()
 	if r.Tag != "" {
 		if renderer == "webgpu" && b != webtest.Chromium && strings.Contains(r.Tag, "WebGPU") {
@@ -231,8 +236,11 @@ func checkPlayed(t *testing.T, b webtest.Browser, renderer string, r videoResult
 		t.Fatalf("the run ended with %s: %s\n%s", r.Tag, r.Error, strings.Join(r.Lines, "\n"))
 	}
 	tol := webVideoTolerance
-	if renderer == "soft" {
+	switch {
+	case renderer == "soft":
 		tol = canvasVideoTolerance
+	case renderer == "webgpu" && b == webtest.Firefox && width > 640:
+		tol = firefoxHDVideoTolerance
 	}
 	for _, p := range videotest.Problems(r.Lines, tol) {
 		t.Error(p)
@@ -309,7 +317,7 @@ func TestBrowserPlaysAVideoOfAnotherOrigin(t *testing.T) {
 		if b == webtest.Chromium || b == webtest.Firefox {
 			p := runVideo(t, b, url.Values{"GLUTTER_VIDEO_MODE": {"play"}, "GLUTTER_RENDERER": {"webgl"},
 				"GLUTTER_VIDEO_URL": {withCORS.URL + "/count.webm"}}, true)
-			checkPlayed(t, b, "webgl", p)
+			checkPlayed(t, b, "webgl", 0, p)
 		}
 	})
 }

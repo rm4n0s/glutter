@@ -2,8 +2,9 @@
 // each frame is fake.VideoFrame of its number (a color from the number and the number's 8 bits as squares in the top quarter,
 // large enough to survive the compression), and the sound is a sine of 440 Hz at half of full scale, 48 kHz stereo; all made from
 // numbers (public domain, CC0 1.0). Each size (320x240 and 1920x1080) is encoded by ffmpeg as H.264 in MP4 (libx264, AAC), VP9 in
-// WebM (libvpx-vp9, Opus) and AV1 in WebM (libsvtav1, Opus), with a key frame every second. Run it with the directory of package
-// videotest as its argument; go generate ./video does.
+// WebM (libvpx-vp9, Opus) and AV1 in WebM (libsvtav1, Opus), with a key frame every second. With -mpeg2 it also writes the
+// 320x240 video as MPEG-2 in MP4 without sound (mpeg2video, step 84.4), a codec that the Android emulator cannot decode. Run it with
+// the directory of package videotest as its argument; go generate ./video does, with -mpeg2.
 //
 // It fails with VideoGenFFmpegMissing when there is no ffmpeg on the PATH.
 package main
@@ -11,6 +12,7 @@ package main
 import (
 	"context"
 	"encoding/binary"
+	"flag"
 	"fmt"
 	"log/slog"
 	"math"
@@ -23,11 +25,13 @@ import (
 )
 
 func main() {
+	mpeg2 := flag.Bool("mpeg2", false, "also write the 320x240 video as MPEG-2 in MP4")
+	flag.Parse()
 	dir := "."
-	if len(os.Args) > 1 {
-		dir = os.Args[1]
+	if flag.NArg() > 0 {
+		dir = flag.Arg(0)
 	}
-	if err := run(context.Background(), dir); err != nil {
+	if err := run(context.Background(), dir, *mpeg2); err != nil {
 		slog.Error("the test videos were not made", "err", err)
 		os.Exit(1)
 	}
@@ -59,7 +63,10 @@ var encoders = []struct {
 		"-c:a", "libopus", "-b:a", "48k"}},
 }
 
-func run(ctx context.Context, dir string) error {
+// mpeg2Encoder makes the video of a codec that the Android emulator has no decoder for.
+var mpeg2Encoder = []string{"-c:v", "mpeg2video", "-q:v", "4", "-pix_fmt", "yuv420p", "-an", "-movflags", "+faststart"}
+
+func run(ctx context.Context, dir string, mpeg2 bool) error {
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
 		return errors.NewErr(tagVideoGenFFmpegMissing, err)
@@ -79,7 +86,14 @@ func run(ctx context.Context, dir string) error {
 		if err := writeFrames(raw, w, h); err != nil {
 			return err
 		}
-		for _, e := range encoders {
+		all := encoders
+		if mpeg2 && w == 320 {
+			all = append(all[:len(all):len(all)], struct {
+				codec, ext string
+				args       []string
+			}{"mpeg2", "mp4", mpeg2Encoder})
+		}
+		for _, e := range all {
 			out := filepath.Join(dir, fmt.Sprintf("count-%dx%d-%s.%s", w, h, e.codec, e.ext))
 			args := []string{"-hide_banner", "-loglevel", "error", "-y",
 				"-f", "rawvideo", "-pix_fmt", "rgba", "-s", fmt.Sprintf("%dx%d", w, h), "-r", fmt.Sprint(fps), "-i", raw,

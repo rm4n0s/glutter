@@ -187,8 +187,8 @@ func processPrefs(string) platform.Prefs { return android.NewPrefs() }
 // side (step 81.2).
 func processSecrets() platform.Secrets { return android.NewSecrets() }
 
-// processVideo is the video player of the platform (step 84.1, SPEC §34): none yet; a later step of M84 adds it.
-func processVideo() platform.Video { return platform.UnavailableVideo{Name: "android"} }
+// processVideo is the video player of Android: MediaPlayer into an ImageReader, through the Java side (step 84.4, SPEC §34.3).
+func processVideo() platform.Video { return android.NewVideo() }
 
 // processHTTP is the HTTP client of Android: Go's net/http (step 83.2).
 func processHTTP() platform.HTTP { return netget.New(nil) }

@@ -38,6 +38,9 @@ extern void goPadRemoved(int device);
 extern void goPadSync(int *devices, int n);
 extern void goPadKey(int device, int down, int keyCode, long long eventTime);
 extern void goPadMotion(int device, float *vals, int n, long long eventTime);
+extern void goVideoEvent(int player, int kind, long long a, long long b, long long c, char *utf8, int n);
+extern void goVideoFrame(int player, long long pos, int w, int h, int cropLeft, int cropTop, void *y, long long ny, int yRow, int yPix,
+                         void *u, long long nu, void *v, long long nv, int uvRow, int uvPix);
 extern void goKeyEvent(int id, int action, int keyCode, int scanCode, int metaState, int repeatCount, long long eventTime,
                        int unicodeChar, int source, int deviceId);
 
@@ -398,4 +401,25 @@ JNIEXPORT void JNICALL Java_io_github_rm4n0s_glutter_Native_padMotion(JNIEnv *en
     goPadMotion(device, (float *)v, n, eventTime);
     (*env)->ReleaseFloatArrayElements(env, vals, v, JNI_ABORT);
   }
+}
+
+JNIEXPORT void JNICALL Java_io_github_rm4n0s_glutter_Native_videoEvent(JNIEnv *env, jclass cls, jint player, jint kind, jlong a, jlong b,
+                                                                     jlong c, jbyteArray text) {
+  jsize n = (*env)->GetArrayLength(env, text);
+  jbyte *t = (*env)->GetByteArrayElements(env, text, NULL);
+  if (t != NULL || n == 0) {
+    goVideoEvent(player, kind, a, b, c, (char *)t, n);
+  }
+  if (t != NULL) (*env)->ReleaseByteArrayElements(env, text, t, JNI_ABORT);
+}
+
+JNIEXPORT void JNICALL Java_io_github_rm4n0s_glutter_Native_videoFrame(JNIEnv *env, jclass cls, jint player, jlong pos, jint w, jint h,
+                                                                     jint cropLeft, jint cropTop, jobject y, jint yRow, jint yPix,
+                                                                     jobject u, jobject v, jint uvRow, jint uvPix) {
+  void *py = (*env)->GetDirectBufferAddress(env, y);
+  void *pu = (*env)->GetDirectBufferAddress(env, u);
+  void *pv = (*env)->GetDirectBufferAddress(env, v);
+  if (py == NULL || pu == NULL || pv == NULL) return;
+  goVideoFrame(player, pos, w, h, cropLeft, cropTop, py, (*env)->GetDirectBufferCapacity(env, y), yRow, yPix, pu,
+               (*env)->GetDirectBufferCapacity(env, u), pv, (*env)->GetDirectBufferCapacity(env, v), uvRow, uvPix);
 }

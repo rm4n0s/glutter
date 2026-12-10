@@ -16,3 +16,9 @@ func NewPrefs() *Prefs { return &Prefs{b: process, h: nativeHost{}} }
 //
 // Flutter: no counterpart (flutter_secure_storage_android FlutterSecureStoragePlugin)
 func NewSecrets() *Secrets { return &Secrets{b: process, h: nativeHost{}} }
+
+// NewVideo returns the video player of the app: a MediaPlayer for each video, into an ImageReader whose images become frames, which
+// the Java side of this process keeps (step 84.4).
+//
+// Flutter: no counterpart (video_player_android AndroidVideoPlayer)
+func NewVideo() *Video { return &Video{b: process, h: nativeHost{}} }

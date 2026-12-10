@@ -297,14 +297,13 @@ func (e *encoder) Submit() error {
 	return nil
 }
 
-// onMapped is the browser telling that a read-back buffer is mapped: the pixels are copied out,
+// onMapped is the browser telling that a read-back buffer is mapped, with its mapped range: the pixels are copied out,
 // the buffer is released, and the owner hears of it on the UI goroutine.
-func (p *Provider) onMapped(id int) {
+func (p *Provider) onMapped(id int, rng js.Value) {
 	job := p.takeRead(id)
 	if job == nil {
 		return
 	}
-	rng := job.buffer.Call("getMappedRange")
 	view := js.Global().Get("Uint8Array").New(rng)
 	raw := make([]byte, view.Length())
 	js.CopyBytesToGo(raw, view)

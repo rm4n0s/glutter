@@ -207,4 +207,30 @@ final class Native {
    * offsets) for a selection, the UTF-8 text for a text, one int for a custom action.
    */
   static native void a11yAction(int nodeId, int action, byte[] args);
+
+  /**
+   * An event of a video player (VideoPlayers, video.go of the Go side): its number, the kind, three
+   * numbers and a text of UTF-8.
+   */
+  static native void videoEvent(int player, int kind, long a, long b, long c, byte[] text);
+
+  /**
+   * A frame of a video player: its position in milliseconds, the size and the place of the picture
+   * (the crop rectangle) and the planes of an image of YUV_420_888 with their strides, valid during
+   * the call only; Go converts them into a frame of its own before it returns.
+   */
+  static native void videoFrame(
+      int player,
+      long positionMs,
+      int width,
+      int height,
+      int cropLeft,
+      int cropTop,
+      java.nio.ByteBuffer y,
+      int yRowStride,
+      int yPixelStride,
+      java.nio.ByteBuffer u,
+      java.nio.ByteBuffer v,
+      int uvRowStride,
+      int uvPixelStride);
 }

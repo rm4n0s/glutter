@@ -3,9 +3,12 @@
 package webgpu
 
 import (
+	"fmt"
 	"image"
+	"strings"
 	"syscall/js"
 	"testing"
+	"time"
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/gpu"
@@ -240,6 +243,37 @@ func TestReadBackThatFailsToMap(t *testing.T) {
 		t.Fatalf("expected *errors.Error, got %T: %v", got, got)
 	}
 	if appErr.Tag != tagWebGPUReadFailed || !appErr.HasRoute("Provider.onMapFailed.WebGPUReadFailed") || appErr.Metadata["message"] != "Invalid buffer" {
+		t.Errorf("got %s via %s %v", appErr.Tag, appErr.Route(), appErr.Metadata)
+	}
+}
+
+// TestReadBackOfABufferThatIsNoLongerMapped: when mapAsync resolves but the buffer is no longer mapped when its function
+// runs (the device was destroyed in between), getMappedRange throws. The helper catches it and the read ends with
+// WebGPUReadFailed; before step 84.4 the throw reached Go as a panic in Provider.onMapped and the app stopped.
+func TestReadBackOfABufferThatIsNoLongerMapped(t *testing.T) {
+	p := newProvider(Options{})
+	buf := js.Global().Get("Function").New(`return {
+		mapAsync: function () { return Promise.resolve(); },
+		getMappedRange: function () { throw new Error('the buffer is not mapped'); },
+		unmap: function () {}, destroy: function () {}
+	};`).Invoke()
+	done := make(chan error, 1)
+	p.mu.Lock()
+	p.reads[1] = &readJob{id: 1, d: &Device{}, buffer: buf, done: func(_ *image.RGBA, err error) { done <- err }}
+	p.mu.Unlock()
+	p.helper.Call("map", buf, 1)
+	var got error
+	select {
+	case got = <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the read did not end")
+	}
+	appErr, ok := errors.FromError(got)
+	if !ok {
+		t.Fatalf("expected *errors.Error, got %T: %v", got, got)
+	}
+	if appErr.Tag != tagWebGPUReadFailed || !appErr.HasRoute("Provider.onMapFailed.WebGPUReadFailed") ||
+		!strings.Contains(fmt.Sprint(appErr.Metadata["message"]), "the buffer is not mapped") {
 		t.Errorf("got %s via %s %v", appErr.Tag, appErr.Route(), appErr.Metadata)
 	}
 }

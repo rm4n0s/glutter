@@ -51,6 +51,10 @@ var Videos = []Video{
 	{"count-1920x1080-av1.webm", 1920, 1080, "av1", "webm", `video/webm; codecs="av01.0.08M.08, opus"`},
 }
 
+// MPEG2 is the 320x240 video as MPEG-2 in MP4, without sound: a codec that the Android emulator has no decoder for, so that its
+// player says VideoUnsupported (step 84.4). The other platforms do not play it in their tests.
+var MPEG2 = Video{"count-320x240-mpeg2.mp4", 320, 240, "mpeg2", "mp4", `video/mp4; codecs="mp4v.61"`}
+
 // Path returns the absolute path of a test video in the source tree, for the tests that run beside it.
 func Path(name string) string {
 	_, file, _, _ := runtime.Caller(0)

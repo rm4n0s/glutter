@@ -188,8 +188,14 @@ h.watch = function (device, id) {
 		cb.uncaptured(id, e ? ((e.constructor && e.constructor.name) || 'GPUError') + ': ' + e.message : 'unknown error');
 	});
 };
+// The range is taken here, where a throw can be caught: when the device is destroyed between the map and this function,
+// the buffer is no longer mapped and getMappedRange throws, which in Go would be a panic (step 84.4 saw it in the browser run).
 h.map = function (buffer, id) {
-	buffer.mapAsync(1).then(function () { cb.mapped(id); }, function (e) { cb.mapFailed(id, String(e)); });
+	buffer.mapAsync(1).then(function () {
+		var rng;
+		try { rng = buffer.getMappedRange(); } catch (e) { cb.mapFailed(id, String(e)); return; }
+		cb.mapped(id, rng);
+	}, function (e) { cb.mapFailed(id, String(e)); });
 };
 h.submit = function (queue, id) {
 	var enc = objs[id];

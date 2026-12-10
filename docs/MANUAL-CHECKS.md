@@ -1789,3 +1789,43 @@ Answers:
 - The phone, the browsers and their versions: _(not yet recorded)_
 - Chrome, cold and cached: _(not yet recorded)_
 - Firefox, cold and cached: _(not yet recorded)_
+
+## 84.4 Video on a real phone
+
+The emulator plays every test video with `MediaPlayer` into an `ImageReader`, but its decoders are not a phone's. Its GPU is
+SwiftShader, its AV1 decoder runs in software on 4 cores, and its tests read back a surface of only 320x240. A phone shows the
+real thing: its own hardware decoders, a frame of the whole screen, and the sound.
+
+1. Connect the phone with USB debugging on. From the module root on the Linux machine, run the example:
+
+   ```sh
+   go run ./cmd/glutter-android run ./examples/video
+   ```
+
+   It plays the 320x240 H.264 video in a loop, with its sound (a tone of 440 Hz).
+
+2. Then run the app of the tests with each test video, with Vulkan and then with OpenGL ES:
+
+   ```sh
+   for v in count-320x240-h264.mp4 count-320x240-vp9.webm count-320x240-av1.webm \
+            count-1920x1080-h264.mp4 count-1920x1080-vp9.webm count-1920x1080-av1.webm count-320x240-mpeg2.mp4; do
+     for r in vulkan gles; do
+       go run ./cmd/glutter-android run -env GLUTTER_RENDERER=$r -env GLUTTER_VIDEO=$v ./examples/dev/videoplay
+     done
+   done
+   ```
+
+   Each run plays, pauses, seeks to frame 45, plays to the end and loops. Then it prints its lines and `VIDEOPLAY DONE` into the
+   app's log (`adb logcat -s dev.glutter.videoplay`).
+
+3. For each run, check that:
+   - the picture plays smoothly and the tone plays with it;
+   - the log's `SEEK 45` line says 45, `ENDED` says 59, and there is a `LOOPED` line;
+   - a codec that the phone lacks (often MPEG-2, sometimes AV1) logs `FAILED` and an error with `VideoUnsupported` and the codec.
+
+   Record the phone's model, Android's version, and the `FRAME` lines of the 1080p videos.
+
+Answers:
+- The phone and Android's version: _(not yet recorded)_
+- The example, with its sound: _(not yet recorded)_
+- Each video with Vulkan and OpenGL ES: _(not yet recorded)_

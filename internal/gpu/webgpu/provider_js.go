@@ -145,7 +145,7 @@ func newProvider(o Options) *Provider {
 	callbacks.Set("failed", p.keep(func(args []js.Value) { p.onFailed(args[0].Int(), args[1].String(), args[2].String()) }))
 	callbacks.Set("lost", p.keep(func(args []js.Value) { p.onLost(args[0].Int(), args[1].String(), args[2].String()) }))
 	callbacks.Set("uncaptured", p.keep(func(args []js.Value) { p.onUncaptured(args[0].Int(), args[1].String()) }))
-	callbacks.Set("mapped", p.keep(func(args []js.Value) { p.onMapped(args[0].Int()) }))
+	callbacks.Set("mapped", p.keep(func(args []js.Value) { p.onMapped(args[0].Int(), args[1]) }))
 	callbacks.Set("mapFailed", p.keep(func(args []js.Value) { p.onMapFailed(args[0].Int(), args[1].String()) }))
 	callbacks.Set("workDone", p.keep(func(args []js.Value) { p.onWorkDone(args[0].Int(), "") }))
 	callbacks.Set("workFailed", p.keep(func(args []js.Value) { p.onWorkDone(args[0].Int(), args[1].String()) }))

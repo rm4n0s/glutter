@@ -2281,6 +2281,7 @@ Flutter's `assert` checks become checks that exist only in debug builds (`founda
 | `VideoPlayerController.position` is a `Future<Duration?>`; the controller polls it every 100 ms while it plays | `Position()` returns the player's time and `ok`; the value's position follows the time of each frame the player gives (and the seeks) | no futures; a frame says its time, so no timer is needed (step 84.1) |
 | `VideoPlayerController.file` takes a `dart:io` `File` and its `dataSource` is a `file://` URI; the `closedCaptionFile` argument is a `Future<ClosedCaptionFile>` | `NewVideoPlayerControllerFile(path)` takes the path, made absolute, which is the data source; `ClosedCaptionFile` is the parsed file | Go has no `File` type of its own here, and no futures (step 84.1) |
 | `VideoPlayerValue` has `copyWith`, `preventsDisplaySleepDuringVideoPlayback`, and `errorDescription` only; `VideoPlayerController` has the audio and video tracks, `contentUri`, the format hint, the view type and the web options | a `VideoPlayerValue` is a Go struct that is copied and changed; it also has `Err`, the error with its tag; the tracks, `contentUri`, the hint, the view type, the web options and the display sleep are not ported | a Go struct copies itself; the errors keep their tags (§14.4); the rest is per platform and not asked for (step 84.1) |
+| Flutter's Android player is ExoPlayer, which draws into a texture of the engine (a `SurfaceProducer`) | `MediaPlayer` into an `ImageReader` of YUV images that Go converts into frames; a seek shows the frame that its time falls in, as ExoPlayer's exact seek does | ExoPlayer is a library outside Android, and an app of Glutter carries no Java dependency; `MediaPlayer` is the system's (step 84.4) |
 | Flutter's web player shows its `<video>` element as a platform view; a file source throws `UnimplementedError` | the element is not seen, and its frames are copied into the texture of the renderer, which draws them as a texture layer (WebGPU's `copyExternalImageToTexture`, WebGL 2's `texImage2D`, the 2D canvas through `getImageData`); a file source is `VideoOpenFailed` | the same widget and the same layer on every platform, with the scene above and below it; errors, not exceptions (§14.4; step 84.3) |
 | `setPlaybackSpeed` throws `ArgumentError` for a speed that is not above 0; `SubRipCaptionFile` throws `FormatException` for a caption number that is not a number | `SetPlaybackSpeed` panics with `VideoPlaybackSpeedInvalid`; `NewSubRipCaptionFile` drops that caption | a programmer error (§14); a file read at run time does not crash the app (step 84.1) |
 | `WebVTTCaptionFile` takes the text of a cue through the `html` package's parser | the markup tags are taken out and the character references decoded, twice, as Flutter's two parses do | the `html` package is not a dependency (CLAUDE.md); a cue's markup is tags and references only (step 84.1) |
@@ -3268,6 +3269,7 @@ InkSparkle stays a deviation (it needs a custom fragment shader, a non-goal, §2
 - **The device tests take longer than the default ten minutes of `go test`** (two virtual devices boot one after the other): run them with `-timeout 80m`.
 - **Proof method E**: `glutter-android shot [-avd glutter-37] [-renderer r] [-env K=V]... [-screen] -o file.png <package>` builds and installs the app, starts it with `GLUTTER_SCREENSHOT=1`, and pulls the PNG the app saves after its first idle frame (step 7.4) from its files directory. `-screen` saves the device's whole screen with `adb exec-out screencap -p` instead, for what lies outside the app's surface: the status bar, the keyboard, a notification.
 - **Debug-only scripted events.** In debug builds `GLUTTER_DEV_EVENTS` (an intent extra) is a script in the form of the web's (§23.4 "Decided in step 21.2"), replayed after the first frame by the Java side on the main thread, through the same paths as the user's input: `tap:x,y`, `swipe:x1,y1,x2,y2,ms`, `key:KEYCODE_X`, `text:...` and `compose:a,b,c` through the input connection, `back:start,progress...,commit|cancel` through the back callbacks, `a11y:action,label` through the accessibility provider, `wait:ms`. The device tests and the proofs use it where `adb shell input` cannot reach (the input connection, the back gesture, accessibility actions). A bad script is `AndroidDevEventsInvalid`.
+- **The size of the surface** (step 84.4). In an app that is not built for a store (`android:debuggable`), the intent extra `GLUTTER_DEV_SURFACE_SIZE` (`WIDTHxHEIGHT`) gives the view's surface that size in pixels (`SurfaceHolder.setFixedSize`), which the system scales to the view; touches are not scaled back. The video tests of the emulator use it, because their app reads back every frame.
 - **Vulkan validation** on Android: the Khronos validation layer for Android (`libVkLayer_khronos_validation.so`, from the Android release of Vulkan-ValidationLayers) is packed into the test APKs by `glutter-android build -vulkan-validation <dir>`, and a validation error fails the device test.
 - **Performance measurements** (step 26.5): `glutter-android perf [-avd glutter-37 | -device serial] [-debug] [-abi arm64,amd64] [-renderer r] [-env K=V]... [-starts N] [-settle d] [-seconds N] [-format text|markdown] <package>` builds the package (release by default, signed with the debug key so that it installs over a debug build, and not debuggable, as a store APK is), installs it and prints the APK size per ABI and the size of each `libapp.so`, the cold start (`am start -W`'s TotalTime and WaitTime, and the engine's `first frame presented since_run`, over N starts), the idle CPU (`/proc/<pid>/stat` over the window), the engine's frame statistics (`GLUTTER_FRAME_STATS=1`, parsed by `internal/perfstats`, which `glutter-web perf` shares) and the memory (`dumpsys meminfo` PSS and RSS, and `VmRSS` and `VmHWM`). `GLUTTER_DEV_EVENTS` is read only in debug builds, so a scenario that taps or swipes needs `-debug` (`perf` refuses the events in a release build, `AndroidPerfDevEventsRelease`). `scripts/perf-android.sh` runs the counter, the gallery with an animation, the gallery rebuilt in every frame and the gallery navigation scenario, for the emulator or a phone (`-d serial`). The emulator's GPU is SwiftShader, so its raster times are not a phone's (§15).
 - **Real phones.** The emulator runs x86_64 code and translates GLES and Vulkan to the host's GPU, so it cannot show arm64 code or a phone's GPU driver. The steps that touch input, rendering or text input end with manual checks on the owner's phone (`glutter-android run`), recorded in `IMPLEMENTED.md`.
@@ -5252,16 +5254,47 @@ reason) or answers with an error status (`VideoOpenFailed` with the `status`); a
 `VideoOpenFailed`, and one after it `VideoPlaybackFailed`, each with the browser's `reason` and the `code` of the `MediaError`. Their
 routes start at the element's event (`videoPlayer.onEvent->videoPlayer.onError.<Tag>`).
 
-| Codec (container) | Linux: the GStreamer plugin | Web: Chromium 158 and Firefox 161 (Fedora 45, step 84.3) |
-|---|---|---|
-| H.264 (MP4), with AAC | `openh264dec` (gstreamer1-plugin-openh264) or `avdec_h264` (gstreamer1-plugin-libav); `qtdemux` (good) | both play it, at 320x240 and 1920x1080 |
-| VP9 (WebM), with Opus | `vp9dec` (good) or `avdec_vp9` (libav); `matroskademux` (good); `opusdec` (base) | both play it, at both sizes |
-| AV1 (WebM), with Opus | `dav1ddec` or `av1dec` (bad); `matroskademux` (good); `opusdec` (base) | both play it, at both sizes |
+**Android** (step 84.4, `internal/platform/android/video.go` and `videoframe.go` with the Java `VideoPlayers`, chosen by
+`processVideo` of the engine's `backends_android.go`). Flutter's `video_player_android` plays with ExoPlayer into a texture of the
+engine; Glutter has no ExoPlayer (a library that is not part of Android), so each player is the system's `MediaPlayer`, which
+decodes, plays the sound through the system's audio and keeps the picture in step with it. Go sends the commands through the
+activity's command call (operations 39 to 46: open, play, pause, seek, loop, volume, speed, close; A is the number of the player),
+and `VideoPlayers` does them on a thread of its own (`glutter-video`), in order, without an activity; the events come back in
+`Native.videoEvent` (ready with the size, the duration and the rotation; playing; buffering; buffered; ended; position; the three
+kinds of error). An asset plays from its bytes (a `MediaDataSource` over the bytes that the command carries), a URL through
+`MediaPlayer`'s own HTTP with its headers, and a file by its path (a path that is not absolute, or a file that is not there, fails at
+`Open`). Before `MediaPlayer` sees it, a `MediaExtractor` reads the tracks: each needs a decoder of the phone
+(`MediaCodecList.findDecoderForFormat`), since `MediaPlayer` would fail only at the start, without the codec, and the video track
+gives the size, the rotation and the frame rate. The picture goes to the surface of an `ImageReader` of `YUV_420_888` (three
+images): each new image comes to Go in `Native.videoFrame` with the planes, their strides and the crop rectangle (direct buffers,
+valid during the call), Go converts it into a new RGBA `ui.Image` (limited-range BT.601 below 720 lines, BT.709 from there) before
+the call returns, and the frame's position is `getCurrentPosition` at that moment. `MediaPlayer` shows no picture before the start,
+so a seek to the start (or to a seek asked before) follows the preparation; `SEEK_CLOSEST` shows the first frame at or after its
+time, so a seek goes back to the start of the frame that its time falls in (the frame rate of the track, or, for a WebM file that
+does not say it, the smallest step between the times of its first 16 samples), as ExoPlayer's exact seek does. A speed is
+`PlaybackParams`, set at the start (it would start a paused player). The errors: a track without a decoder is `VideoUnsupported` with
+its MIME type as `codec` (`video/mpeg2`; "" for a video track that the extractor does not know); a source that the extractor cannot
+read is `VideoOpenFailed` with the Java exception as `reason`; `MediaPlayer`'s error before it is prepared is `VideoOpenFailed`, and
+after it `VideoPlaybackFailed`, with `what`, `extra` and a `reason` named from them (an `extra` of `MEDIA_ERROR_UNSUPPORTED` is
+`VideoUnsupported`). Their routes start at the JNI call (`goVideoEvent->bridge.videoEvent->videoPlayer.onEvent.<Tag>`). Not done
+yet: the import of the images' `AHardwareBuffer`s into Vulkan (`VK_ANDROID_external_memory_android_hardware_buffer`, whose YUV
+formats need a sampler with a YCbCr conversion in the pipelines of `explicit`) or OpenGL ES (an `EGLImage` sampled as
+`GL_TEXTURE_EXTERNAL_OES`, which the shaders of `gles` do not have); every frame goes through the pixels, as the step's plan allows
+where the import is not offered. The emulator's GPU (SwiftShader behind gfxstream and ANGLE) could not have shown the import either.
+
+| Codec (container) | Linux: the GStreamer plugin | Web: Chromium 158 and Firefox 161 (Fedora 45, step 84.3) | Android: the emulator's image of API 37 (step 84.4) |
+|---|---|---|---|
+| H.264 (MP4), with AAC | `openh264dec` (gstreamer1-plugin-openh264) or `avdec_h264` (gstreamer1-plugin-libav); `qtdemux` (good) | both play it, at 320x240 and 1920x1080 | `c2.goldfish.h264.decoder`, at both sizes |
+| VP9 (WebM), with Opus | `vp9dec` (good) or `avdec_vp9` (libav); `matroskademux` (good); `opusdec` (base) | both play it, at both sizes | `c2.goldfish.vp9.decoder`, at both sizes |
+| AV1 (WebM), with Opus | `dav1ddec` or `av1dec` (bad); `matroskademux` (good); `opusdec` (base) | both play it, at both sizes | the software decoder; 1920x1080 with gaps of up to 1.4 s on the emulator's 4 cores |
+| MPEG-2 (MP4), no sound | not tested | not tested | no decoder: `VideoUnsupported`, `codec` `video/mpeg2` |
 
 The test videos (`internal/videotest`, made by `go generate ./video`, which runs `internal/videotest/gen` with `ffmpeg`): two seconds
 at 30 frames a second in which each frame is `fake.VideoFrame` of its number (so `fake.VideoFrameNumber` reads it from a screenshot,
 and every frame reads back after the compression), with a sine of 440 Hz, as H.264 in MP4 (libx264 and AAC), VP9 in WebM (libvpx-vp9
-and Opus) and AV1 in WebM (libsvtav1 and Opus), at 320x240 and 1920x1080, with a key frame every second: 272 KB in all, CC0, and
+and Opus) and AV1 in WebM (libsvtav1 and Opus), at 320x240 and 1920x1080, with a key frame every second, and from step 84.4 the
+320x240 video as MPEG-2 in MP4 without sound (`videotest.MPEG2`, `-mpeg2`, which only `go generate ./video` passes), a codec that the
+Android emulator has no decoder for: 393 KB in all, CC0, and
 the same bytes on every run. `videotest.Files` embeds them for the apps of the device and browser tests; `examples/video` has its
 own copy in `assets/`, made the same way.
 
@@ -5319,7 +5352,8 @@ one malloc arena as with many: its caches and the heap's fragments, not a pipeli
 and WebGL 2 (and one in Chromium with the 2D canvas renderer), reads back every frame that the renderer drew and runs
 `videotest.Script` on them, with the tolerance of Linux except the lag (a frame up to 6.5 frames behind the position: Firefox's
 WebGPU once drew a 1080p frame 5.5 behind at the start beside the other packages' browsers; within 400 ms of the clock, 15
-of a second's 30 drawn; 8 with the 2D canvas, which reads each frame back and draws on the CPU); the script reads the seek from the first drawn frame that changed and the end 300 ms after it, since
+of a second's 30 drawn; 8 with the 2D canvas, which reads each frame back and draws on the CPU; 6 with Firefox's WebGPU and a 1080p
+video, since headless Firefox composites in software and copies each 1080p frame through the CPU, and step 84.4 saw 8 to 14); the script reads the seek from the first drawn frame that changed and the end 300 ms after it, since
 WebGPU's read-back comes a frame or two later; `TestBrowserPlaysAVideoOfEachCodec` checks the table above (each video ready with its
 size and length, frames, and its position moving while it plays muted); `TestBrowserPlaysAVideoAfterAGesture` checks, with the
 browsers' default rules, that a play with sound is `VideoPlaybackFailed` with the reason of the gesture and that a muted video plays;
@@ -5328,5 +5362,16 @@ there, a server of another origin that does not allow the page) and that one tha
 element. The other tests give the browsers the setting of a user who allows autoplay (Chromium's `--autoplay-policy`, Firefox's
 `media.autoplay.default` through `webtest.FirefoxPrefsEnv`); the browsers reach no sound server. The renderers' unit tests copy a
 host frame in `explicit` (a device that copies, one that refuses the handle, one that cannot take one) and `gles` (copied, refused),
-and `video`'s tests register a player that keeps its frames. `-run PlaysAVideo` selects the tests of each platform's player (84.2
-to 84.5).
+and `video`'s tests register a player that keeps its frames. On Android (step 84.4, `glutter_android`; `examples/dev/videoplay`
+is the app, which plays a test video as an asset with the platform's player, runs `videotest.Script` on every frame that the engine
+reads back, and prints the lines into its log): `TestEmulatorPlaysAVideo` plays each test video with `vulkan` and `gles` on the AVD
+`glutter-37-audio` (which has audio hardware; its sound goes nowhere), with a surface of 320x240 (`GLUTTER_DEV_SURFACE_SIZE`, §24.13:
+the whole screen of 1080x2400 took the emulator's software GPU 100 to 180 ms a frame to read back, and about 450 ms to draw a frame
+that changes all of it), and checks it as Linux does, except that a frame may be 8 frames behind the position (`MediaPlayer`'s
+position runs from the start while its first new frame comes about 200 ms later) and that 12 of a second's 30 are drawn (the
+emulator's CPU decodes, converts and uploads a 1080p frame); the 1080p AV1 video is checked only for its numbers, its seek, its end
+and its loop, since the emulator's software AV1 decoder gives its frames with gaps of up to 1.4 s. `TestEmulatorPlaysAVideoOfACodecItHasNot`
+opens the MPEG-2 video: `VideoUnsupported` with the codec `video/mpeg2` and its route. The host tests of package `android` convert
+planes of YUV (black, white, gray, the red of BT.601 and of BT.709, padded and cropped planes of NV12, and planes too small for their
+strides), check what `Open` sends for each source, the events that reach the sink (and none after `Close`), and the route and the
+metadata of each error. `-run PlaysAVideo` selects the tests of each platform's player (84.2 to 84.5).

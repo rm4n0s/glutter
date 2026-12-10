@@ -106,6 +106,7 @@ public class GlutterActivity extends Activity {
   /** Makes the view and the text input that goes with it, and shows the view. */
   private void createView() {
     view = new GlutterView(this, systemUI);
+    fixSurfaceSize();
     textInput = new TextInput(view);
     backNavigation = new BackNavigation(this);
     spellCheck = new SpellCheck(this);
@@ -189,6 +190,32 @@ public class GlutterActivity extends Activity {
     if (hasFocus && spellCheck != null) {
       // The user may have turned the spell checker on or off in the settings.
       spellCheck.report();
+    }
+  }
+
+  /**
+   * The development hook {@code GLUTTER_DEV_SURFACE_SIZE} ("WIDTHxHEIGHT", an extra of the intent of
+   * an app that is not built for a store): the surface of the view has that size in pixels, and the
+   * system scales it to the view. The video tests of the emulator use it (step 84.4): their app
+   * reads back every frame, and a frame of the whole screen takes the emulator's software GPU 100 to
+   * 180 ms.
+   */
+  private void fixSurfaceSize() {
+    if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
+      return;
+    }
+    Intent intent = getIntent();
+    String size = intent == null ? null : intent.getStringExtra("GLUTTER_DEV_SURFACE_SIZE");
+    if (size == null) {
+      return;
+    }
+    String[] wh = size.split("x");
+    try {
+      if (wh.length == 2) {
+        view.getHolder().setFixedSize(Integer.parseInt(wh[0]), Integer.parseInt(wh[1]));
+      }
+    } catch (NumberFormatException e) {
+      android.util.Log.w("GlutterJava", "GLUTTER_DEV_SURFACE_SIZE is not WIDTHxHEIGHT: " + size);
     }
   }
 
@@ -295,12 +322,17 @@ public class GlutterActivity extends Activity {
    * and 15; {@link BackNavigation}), of accessibility (accessibility.go, 16 to 18; {@link
    * GlutterAccessibility}), of the spell checker (spellcheck.go, 24; {@link SpellCheck}), of the gamepads' rumble (gamepads.go, 28; {@link GamepadInput}) or of the desktop services (desktop.go, 19 to 23: a URI, the
    * notifications; {@link DesktopServices}), of the pointer capture (pointerlock.go, 27), of the permission to record (audio.go, 29
-   * and 30; {@link AudioPermission}) of the folders of the app (paths.go, 31; {@link AppFolders}) of the settings (prefs.go, 32 to 34; {@link Preferences}) or of the secret store (securestore.go, 35 to 38; {@link SecureStore}), done on the main thread. {@code bytes} is the
+   * and 30; {@link AudioPermission}) of the folders of the app (paths.go, 31; {@link AppFolders}) of the settings (prefs.go, 32 to 34; {@link Preferences}) or of the secret store (securestore.go, 35 to 38; {@link SecureStore}) or of the video players (video.go, 39 to 46; {@link VideoPlayers}), done on the main thread. {@code bytes} is the
    * operation's text as UTF-8, or, for the semantics update (16) and the notification (22), a binary
    * payload.
    */
   static void command(
       final int op, final long a, final long b, final long c, final long d, final byte[] bytes) {
+    if (op >= VideoPlayers.OP_OPEN && op <= VideoPlayers.OP_CLOSE) {
+      // The players have a thread of their own and need no activity.
+      VideoPlayers.command(appContext, op, a, b, bytes);
+      return;
+    }
     final boolean desktop = op >= DesktopServices.OP_OPEN && op <= DesktopServices.OP_CANCEL;
     final boolean audioPermission = op == AudioPermission.OP_STATUS || op == AudioPermission.OP_REQUEST;
     final boolean folders = op == AppFolders.OP_FOLDERS;

@@ -8371,3 +8371,52 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Deviations and follow-ups:**
   - Flutter's web player shows its element as a platform view. Here the element is not seen and its frames are drawn as a texture layer, so the widget and the layer are the same on every platform (SPEC §12.10).
   - The codec of a `VideoUnsupported` on the web is the MIME type of the source, since the browser does not name the codec.
+
+## 84.4 Video on Android
+
+- **Date:** 2026-12-10
+- **Branch:** `feat/step-84.4-video-android`, merged into `main` by a fast-forward and tagged `step-84.4`.
+- **Summary:** a video plays on Android with Vulkan and OpenGL ES. Each player is the system's `MediaPlayer`, which decodes and plays the sound, with its picture going into an `ImageReader` whose images Go converts into frames. SPEC §34.3 (Android's paragraph and its column of the table of codecs), §34.5, §24.13 and §12.10 have it.
+  - **The Java side** (`VideoPlayers.java`; `classes.dex` made again):
+    - Operations 39 to 46 of the activity's command call (open, play, pause, seek, loop, volume, speed, close). They run on a thread of their own, in order, without an activity. The events come back in `Native.videoEvent`.
+    - An asset plays from its bytes (a `MediaDataSource`), a URL through `MediaPlayer`'s HTTP with its headers, and a file by its path. Go refuses a relative path or a missing file at `Open`.
+    - First a `MediaExtractor` reads the tracks. Each needs a decoder of the phone (`MediaCodecList.findDecoderForFormat`): `MediaPlayer` would fail only at the start, and without naming the codec. The video track gives the size, the rotation and the frame rate.
+    - The picture goes to an `ImageReader` of `YUV_420_888`. Each image comes to Go in `Native.videoFrame` with its planes, their strides and the crop rectangle; its position is `getCurrentPosition`.
+    - After the preparation a seek shows the first frame, because `MediaPlayer` shows no picture before the start.
+    - `SEEK_CLOSEST` shows the first frame at or after its time. So a seek goes back to the start of the frame that its time falls in, as ExoPlayer's exact seek of Flutter's player does. The frame rate comes from the track, or, for WebM, from the smallest step between the times of its first 16 samples.
+    - A speed is set at the start, since `PlaybackParams` would start a paused player.
+  - **The Go side** (`internal/platform/android/video.go`, `videoframe.go`; `processVideo` of `backends_android.go`):
+    - `android.Video` and its players, kept in a table of the bridge that the events find by number. `Position` is that of the last frame, pause, seek or end.
+    - `yuvPlanes.rgba` converts the planes into a new RGBA `ui.Image` before the JNI call returns: limited range, BT.601 below 720 lines and BT.709 from there.
+    - The errors:
+      - a track without a decoder is `VideoUnsupported` with its MIME type as `codec`;
+      - a source that the extractor cannot read is `VideoOpenFailed` with the Java exception;
+      - `MediaPlayer`'s errors are `VideoOpenFailed` before it is prepared and `VideoPlaybackFailed` after, with `what`, `extra` and a `reason` named from them.
+      - Routes: `goVideoEvent->bridge.videoEvent->videoPlayer.onEvent.<Tag>`.
+  - **The test video of a missing codec:** `videotest.MPEG2`, the 320x240 video as MPEG-2 in MP4 without sound. `internal/videotest/gen -mpeg2` makes it, and only `go generate ./video` passes the flag, so `examples/video/assets` does not get it. The emulator has no MPEG-2 decoder; its image of API 37 has AV1.
+  - **A development hook:** `GLUTTER_DEV_SURFACE_SIZE` (an intent extra, honored only by an app that is not built for a store) gives the view's surface a fixed size (§24.13).
+  - **`examples/dev/videoplay`:** the app of the device tests. It plays a test video as an asset with the platform's player, draws it at 320x240 at most, runs `videotest.Script` on every frame that the engine reads back, and prints the lines. With `GLUTTER_VIDEOPLAY_TRACE=1` it also prints when each frame comes and is drawn.
+  - **A fix of WebGPU's read-back (found by this step's browser run):** when `mapAsync` resolved but the buffer was no longer mapped when its function ran (the device destroyed in between), `getMappedRange` threw, which reached Go as a panic in `Provider.onMapped` and stopped the app. The helper script now takes the mapped range itself, catches the throw and ends the read with `WebGPUReadFailed`; `onMapped` gets the range.
+  - **Other:** CLAUDE.md has the command and the layout. `docs/MANUAL-CHECKS.md` § 84.4 has the real phone's check.
+- **Tests:**
+  - The emulator (`glutter_android`, `-run PlaysAVideo`, the AVD `glutter-37-audio`):
+    - `TestEmulatorPlaysAVideo`: each test video with `vulkan` and `gles`, 12 cases, all passing. It checks as on Linux: the numbers follow the position and the clock, a seek lands on frame 45, the end shows frame 59, and the loop starts again. The surface is 320x240.
+    - Two bounds differ from Linux. A frame may be 8 frames behind the position, because `MediaPlayer`'s position runs from the start while its first new frame comes about 200 ms later. And 12 of a second's 30 are drawn, against 15.
+    - The 1080p AV1 video is checked only for its numbers, its seek, its end and its loop.
+    - `TestEmulatorPlaysAVideoOfACodecItHasNot`: the MPEG-2 video is `VideoUnsupported` with the codec `video/mpeg2` and its route.
+  - The host tests of package `android`:
+    - The conversion: black, white, gray, the red of BT.601 and of BT.709, padded and cropped NV12 planes, and planes too small for their strides.
+    - What `Open` sends for an asset, a URL with headers and a file; nothing after `Close`.
+    - The events that reach the sink, in order, and none after `Close`. The route and the metadata of five errors, and of `Open`'s two.
+  - `webgpu` `TestReadBackOfABufferThatIsNoLongerMapped` (under Node): a buffer whose `mapAsync` resolves and whose `getMappedRange` throws ends the read with `WebGPUReadFailed` and its route; it panicked before the fix.
+  - The browser's `TestBrowserPlaysAVideo` asks Firefox's WebGPU with a 1080p video for 6 drawn frames of a second's 30, not 15 (SPEC §34.5): headless Firefox composites in software and refuses the decoder's dma-buf frames, so each 1080p frame goes through the CPU and the page draws in bursts with gaps of 60 to 70 ms. Ten runs drew 8 to 14, on `main` as on this branch.
+- **Checks:** every Definition-of-done check passes: gofmt, vet, lint, apicheck, errcheck, uintptrcheck, the race tests in both modes, the cgo-free build and tests, the wasm build, vet and tests in both modes, the Android check, the Windows builds, vet, the four lints and the Wine unit tests in both modes. The emulator's 13 video tests pass (`-run PlaysAVideo`, `glutter-37-audio`). The browser tests pass: the full run's one failure was the Firefox 1080p frame count above, and a later run of the video tests showed the read-back panic; after both fixes the video tests passed twice in a row, and `internal/gpu/webgpu`'s browser tests and the wasm tests in both modes passed again. `GOOS=js golangci-lint run`, which is not a check of the Definition of done, reports `Platform.lockListeners` of `pointerlock_js.go` as unused; this step does not touch that file.
+- **Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 84.4: `examples/video` and each test video on a real phone, with Vulkan and OpenGL ES (not yet recorded).
+- **Deviations and follow-ups:**
+  - Flutter's Android player is ExoPlayer into a texture of the engine. Here it is `MediaPlayer`, because ExoPlayer is a library outside Android (SPEC §12.10).
+  - **Not done:** the import of the images' `AHardwareBuffer`s into Vulkan or OpenGL ES. Every frame is converted on the CPU and uploaded, which the step's plan allows where the import is not offered.
+    - In Vulkan, the YUV formats would need a sampler with a YCbCr conversion in `explicit`'s pipelines. In OpenGL ES, an external image would need `samplerExternalOES` shaders in `gles`.
+    - The emulator's GPU (SwiftShader behind gfxstream and ANGLE) could not have tested it. A later step can add it with a real phone to test on.
+  - What the emulator showed:
+    - On the whole 1080x2400 screen, reading a frame back took 100 to 180 ms, and drawing a frame that changes all of it about 450 ms. Hence the 320x240 surface.
+    - The software AV1 decoder gives 1080p frames with gaps of up to 1.4 s on the AVD's 4 cores: 32 frames in 10 s of playback.

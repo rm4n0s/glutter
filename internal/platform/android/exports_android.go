@@ -5,7 +5,10 @@ package android
 */
 import "C"
 
-import "unsafe"
+import (
+	"time"
+	"unsafe"
+)
 
 // The entry points the JNI stubs of jni_android.c call, on a thread of Android (the main
 // thread). Each copies its values out and hands them to the bridge, which queues them for the UI
@@ -158,4 +161,20 @@ func goPadKey(device, down, keyCode C.int, eventTime C.longlong) {
 //export goPadMotion
 func goPadMotion(device C.int, vals *C.float, n C.int, eventTime C.longlong) {
 	process.padMotion(int(device), unsafe.Slice((*float32)(unsafe.Pointer(vals)), int(n)), int64(eventTime))
+}
+
+//export goVideoEvent
+func goVideoEvent(player, kind C.int, a, b, c C.longlong, utf8 *C.char, n C.int) {
+	process.videoEvent(int(player), int(kind), int64(a), int64(b), int64(c), C.GoStringN(utf8, n))
+}
+
+//export goVideoFrame
+func goVideoFrame(player C.int, pos C.longlong, w, h, cropLeft, cropTop C.int, y unsafe.Pointer, ny C.longlong, yRow, yPix C.int,
+	u unsafe.Pointer, nu C.longlong, v unsafe.Pointer, nv C.longlong, uvRow, uvPix C.int) {
+	// The planes are the image's: the frame is converted into Go memory before the call returns.
+	process.videoFrame(int(player), time.Duration(pos)*time.Millisecond, yuvPlanes{
+		Width: int(w), Height: int(h), CropLeft: int(cropLeft), CropTop: int(cropTop),
+		Y: unsafe.Slice((*byte)(y), int(ny)), YRow: int(yRow), YPix: int(yPix),
+		U: unsafe.Slice((*byte)(u), int(nu)), V: unsafe.Slice((*byte)(v), int(nv)), UVRow: int(uvRow), UVPix: int(uvPix),
+	})
 }
