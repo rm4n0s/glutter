@@ -2274,6 +2274,7 @@ Flutter's `assert` checks become checks that exist only in debug builds (`founda
 | path_provider's functions that may give `null` (`getDownloadsDirectory`, `getExternalStorageDirectory`, `getExternalCacheDirectories`) | `pathprovider` fails with `PathUnavailable` for a folder the platform has not | a Go path has no `null`; one error for every missing folder (step 80.1) |
 | `SharedPreferencesAsync` keeps a key as it is on Linux, Windows and the web (only the older `SharedPreferences` class and Android's legacy store prefix it with `flutter.`) | `prefs` keeps every key with the prefix `flutter.` on every platform, in the store of the older class | most Flutter apps keep their settings with the older class, so its keys are the ones an app ported from Flutter finds, and one key is stored the same way everywhere (step 80.2) |
 | `SharedPreferencesAsync.getDouble` of a value stored as an integer throws a type error (natively) | `GetDouble` reads an integer as a double; any other type that is not the one asked for is no value (`ok` false), not an error | the web's JSON writes the double 1.0 as 1 (dart2js has one number type) (step 80.2) |
+| `path_provider_foundation` and `shared_preferences_foundation` assume a bundled app: without a bundle ID the folders get no suffix and the settings go to the standard defaults of the process | on macOS a program without a bundle ID (`go run`) names its support and cache folders after the app's ID (`RunAppOpts.AppID`) and keeps its settings in the `NSUserDefaults` suite of that ID; without either, the folders get no suffix and the settings are the domain of the program's name | a Go program runs unbundled while it is developed, and two such programs would share one folder (step 85.1) |
 | `SharedPreferencesWithCache` on a key outside its allow list throws `ArgumentError` | it panics with the tag `PrefsKeyNotAllowed` | a programmer error (§14) |
 | `FlutterSecureStorage.read` returns `null` for a key without a value | `securestorage.SecureStorage.Read` returns the value, `ok` false and no error | a Go string has no `null` (step 81.1) |
 | `flutter_secure_storage` keeps the values of an app in a format of its own on each platform (one encrypted JSON blob in libsecret on Linux, files encrypted with DPAPI on Windows) | `securestorage` keeps one item for each value in the system's store, used the standard way, and adds credentials (a service, a username and a password); `ReadAll` and `DeleteAll` touch the values and not the credentials | the owner's choice of 2026-12-08 (M81): the system's own tools show the items, and the plugin's formats change between its versions |
@@ -4959,16 +4960,16 @@ temporary folder of the test) and `pathprovider.ForApp(appID)` (the same without
 `*Provider` whose methods take a `ctx` and may block. The platform side is `internal/platform.Paths` (`Folder(ctx, f)`), one for
 each platform, chosen by `processPaths` in the engine's `backends_<goos>.go`.
 
-| Method | Linux (`internal/platform/linux/xdgpaths`) | Windows (`internal/platform/windows/winpaths`) | Android (`AppFolders.java`, operation 31) | The web |
-|---|---|---|---|---|
-| `TemporaryDirectory` | `$TMPDIR`, else `/tmp` | `GetTempPath2` (`os.TempDir`), made | `getCacheDir` | — |
-| `ApplicationSupportDirectory` | `$XDG_DATA_HOME/<id>`, made | RoamingAppData`\<company>\<product>`, made | `getFilesDir` | — |
-| `ApplicationDocumentsDirectory` | `XDG_DOCUMENTS_DIR` of `user-dirs.dirs`, else `$HOME` | Documents | `getDir("flutter")` | — |
-| `ApplicationCacheDirectory` | `$XDG_CACHE_HOME/<id>`, made | LocalAppData`\<company>\<product>`, made | `getCacheDir` | — |
-| `DownloadsDirectory` | `XDG_DOWNLOAD_DIR`, else `$HOME` | Downloads | the first `getExternalFilesDirs(DIRECTORY_DOWNLOADS)` | — |
-| `ExternalStorageDirectory` | — | — | `getExternalFilesDir(null)` | — |
-| `ExternalCacheDirectories` | — | — | `getExternalCacheDirs` (one a volume) | — |
-| `LibraryDirectory` | — | — | — | — |
+| Method | Linux (`internal/platform/linux/xdgpaths`) | Windows (`internal/platform/windows/winpaths`) | Android (`AppFolders.java`, operation 31) | macOS, iOS (`internal/platform/darwin/nspaths`) | The web |
+|---|---|---|---|---|---|
+| `TemporaryDirectory` | `$TMPDIR`, else `/tmp` | `GetTempPath2` (`os.TempDir`), made | `getCacheDir` | `NSCachesDirectory` (macOS: `/<id>`), made | — |
+| `ApplicationSupportDirectory` | `$XDG_DATA_HOME/<id>`, made | RoamingAppData`\<company>\<product>`, made | `getFilesDir` | `NSApplicationSupportDirectory` (macOS: `/<id>`), made | — |
+| `ApplicationDocumentsDirectory` | `XDG_DOCUMENTS_DIR` of `user-dirs.dirs`, else `$HOME` | Documents | `getDir("flutter")` | `NSDocumentDirectory` | — |
+| `ApplicationCacheDirectory` | `$XDG_CACHE_HOME/<id>`, made | LocalAppData`\<company>\<product>`, made | `getCacheDir` | `NSCachesDirectory` (macOS: `/<id>`), made | — |
+| `DownloadsDirectory` | `XDG_DOWNLOAD_DIR`, else `$HOME` | Downloads | the first `getExternalFilesDirs(DIRECTORY_DOWNLOADS)` | `NSDownloadsDirectory` | — |
+| `ExternalStorageDirectory` | — | — | `getExternalFilesDir(null)` | — | — |
+| `ExternalCacheDirectories` | — | — | `getExternalCacheDirs` (one a volume) | — | — |
+| `LibraryDirectory` | — | — | — | `NSLibraryDirectory` | — |
 
 - **Linux.** An XDG variable that is not an absolute path is ignored (the XDG Base Directory specification), and `$HOME/.local/share`,
   `$HOME/.cache` or `$HOME/.config` is used. `<id>` is the app's ID (`RunAppOpts.AppID`), else the program's name; a folder named after
@@ -4980,7 +4981,11 @@ each platform, chosen by `processPaths` in the engine's `backends_<goos>.go`.
   else the program's name. A folder longer than `MAX_PATH` is not made.
 - **Android.** The Java side answers with every folder at once, through `Native.desktopResult`, on the main thread and without an
   activity; a folder of shared storage that is not mounted is `PathUnavailable`.
-- **macOS and iOS** answer `PathUnavailable` until M85 (`NSFileManager`, with the bundle ID).
+- **macOS and iOS** (step 85.1). `NSFileManager`'s `URLsForDirectory:inDomains:` in the user's domain (`nspaths.System`; the rules are
+  plain Go, tested anywhere), as `path_provider_foundation` asks it. On macOS the support and cache folders get the bundle ID after
+  them, as the plugin's; an unbundled program (`go run`) has none, and gets the app's ID instead, else no suffix (§12.10). On iOS the
+  folders are those of the app's container, with nothing after them. The temporary folder is the caches folder, as the plugin's
+  (not `NSTemporaryDirectory`), and is made, as the other two of the app's folders. The external folders are `PathUnavailable`.
 
 Errors: `PathUnavailable` (`platform.TagPathUnavailable`, re-exported by `pathprovider`; the metadata `folder` and `platform`) for a
 folder that the platform has not, in the place of the plugin's `null` or `MissingPlatformDirectoryException` (§12.10), and
@@ -5001,7 +5006,7 @@ JSON writes 1.0 as 1). The platform side is `internal/platform.Prefs` (`All`, `S
 | Linux, Windows | `shared_preferences.json` in `ApplicationSupportDirectory` (`internal/prefsfile`) | a JSON object, each value as Dart's `json.encode` writes it (`internal/prefsjson`: a double keeps its fraction or exponent) |
 | Android | the `SharedPreferences` `FlutterSharedPreferences` (`Preferences.java`, operations 32 to 34, on a thread of its own) | `shared_preferences_android`'s: a long, a boolean, a double as a string behind `DOUBLE_PREFIX`, a list as JSON behind `JSON_LIST_PREFIX`; read also: the older serialized lists, a `BigInteger`, an `int`, a `Float`, a `Set` |
 | the web | `localStorage` (`web.SettingsStore`) | each value as JSON |
-| macOS, iOS | none until M85 (`NSUserDefaults`) | |
+| macOS, iOS | `NSUserDefaults` (`internal/platform/darwin/userdefaults`): the standard defaults, read through `persistentDomainForName:` of the bundle ID | `shared_preferences_foundation`'s: a boolean, an integer and a double as `NSNumber`s (told apart with `CFBooleanGetTypeID` and `CFNumberIsFloatType`), a string, a list as an array of strings |
 
 - **The prefix.** Every key is stored as `flutter.<key>`, as the `SharedPreferences` class stores it, on every platform (D42, §12.10).
   A stored key without the prefix is not a setting of the app.
@@ -5012,6 +5017,9 @@ JSON writes 1.0 as 1). The platform side is `internal/platform.Prefs` (`All`, `S
   write in turn without a lock, as `shared_preferences` does: a write between another's read and rename is lost.
 - **Android** refuses a string that starts with one of `shared_preferences_android`'s prefixes, as that plugin does
   (`PrefsWriteFailed`).
+- **macOS and iOS** (step 85.1). The app's settings are the domain of its bundle ID, as the plugin reads them, so that keys that
+  another part of the app wrote (`other` above) are not settings; an unbundled program keeps them in the suite of the app's ID
+  (`initWithSuiteName:`), else in the domain of the program's name (§12.10). An array with a value that is not a string is skipped.
 - **The web.** `window.localStorage` is read with `Reflect.get`, a call: a browser with storage turned off throws from its getter, and
   syscall/js catches an exception only in a call. A refusal (private mode, storage off, a full quota) is `PrefsUnavailable`.
 
@@ -5023,7 +5031,10 @@ Errors: `PrefsUnavailable`, `PrefsCorrupt` and `PrefsWriteFailed` (`platform.Tag
 fake host (`internal/renderhost`). The platforms' tests are selected by `-run PathProviderFolders` and `-run Prefs`:
 `TestWinePathProviderFolders` and `TestWinePrefsKeepAcrossARestart` (Wine, the test prefix), `TestAndroidPathProviderFolders` and
 `TestAndroidPrefsKeepAcrossARestart` (the emulator, Android 8 and 16; a `FlutterSharedPreferences.xml` with the plugin's encodings is
-read), `TestBrowserPrefs` and `TestBrowserPrefsRefused` (Chromium and Firefox), and under Node every folder is `PathUnavailable`. The
+read), `TestBrowserPrefs` and `TestBrowserPrefsRefused` (Chromium and Firefox), `TestMacOSPathProviderFolders` and
+`TestMacOSPrefsKeepAcrossARestart` (`./examples`, `glutter_display`; the settings of a Flutter app written with the `defaults` tool,
+and read back with its types), `TestIOSPathProviderFolders` and `TestIOSPrefsKeepAcrossARestart` (`./internal/iostest`, the Simulator;
+a property list in the app's container written before the first start), and under Node every folder is `PathUnavailable`. The
 real devices are `docs/MANUAL-CHECKS.md` § 80.3.
 
 ## 33. Secrets and passwords (`securestorage`, 1.25)

@@ -27,7 +27,10 @@ type funcs struct {
 	stringGetLength       func(Ref) int64
 	stringGetBytes        func(s Ref, r Range, encoding uint32, lossByte uint8, isExternal bool, buf unsafe.Pointer, maxBuf int64, used *int64) int64
 
-	numberCreate func(alloc Ref, typ int64, value unsafe.Pointer) Ref
+	numberCreate      func(alloc Ref, typ int64, value unsafe.Pointer) Ref
+	numberIsFloatType func(Ref) bool
+	getTypeID         func(Ref) uint64
+	booleanGetTypeID  func() uint64
 
 	dictionaryCreate   func(alloc Ref, keys, values unsafe.Pointer, n int64, keyCB, valueCB uintptr) Ref
 	dictionaryGetValue func(d, key Ref) Ref
@@ -67,7 +70,8 @@ var table = sync.OnceValue(func() *funcs {
 		{&f.retain, "CFRetain"}, {&f.release, "CFRelease"},
 		{&f.stringCreateWithBytes, "CFStringCreateWithBytes"}, {&f.stringGetLength, "CFStringGetLength"},
 		{&f.stringGetBytes, "CFStringGetBytes"},
-		{&f.numberCreate, "CFNumberCreate"},
+		{&f.numberCreate, "CFNumberCreate"}, {&f.numberIsFloatType, "CFNumberIsFloatType"},
+		{&f.getTypeID, "CFGetTypeID"}, {&f.booleanGetTypeID, "CFBooleanGetTypeID"},
 		{&f.dictionaryCreate, "CFDictionaryCreate"}, {&f.dictionaryGetValue, "CFDictionaryGetValue"},
 		{&f.dictionaryGetCount, "CFDictionaryGetCount"},
 		{&f.runLoopGetMain, "CFRunLoopGetMain"}, {&f.runLoopGetCurrent, "CFRunLoopGetCurrent"},
@@ -118,6 +122,22 @@ const kCFNumberSInt64Type = 4
 func NewNumber(v int64) Ref {
 	return table().numberCreate(0, kCFNumberSInt64Type, unsafe.Pointer(&v))
 }
+
+// IsBoolean says whether the object is a CFBoolean (an NSNumber made from a bool: kCFBooleanTrue or kCFBooleanFalse). 0 is not.
+//
+// Flutter: no counterpart
+func IsBoolean(r Ref) bool {
+	if r == 0 {
+		return false
+	}
+	t := table()
+	return t.getTypeID(r) == t.booleanGetTypeID()
+}
+
+// NumberIsFloat says whether the CFNumber (an NSNumber) holds a floating point value (CFNumberIsFloatType).
+//
+// Flutter: no counterpart
+func NumberIsFloat(r Ref) bool { return r != 0 && table().numberIsFloatType(r) }
 
 // Retain adds a reference to the object and returns it. 0 stays 0.
 //

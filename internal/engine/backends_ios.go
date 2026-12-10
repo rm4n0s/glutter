@@ -16,6 +16,8 @@ import (
 	"github.com/rm4n0s/glutter/internal/netget"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/darwin"
+	"github.com/rm4n0s/glutter/internal/platform/darwin/nspaths"
+	"github.com/rm4n0s/glutter/internal/platform/darwin/userdefaults"
 	"github.com/rm4n0s/glutter/internal/platform/ios"
 	"github.com/rm4n0s/glutter/internal/text"
 	"github.com/rm4n0s/glutter/internal/text/darwinfonts"
@@ -117,11 +119,12 @@ func defaultShaderCacheDir(getenv func(string) string) string {
 // Flutter: no counterpart
 func SystemFontMapper() text.FileMapper { return nil }
 
-// processPaths is the folders service of an iOS app: none yet (step 80.1). TODO(step 85.1): NSFileManager's folders.
-func processPaths(string) platform.Paths { return platform.UnavailablePaths{Name: "ios"} }
+// processPaths is the folders service of the app: NSFileManager's folders of the user domain, as path_provider_foundation has
+// them (step 85.1).
+func processPaths(appID string) platform.Paths { return nspaths.New(appID, false) }
 
-// processPrefs is the settings store of an iOS app: none yet (step 80.2). TODO(step 85.1): NSUserDefaults.
-func processPrefs(string) platform.Prefs { return platform.UnavailablePrefs{Name: "ios"} }
+// processPrefs is the settings store of the app: NSUserDefaults, as shared_preferences_foundation keeps it (step 85.1).
+func processPrefs(appID string) platform.Prefs { return userdefaults.New(appID, "ios") }
 
 // processSecrets is the secret store of an iOS app: none yet (step 81.1). TODO(step 86.1): the Keychain.
 func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "ios"} }

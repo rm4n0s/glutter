@@ -11,6 +11,10 @@
 //
 // ExternalCacheDirectories logs one line for each folder, or one line with an empty path when there is none.
 //
+// GLUTTER_PATHS_PROBE=own writes the probe file only into the app's own folders (temporary, applicationSupport, applicationCache)
+// and logs writable=false for the others: on macOS (step 85.1) the documents and downloads folders are the user's, and a write
+// there may make the system ask the user for access.
+//
 // Run it on a device or the emulator with:
 //
 //	go run ./cmd/glutter-android run ./examples/dev/android-paths
@@ -99,7 +103,7 @@ func (s *pageState) InitState() {
 				dirs = []string{""}
 			}
 			for _, dir := range dirs {
-				writable := dir != "" && canWrite(dir)
+				writable := dir != "" && probe(f.name) && canWrite(dir)
 				slog.Info("paths", "folder", f.name, "path", dir, "err", tagOf(err), "writable", writable)
 				lines = append(lines, f.name+": "+dir)
 			}
@@ -109,6 +113,15 @@ func (s *pageState) InitState() {
 	}, func(error) {
 		s.SetState(func() { s.found = lines })
 	})
+}
+
+// probe says whether the app writes its probe file into the folder: always, or with GLUTTER_PATHS_PROBE=own only into its own
+// folders.
+func probe(folder string) bool {
+	if os.Getenv("GLUTTER_PATHS_PROBE") != "own" {
+		return true
+	}
+	return folder == "temporary" || folder == "applicationSupport" || folder == "applicationCache"
 }
 
 // canWrite writes a file into the folder and removes it.
