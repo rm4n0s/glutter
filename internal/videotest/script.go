@@ -196,6 +196,9 @@ type Tolerance struct {
 	EarlyMs, LateMs float64
 	// MinDistinct is the fewest frames of the video that a second of playback draws.
 	MinDistinct int
+	// EndShort is how many frames before the last one the end may show: 0, except under Wine, whose media engine ends a video
+	// without showing its last frame (step 84.5).
+	EndShort int
 }
 
 // Problems reads the lines of a Script and says what is wrong: while playing every drawn frame shows a number, the numbers
@@ -256,7 +259,7 @@ func Problems(lines []string, tol Tolerance) []string {
 	if seek != 45 {
 		out = append(out, fmt.Sprintf("after the seek to frame 45 the window shows %d", seek))
 	}
-	if end != Frames-1 {
+	if end < Frames-1-tol.EndShort || end > Frames-1 {
 		out = append(out, fmt.Sprintf("at the end the window shows %d, want %d", end, Frames-1))
 	}
 	if !looped {

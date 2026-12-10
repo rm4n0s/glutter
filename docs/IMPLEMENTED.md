@@ -8420,3 +8420,70 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - What the emulator showed:
     - On the whole 1080x2400 screen, reading a frame back took 100 to 180 ms, and drawing a frame that changes all of it about 450 ms. Hence the 320x240 surface.
     - The software AV1 decoder gives 1080p frames with gaps of up to 1.4 s on the AVD's 4 cores: 32 frames in 10 s of playback.
+
+## 84.5 Video on Windows
+
+- **Date:** 2026-12-10
+- **Branch:** `feat/step-84.5-video-windows`, merged into `main` by a fast-forward and tagged `step-84.5`.
+- **Summary:** a video plays on Windows. Each player is Media Foundation's media engine (`IMFMediaEngine`) in frame-server mode, which decodes and plays the sound. Each new frame is copied into a bitmap of the imaging component and from there into a `ui.Image`, which Direct3D 12 (or another renderer) uploads. SPEC §34.3 (Windows's paragraph and its column of the table of codecs), §34.5, §25.2, §6.3 rule 13 and §12.10 have it.
+  - **`internal/platform/windows/mfvideo`** (`processVideo` of `backends_windows.go`):
+    - **The logic** is plain Go over an `engine` and a `system` (`video.go`), so the host tests drive it with a scripted engine. Media Foundation's are `engine_windows.go` and `notify_windows.go`.
+    - **The engine:** the attributes give it a callback (`IMFMediaEngineNotify`, a COM object made in Go whose interface type is made once for the process) and the output format `DXGI_FORMAT_B8G8R8A8_UNORM`, with no window and no DXGI manager.
+    - **The thread:** a goroutine of each player, locked to a thread in COM's multithreaded apartment, makes the engine, runs the commands and reads the events, which the callback queues from Media Foundation's threads. Every 4 ms it asks for a frame (`OnVideoStreamTick`; the engine tells of none).
+    - **A frame** goes through `TransferVideoFrame` into an `IWICBitmap` of 32-bit BGRA, made again when the size changes. It is copied into a new RGBA `ui.Image`. A later step may share a Direct3D 11 texture of the engine with Direct3D 12 without the copy.
+    - **Sources:**
+      - an asset through `SHCreateMemStream` and `MFCreateMFByteStreamOnStream` into `IMFMediaEngineEx::SetSourceFromByteStream`, with a name that has the asset's extension;
+      - a file by its file URL, refused at `Open` when its path is relative or the file is not there;
+      - a URL as it is. The engine cannot send its headers (§12.10).
+    - **The `double`s:** `SetCurrentTime`, `SetVolume` and `SetPlaybackRate` take one, which `syscall.SyscallN` does not pass on arm64, so they go through the shim in assembly that `uia/callshim` already had. The length is the end of `GetSeekable`'s range, written through a pointer.
+    - **The position and the frames:**
+      - The position is the time of the last frame, seek or end.
+      - The frames that the engine gives during a seek are dropped until it says `SEEKED`.
+      - At the end the player pauses the engine, keeps the length as its position and says `Ended`.
+    - **A paused player shows the frame of its position.** Windows's engine gives it by itself. Wine's gives none for a seek while it is paused, and says the frame it shows again and again; a time said before is not a new frame.
+      - So a paused player with no frame 150 ms after the metadata or a seek plays the engine muted and seeks again (Wine plays from where it was before a slow paused seek, at 1080p).
+      - It pauses on the first frame whose time is from 50 ms before the position to 250 ms after it, holds the frames after that pause until the next play or seek, and gives up after 1.5 s.
+    - **Media Foundation** is started once for the process (`sync.OnceValue`). `MFShutdown` waits for the pending work of every engine, and under Wine it waited for good for an engine shut down while it loaded.
+    - **The errors:**
+      - No Media Foundation (an N edition without the Media Feature Pack), or no media engine, is `VideoUnsupported` with `install`.
+      - A source refused at once is `VideoOpenFailed`.
+      - The engine's error event before the metadata is `VideoUnsupported` for a source it cannot play or an encrypted one (`codec` "": the engine does not name it), else `VideoOpenFailed`; after the metadata it is `VideoPlaybackFailed`. Each has `code`, `hresult` and a `reason`.
+      - For a URL that fails before its metadata, the server is asked with `HEAD` (with the source's headers): one that does not answer, or answers with an error status, is `VideoOpenFailed` with that reason.
+      - Routes: `player.run->player.onEvent.<Tag>` and `player.run->mfSystem.open.<Tag>`.
+  - **`win32`:**
+    - `consts_media.go`: the IDs, the vtable indexes, the events, the errors and the numbers of Media Foundation and of the imaging component.
+    - `media_windows.go`: `MFStartup`, `MFCreateAttributes`, `MFCreateByteStreamOnStream`, `SHCreateMemStream` and `CoInitializeExHR`. Each returns its HRESULT, as `CoCreateInstanceHR` does, so that the player tags its own errors.
+    - The mirror `WICRect`.
+  - **`videotest.Tolerance.EndShort`:** the frames before the last that the end may show. It is 1 under Wine, whose media engine ends a video without showing its last frame.
+  - **What Wine 11.22 does:** its media engine plays through the host's GStreamer, and it plays every test video, MPEG-2 too. Its two differences from Windows are written in the SPEC table and allowed for in the tests:
+    - an MP4's frame times ignore the file's edit list: two frames late for the H.264 videos, one for the MPEG-2 video;
+    - the last frame is not shown.
+  - **Other:** CLAUDE.md has the commands and the layout. `uia/callshim`'s doc says the video player uses it. `docs/MANUAL-CHECKS.md` § 84.5 has the check on a Windows PC and on Windows on Arm.
+- **Tests:**
+  - The host tests of `mfvideo`, with a scripted engine:
+    - `Ready`, the whole asset loaded, the first frame, the frames and their times as the position;
+    - a seek's frames dropped until it is done, and the end;
+    - what the app asked before the metadata, and the buffering;
+    - an engine that says its frame again and again;
+    - the step of a paused seek: a frame from before it dropped, and the frames after its pause held;
+    - the route and the metadata of each error, and the server of a URL asked with its headers (a local server: an error status, no server, one that answers);
+    - the errors of `Open`, and the BGRA copy.
+  - Inside Wine (`glutter_wine`, under `scripts/headless-audio.sh`, without which they skip):
+    - `TestWinePlaysAVideo`: each test video and the MPEG-2 one as an asset. The size and the length, the first frame before `Play`, 12 frames in 0.8 s with the numbers of their times (less the first frame's offset, 0 except for an MP4), within 400 ms of the clock. Three seeks while paused that land on their frame and give nothing more, the end, and the loop.
+    - `TestWinePlaysAVideoFromAFile`: a path with a space.
+    - `TestWinePlaysAVideoThatIsNoVideo`: bytes that are no video give `VideoUnsupported`, and a refused URL `VideoOpenFailed`, with their routes.
+    - `TestWinePlayersLeaveNothing`: ten players, most closed at once while they load; every engine is released and every callback freed.
+  - `TestWinePlaysAVideoInAnApp` (host side): `examples/dev/videoplay` built for Windows runs `videotest.Script` on each test video with `d3d12` (vkd3d on lavapipe) and `soft`. The tolerance is Linux's except the lag (7 frames: an MP4's two) and `EndShort` 1.
+  - `videotest` `TestProblems` (new): a good run, an end short of the last frame with and without `EndShort`, a seek elsewhere, a loop that did not start again.
+  - The layout test checks `WICRect`, the vtables of the eight interfaces, and the constants against mingw-w64's headers.
+- **Checks:** every Definition-of-done check passes: gofmt, vet, lint, apicheck, errcheck, uintptrcheck, the race tests in both modes, the cgo-free build and tests, the wasm build, vet and tests in both modes, the Android check, the Windows builds, vet, the four lints and the Wine unit tests in both modes. The Wine tests of `mfvideo` pass inside Wine (`-run PlaysAVideo` and `TestWinePlayersLeaveNothing`, twice), and the host side's `TestWinePlaysAVideoInAnApp` passes its 12 cases run alone. One earlier run of it, beside a run of the lint, failed `soft` with the 1080p AV1 video (frames up to 1.1 s late on a loaded CPU); three runs of that case alone passed. The browser tests and the emulator's were not run again: this step changes nothing that they build.
+- **Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` § 84.5: `examples/video` and each test video on a Windows PC, with Direct3D 12 and the software renderer, and Windows on Arm (not yet recorded).
+- **Deviations and follow-ups:**
+  - `httpHeaders` are not sent with a network video on Windows, only with the `HEAD` that asks why a URL did not open (§12.10). A later step may read the URL through a byte stream of Glutter's.
+  - The frames go through the pixels. A later step may share the engine's Direct3D 11 texture (its DXGI manager) with Direct3D 12.
+  - What Wine showed and the code works around:
+    - no frame for a seek while paused, which the step covers;
+    - `SEEKED` said before the seek is done, which the step's window of times covers;
+    - `OnVideoStreamTick` saying S_OK for the same frame again and again, which the comparison of times covers;
+    - `MFShutdown` waiting for good, which starting Media Foundation once covers.
+  - What Wine shows and the tests allow: an MP4's edit list ignored, and the last frame not shown. A Windows PC checks both (§ 84.5).

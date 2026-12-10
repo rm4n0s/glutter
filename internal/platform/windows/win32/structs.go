@@ -54,3 +54,13 @@ type Msg struct {
 	Time    uint32  `c:"time"`
 	Pt      Point   `c:"pt"`
 }
+
+// WICRect is the Go mirror of WICRect, a rectangle of the pixels of a bitmap of the imaging component.
+//
+// Flutter: no counterpart
+type WICRect struct {
+	X      int32 `c:"X"`
+	Y      int32 `c:"Y"`
+	Width  int32 `c:"Width"`
+	Height int32 `c:"Height"`
+}

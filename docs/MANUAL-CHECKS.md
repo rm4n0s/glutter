@@ -1829,3 +1829,54 @@ Answers:
 - The phone and Android's version: _(not yet recorded)_
 - The example, with its sound: _(not yet recorded)_
 - Each video with Vulkan and OpenGL ES: _(not yet recorded)_
+
+## 84.5 Video on a Windows PC
+
+Wine plays every test video with Media Foundation's media engine, but its engine plays through the host's GStreamer. It also
+differs from Windows in two ways the tests allow for: an MP4's frame times ignore the file's edit list, and the last frame of a
+video is not shown. Its GPU is vkd3d on lavapipe. A Windows PC shows the real thing: Windows's own decoders, the sound, a paused
+seek that the engine shows by itself, and Windows on Arm.
+
+1. On the PC (Windows 10 or 11, with Go installed), from the module root, build and run the example:
+
+   ```sh
+   go run ./cmd/glutter-windows run ./examples/video
+   ```
+
+   It plays the 320x240 H.264 video in a loop, with its sound (a tone of 440 Hz).
+
+2. Then run the app of the tests with each test video, with Direct3D 12 and then with the software renderer:
+
+   ```sh
+   for v in count-320x240-h264.mp4 count-320x240-vp9.webm count-320x240-av1.webm count-1920x1080-h264.mp4 count-1920x1080-vp9.webm count-1920x1080-av1.webm count-320x240-mpeg2.mp4; do
+     for r in d3d12 soft; do
+       GLUTTER_RENDERER=$r GLUTTER_VIDEO=$v go run ./cmd/glutter-windows run ./examples/dev/videoplay
+     done
+   done
+   ```
+
+   In PowerShell, set `$env:GLUTTER_RENDERER` and `$env:GLUTTER_VIDEO` before each run instead. Each run plays, pauses, seeks to
+   frame 45, plays to the end and loops. Then it prints its lines and `VIDEOPLAY DONE`.
+
+3. For each run, check that:
+   - the picture plays smoothly and the tone plays with it;
+   - the `SEEK 45` line says 45, `ENDED` says 59 (Wine shows 58), and there is a `LOOPED` line;
+   - in the `FRAME` lines, the position (the second number) is within a frame or two of the frame shown (the third number,
+     times 33.3 ms). Under Wine, an MP4 runs two frames late.
+   - a codec that Windows lacks (VP9 or AV1 without the VP9 or AV1 Video Extensions of the Microsoft Store; on some editions,
+     MPEG-2) prints `FAILED` and an error with `VideoUnsupported`.
+
+4. On a Windows on Arm PC, if there is one, run the example built for arm64:
+
+   ```sh
+   go run ./cmd/glutter-windows build -arch arm64 -o video.exe ./examples/video
+   ```
+
+   Copy `video.exe` to the PC and start it. It should play, and a seek with the scrubber should land where it is dragged (the seek
+   goes through the shim in assembly).
+
+Answers:
+- The PC, Windows's version and its GPU: _(not yet recorded)_
+- The example, with its sound: _(not yet recorded)_
+- Each video with Direct3D 12 and the software renderer: _(not yet recorded)_
+- Windows on Arm: _(not yet recorded)_

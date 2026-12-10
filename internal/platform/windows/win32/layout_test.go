@@ -13,7 +13,7 @@ import (
 // Linux host and is skipped, with the install command, when the compiler is missing.
 func TestLayoutAgainstTheHeaders(t *testing.T) {
 	layouttest.Check(t, layouttest.Spec{
-		Headers: []string{"windows.h", "unknwn.h", "dxgi.h", "dwmapi.h", "shellscalingapi.h", "imm.h", "shlobj.h", "shellapi.h", "shobjidl.h", "winver.h", "wincred.h", "ole2.h", "oleidl.h", "objidl.h", "oleauto.h", "uiautomationcore.h", "hidusage.h", "xinput.h", "hidpi.h", "mmdeviceapi.h", "audioclient.h", "mmreg.h", "ksmedia.h", "propidl.h"},
+		Headers: []string{"windows.h", "unknwn.h", "dxgi.h", "dwmapi.h", "shellscalingapi.h", "imm.h", "shlobj.h", "shellapi.h", "shobjidl.h", "winver.h", "wincred.h", "ole2.h", "oleidl.h", "objidl.h", "oleauto.h", "uiautomationcore.h", "hidusage.h", "xinput.h", "hidpi.h", "mmdeviceapi.h", "audioclient.h", "mmreg.h", "ksmedia.h", "propidl.h", "mfapi.h", "mfmediaengine.h", "wincodec.h"},
 		Structs: []layouttest.Struct{
 			layouttest.StructOf("GUID", GUID{}),
 			layouttest.StructOf("POINT", Point{}),
@@ -82,8 +82,49 @@ func TestLayoutAgainstTheHeaders(t *testing.T) {
 			layouttest.StructOf("WAVEFORMATEXTENSIBLE", WaveFormatExtensible{}),
 			layouttest.StructOf("PROPERTYKEY", PropertyKey{}),
 			layouttest.StructOf("PROPVARIANT", PropVariant{}),
+			layouttest.StructOf("WICRect", WICRect{}),
 		},
 		VTables: []layouttest.VTable{
+			{CName: "IMFAttributesVtbl", Methods: []layouttest.Method{
+				{Name: "SetUINT32", Index: IMFAttributesSetUINT32},
+				{Name: "SetUnknown", Index: IMFAttributesSetUnknown},
+			}},
+			{CName: "IMFMediaEngineClassFactoryVtbl", Methods: []layouttest.Method{
+				{Name: "CreateInstance", Index: IMFMediaEngineClassFactoryCreateInstance},
+			}},
+			{CName: "IMFMediaEngineExVtbl", Methods: []layouttest.Method{
+				{Name: "GetError", Index: IMFMediaEngineGetError},
+				{Name: "SetSource", Index: IMFMediaEngineSetSource},
+				{Name: "GetBuffered", Index: IMFMediaEngineGetBuffered},
+				{Name: "SetCurrentTime", Index: IMFMediaEngineSetCurrentTime},
+				{Name: "SetPlaybackRate", Index: IMFMediaEngineSetPlaybackRate},
+				{Name: "GetSeekable", Index: IMFMediaEngineGetSeekable},
+				{Name: "SetLoop", Index: IMFMediaEngineSetLoop},
+				{Name: "Play", Index: IMFMediaEnginePlay},
+				{Name: "Pause", Index: IMFMediaEnginePause},
+				{Name: "SetVolume", Index: IMFMediaEngineSetVolume},
+				{Name: "GetNativeVideoSize", Index: IMFMediaEngineGetNativeVideoSize},
+				{Name: "Shutdown", Index: IMFMediaEngineShutdown},
+				{Name: "TransferVideoFrame", Index: IMFMediaEngineTransferVideoFrame},
+				{Name: "OnVideoStreamTick", Index: IMFMediaEngineOnVideoStreamTick},
+				{Name: "SetSourceFromByteStream", Index: IMFMediaEngineExSetSourceFromByteStream},
+			}},
+			{CName: "IMFMediaEngineNotifyVtbl", Methods: []layouttest.Method{{Name: "EventNotify", Index: 3}}},
+			{CName: "IMFMediaTimeRangeVtbl", Methods: []layouttest.Method{
+				{Name: "GetLength", Index: IMFMediaTimeRangeGetLength},
+				{Name: "GetStart", Index: IMFMediaTimeRangeGetStart},
+				{Name: "GetEnd", Index: IMFMediaTimeRangeGetEnd},
+			}},
+			{CName: "IMFMediaErrorVtbl", Methods: []layouttest.Method{
+				{Name: "GetErrorCode", Index: IMFMediaErrorGetErrorCode},
+				{Name: "GetExtendedErrorCode", Index: IMFMediaErrorGetExtendedErrorCode},
+			}},
+			{CName: "IWICImagingFactoryVtbl", Methods: []layouttest.Method{{Name: "CreateBitmap", Index: IWICImagingFactoryCreateBitmap}}},
+			{CName: "IWICBitmapVtbl", Methods: []layouttest.Method{{Name: "Lock", Index: IWICBitmapLock}}},
+			{CName: "IWICBitmapLockVtbl", Methods: []layouttest.Method{
+				{Name: "GetStride", Index: IWICBitmapLockGetStride},
+				{Name: "GetDataPointer", Index: IWICBitmapLockGetDataPointer},
+			}},
 			{CName: "IUnknownVtbl", Methods: []layouttest.Method{
 				{Name: "QueryInterface", Index: IUnknownQueryInterface},
 				{Name: "AddRef", Index: IUnknownAddRef},
@@ -697,6 +738,25 @@ func TestLayoutAgainstTheHeaders(t *testing.T) {
 			{Name: "OLE_E_ADVISENOTSUPPORTED", Value: OLEEAdviseNotSupported.Code()},
 			{Name: "DRAGDROP_E_NOTREGISTERED", Value: DragDropENotRegistered.Code()},
 			{Name: "DRAGDROP_E_ALREADYREGISTERED", Value: DragDropEAlreadyRegistered.Code()},
+			{Name: "MF_MEDIA_ENGINE_EVENT_PROGRESS", Value: MFMediaEngineEventProgress},
+			{Name: "MF_MEDIA_ENGINE_EVENT_ERROR", Value: MFMediaEngineEventError},
+			{Name: "MF_MEDIA_ENGINE_EVENT_LOADEDMETADATA", Value: MFMediaEngineEventLoadedMetadata},
+			{Name: "MF_MEDIA_ENGINE_EVENT_SEEKED", Value: MFMediaEngineEventSeeked},
+			{Name: "MF_MEDIA_ENGINE_EVENT_ENDED", Value: MFMediaEngineEventEnded},
+			{Name: "MF_MEDIA_ENGINE_EVENT_FORMATCHANGE", Value: MFMediaEngineEventFormatChange},
+			{Name: "MF_MEDIA_ENGINE_EVENT_DOWNLOADCOMPLETE", Value: MFMediaEngineEventDownloadComplete},
+			{Name: "MF_MEDIA_ENGINE_EVENT_BUFFERINGSTARTED", Value: MFMediaEngineEventBufferingStarted},
+			{Name: "MF_MEDIA_ENGINE_EVENT_BUFFERINGENDED", Value: MFMediaEngineEventBufferingEnded},
+			{Name: "MF_MEDIA_ENGINE_ERR_ABORTED", Value: MFMediaEngineErrAborted},
+			{Name: "MF_MEDIA_ENGINE_ERR_NETWORK", Value: MFMediaEngineErrNetwork},
+			{Name: "MF_MEDIA_ENGINE_ERR_DECODE", Value: MFMediaEngineErrDecode},
+			{Name: "MF_MEDIA_ENGINE_ERR_SRC_NOT_SUPPORTED", Value: MFMediaEngineErrSrcNotSupported},
+			{Name: "MF_MEDIA_ENGINE_ERR_ENCRYPTED", Value: MFMediaEngineErrEncrypted},
+			{Name: "MF_VERSION", Value: MFVersion},
+			{Name: "MFSTARTUP_FULL", Value: MFStartupFull},
+			{Name: "DXGI_FORMAT_B8G8R8A8_UNORM", Value: DXGIFormatB8G8R8A8Unorm},
+			{Name: "WICBitmapCacheOnLoad", Value: WICBitmapCacheOnLoad},
+			{Name: "WICBitmapLockRead", Value: WICBitmapLockRead},
 		},
 	})
 }

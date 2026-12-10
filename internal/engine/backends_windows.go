@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/netget"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/windows"
+	"github.com/rm4n0s/glutter/internal/platform/windows/mfvideo"
 	"github.com/rm4n0s/glutter/internal/platform/windows/wincred"
 	"github.com/rm4n0s/glutter/internal/platform/windows/winpaths"
 	"github.com/rm4n0s/glutter/internal/prefsfile"
@@ -167,8 +168,8 @@ func processPrefs(appID string) platform.Prefs {
 // processSecrets is the secret store of Windows: generic credentials of Credential Manager (step 81.2).
 func processSecrets() platform.Secrets { return wincred.New() }
 
-// processVideo is the video player of the platform (step 84.1, SPEC §34): none yet; a later step of M84 adds it.
-func processVideo() platform.Video { return platform.UnavailableVideo{Name: "windows"} }
+// processVideo is the video player of the platform (step 84.1, SPEC §34): Media Foundation's media engine (step 84.5).
+func processVideo() platform.Video { return mfvideo.New() }
 
 // processHTTP is the HTTP client of Windows: Go's net/http (step 83.2).
 func processHTTP() platform.HTTP { return netget.New(nil) }
