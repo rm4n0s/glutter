@@ -12,6 +12,7 @@ import (
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/internal/gpu"
 	"github.com/rm4n0s/glutter/internal/gpu/explicit"
+	"github.com/rm4n0s/glutter/internal/platform/darwin/corevideo"
 	"github.com/rm4n0s/glutter/internal/platform/darwin/dl"
 	"github.com/rm4n0s/glutter/internal/platform/darwin/objcx"
 )
@@ -73,6 +74,12 @@ type Device struct {
 
 	// defSampler is the sampler of a binding that a group leaves out, made at the first need.
 	defSampler objc.ID
+
+	// cvCache makes the textures of the frames of videos (WrapHostImage), made at the first frame; cvFailed is set when
+	// Core Video made none. deferred are what destroyed textures of frames give back once the GPU has finished with them.
+	cvCache  *corevideo.TextureCache
+	cvFailed bool
+	deferred []deferred
 
 	lost   error
 	closed bool
@@ -181,6 +188,7 @@ func (d *Device) Close() error {
 			d.open.abandon()
 		}
 		d.waitAll()
+		d.closeHosted()
 		for _, w := range d.pending {
 			w.release()
 		}

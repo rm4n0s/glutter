@@ -69,9 +69,10 @@ func (r *TextureRegistry) RegisterFrames(frame func() *ui.Image) int64 {
 	return r.next
 }
 
-// RegisterHostFrames adds a source of frames that the platform keeps (the web's <video> element, step 84.3): host returns
-// its newest frame as a handle that the device of a GPU renderer copies from (HostImageWriter), with its size; frame
-// returns it as pixels, for a renderer that cannot take the handle. Both may answer that there is no frame yet.
+// RegisterHostFrames adds a source of frames that the platform keeps (the web's <video> element, step 84.3; AVFoundation's
+// CVPixelBuffers, step 88.1): host returns its newest frame as a handle that the device of a GPU renderer copies from
+// (HostImageWriter) or wraps as a texture (HostImageWrapper), with its size; frame returns it as pixels, for a renderer that
+// cannot take the handle. Both may answer that there is no frame yet.
 //
 // Flutter: no counterpart (FlutterEngineRegisterExternalTexture)
 func (r *TextureRegistry) RegisterHostFrames(frame func() *ui.Image, host func() (handle any, width, height int, ok bool)) int64 {

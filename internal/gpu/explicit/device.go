@@ -1237,6 +1237,18 @@ type HostImageWriter interface {
 	WriteHostImage(t Texture, handle any, width, height int) bool
 }
 
+// HostImageWrapper is a Device that makes a texture of a frame that the platform keeps, without a copy (step 88.1): on
+// macOS and iOS a CVPixelBuffer of AVFoundation, which Metal reads through CVMetalTextureCache. The handle is what
+// TextureRegistry.HostFrame gave; the texture is a 2D texture of the frame's size, RGBA8Unorm or BGRA8Unorm, with
+// TextureSampled only, and it keeps the frame until it is destroyed and the GPU has finished the frames that drew it. It
+// reports false when it cannot take the handle, and the renderer then draws the frame's pixels. A device that is a
+// HostImageWrapper is not asked to be a HostImageWriter.
+//
+// Flutter: no counterpart (the CVPixelBuffer of FlutterTexture.copyPixelBuffer, which the embedder wraps)
+type HostImageWrapper interface {
+	WrapHostImage(handle any, width, height int) (Texture, bool)
+}
+
 // Device is a GPU, as the explicit renderer sees it. Vulkan and WebGPU implement
 // it within the design limits (SPEC §9.3). Every method runs on the UI thread. The
 // methods that make resources fail with GPUOutOfMemory or GPUDeviceLost; a call that

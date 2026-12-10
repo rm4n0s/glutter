@@ -153,6 +153,7 @@ func (d *Device) finish(rec *frameRec) {
 	rec.cb = 0
 	d.completed = rec.serial
 	rec.finishedOK = true
+	d.runDeferred()
 }
 
 // commandBufferError makes the error of a command buffer that ended in the error status.

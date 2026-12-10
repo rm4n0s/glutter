@@ -140,14 +140,16 @@ type VideoTextures interface {
 	MarkFrameAvailable(id int64) bool
 }
 
-// VideoHostFrames is a VideoPlayer whose frames stay in the platform (the web's <video> element, step 84.3): its sink's
-// Frame gets nil for each new frame, and a GPU renderer copies the frame from the platform's handle into its texture, so
-// that it never passes through Go. It is used on the UI thread.
+// VideoHostFrames is a VideoPlayer whose frames stay in the platform (the web's <video> element, step 84.3; AVFoundation's
+// CVPixelBuffers, step 88.1): its sink's Frame gets nil for each new frame, and a GPU renderer copies the frame from the
+// platform's handle into its texture, or wraps the handle as its texture (Metal), so that it never passes through Go. It is
+// used on the UI thread.
 //
 // Flutter: no counterpart
 type VideoHostFrames interface {
-	// HostFrame returns the newest frame as a handle that the platform's GPU renderers copy from (on the web the
-	// js.Value of the element) and its size; ok is false while there is none.
+	// HostFrame returns the newest frame as a handle that the platform's GPU renderers copy from or wrap (on the web the
+	// js.Value of the element, on macOS and iOS a corevideo.PixelBuffer, lent until the next call) and its size; ok is
+	// false while there is none.
 	HostFrame() (handle any, width, height int, ok bool)
 	// FramePixels returns the newest frame as pixels, for a renderer that cannot take the handle (the 2D canvas); nil
 	// while there is none. It reads the frame back, so only such a renderer calls it.

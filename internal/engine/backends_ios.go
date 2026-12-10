@@ -16,6 +16,7 @@ import (
 	"github.com/rm4n0s/glutter/internal/netget"
 	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/darwin"
+	"github.com/rm4n0s/glutter/internal/platform/darwin/avvideo"
 	"github.com/rm4n0s/glutter/internal/platform/darwin/keychain"
 	"github.com/rm4n0s/glutter/internal/platform/darwin/nspaths"
 	"github.com/rm4n0s/glutter/internal/platform/darwin/userdefaults"
@@ -130,8 +131,9 @@ func processPrefs(appID string) platform.Prefs { return userdefaults.New(appID, 
 // processSecrets is the secret store of an iOS app: the Keychain (step 86.1, SPEC §33).
 func processSecrets() platform.Secrets { return keychain.New("ios") }
 
-// processVideo is the video player of the platform (step 84.1, SPEC §34): none yet; a later step of M84 adds it.
-func processVideo() platform.Video { return platform.UnavailableVideo{Name: "ios"} }
+// processVideo is the video player of the platform: AVFoundation's AVPlayer, its frames Metal textures of CoreVideo (step 88.1,
+// SPEC §34.3).
+func processVideo() platform.Video { return avvideo.New("ios") }
 
 // processHTTP is the HTTP client of iOS: Go's net/http (step 83.2).
 func processHTTP() platform.HTTP { return netget.New(nil) }

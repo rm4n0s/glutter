@@ -2598,6 +2598,7 @@ v.Caption.Text})` over the video.
 | the web | the browser's `<video>` element | what the browser plays: H.264, VP9 and AV1 in Chromium and Firefox. A URL of another origin needs its server to allow the page (CORS), and a video with sound plays only after a gesture of the user (a muted one plays at once) |
 | Android | the system's `MediaPlayer` | what the phone has decoders for |
 | Windows | Media Foundation's media engine | H.264 in MP4; VP9 and AV1 with the Video Extensions of the Microsoft Store where Windows has none |
+| macOS and iOS | AVFoundation's `AVPlayer`; Metal draws its frames without a copy | H.264 (and HEVC) in MP4 or MOV; no WebM, so no VP9 or AV1 files; MPEG-2 on macOS only |
 
 - **A codec the system cannot play** is `VideoUnsupported`, with the `codec` and, on Linux, the packages to `install`. A source that
   cannot be opened (a URL that does not answer, bytes that are no video) is `VideoOpenFailed`, and a failure while it plays is

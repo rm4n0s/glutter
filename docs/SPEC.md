@@ -5245,11 +5245,11 @@ pixels; the web's player is one (step 84.3).
 | The web | a `<video>` element that is not shown; its frames copied into a texture | 84.3 |
 | Android | `MediaPlayer` into an `ImageReader` | 84.4 |
 | Windows | Media Foundation's `IMFMediaEngine` | 84.5 |
-| macOS and iOS | AVFoundation | M88, on the Mac |
+| macOS and iOS | AVFoundation's `AVPlayer` with an `AVPlayerItemVideoOutput`; Metal draws its `CVPixelBuffer`s without a copy | 88.1 |
 
 The codecs that each platform plays are written here by the step that adds it; the table of codecs after the Windows paragraph
-is the one of 1.28 (step 84.6), each cell from a test of that platform (`-run PlaysAVideo`) with the test videos below. macOS and
-iOS get their column with M88.
+is the one of 1.28 (step 84.6), each cell from a test of that platform (`-run PlaysAVideo`) with the test videos below; step 88.1
+added the column of macOS and iOS.
 
 **Linux** (step 84.2, `internal/platform/linux/gst`, chosen by `processVideo` of the engine's `backends_linux.go`; the engine makes one
 player for its run, and GStreamer is loaded by the first `Open`, so an app without video never loads it). Flutter's `video_player`
@@ -5375,12 +5375,41 @@ the edit list shifts, one for the MPEG-2 video), and a video ends without its la
 and plays MP4; VP9 and AV1 need the VP9 and AV1 Video Extensions of the Microsoft Store on many installations; that is the manual
 check (§84.5 of `docs/MANUAL-CHECKS.md`).
 
-| Codec (container) | Linux: the GStreamer plugin | Web: Chromium 158 and Firefox 161 (Fedora 45, step 84.3) | Android: the emulator's image of API 37 (step 84.4) | Windows: Wine 11.22's media engine, through the host's GStreamer (step 84.5) |
-|---|---|---|---|---|
-| H.264 (MP4), with AAC | `openh264dec` (gstreamer1-plugin-openh264) or `avdec_h264` (gstreamer1-plugin-libav); `qtdemux` (good) | both play it, at 320x240 and 1920x1080 | `c2.goldfish.h264.decoder`, at both sizes | plays it at both sizes; its frames' times are two frames late (the edit list is ignored) |
-| VP9 (WebM), with Opus | `vp9dec` (good) or `avdec_vp9` (libav); `matroskademux` (good); `opusdec` (base) | both play it, at both sizes | `c2.goldfish.vp9.decoder`, at both sizes | plays it at both sizes |
-| AV1 (WebM), with Opus | `dav1ddec` or `av1dec` (bad); `matroskademux` (good); `opusdec` (base) | both play it, at both sizes | the software decoder; 1920x1080 with gaps of up to 1.4 s on the emulator's 4 cores | plays it at both sizes |
-| MPEG-2 (MP4), no sound | `mpeg2dec` (ugly) or `avdec_mpeg2video` (libav); plays it, and a seek to the two frames before its second key frame (frame 32) shows that key frame: `qtdemux` chooses the key frame by its decoding time, which the file's edit list puts a frame early (step 84.6) | neither plays it: `VideoUnsupported`, `codec` `video/mp4` (Chromium: no supported streams; Firefox: no MP4 tracks; step 84.6) | no decoder: `VideoUnsupported`, `codec` `video/mpeg2` | plays it; its frames' times are one frame late |
+**macOS and iOS** (step 88.1, `internal/platform/darwin/avvideo` over `internal/platform/darwin/corevideo`, chosen by `processVideo`
+of the engine's `backends_darwin.go` and `backends_ios.go`). As Flutter's `video_player_avfoundation`, each player is an
+`AVPlayer` of an `AVPlayerItem` of an `AVURLAsset`, which decodes, plays the sound through the system's audio and keeps the
+picture in step with it, and whose frames come from an `AVPlayerItemVideoOutput` of 32-bit BGRA `CVPixelBuffer`s that are backed
+by an `IOSurface` and compatible with Metal. AVFoundation is loaded by the first `Open` (`sync.OnceValue`), so an app without video
+never loads it. A goroutine of each player, locked to its thread, runs every call of AVFoundation in an autorelease pool: it makes
+the player, runs the commands that the UI thread queues, and every 4 ms reads the item's status, asks the output for the frame of
+the host's time (`itemTimeForHostTime:` of `CACurrentMediaTime`, `hasNewPixelBufferForItemTime:`, `copyPixelBufferForItemTime:`),
+checks the end and the buffering. An asset plays from a temporary file with its extension (removed when the player closes), a
+file by its file URL (a path that is not absolute, or a file that is not there, fails at `Open`), and a URL through AVFoundation's
+own HTTP with its headers (`AVURLAssetHTTPHeaderFieldsKey`, as the plugin sends them). `Ready` gives the natural size of the video
+track turned by its preferred transform and the asset's duration; a track with a transform gets a `videoComposition`, so the
+output's frames are upright and the rotation is 0. Seeks have no tolerance (1 ms before the end for the end); a frame far from the
+time of a seek (more than 50 ms before it or 250 ms after it) is dropped until the seek is done, or for at most 2 s. At the end
+the player pauses, keeps the length as its position and says `Ended`, or seeks to the start of a looping video; `Buffering` is the
+player's `timeControlStatus` waiting while the app wants it to play, and a URL's loaded parts are the item's `loadedTimeRanges`.
+The frames stay in the platform (`platform.VideoHostFrames`): `HostFrame` lends the newest `CVPixelBuffer` until the next call,
+which the explicit renderer on Metal wraps (`explicit.HostImageWrapper`) through a `CVMetalTextureCache` into an `MTLTexture` of the
+same memory, without a copy; the texture keeps the buffer and is released only once the GPU has finished the frames that drew it
+(by the serial of their command buffers). The software renderers read the buffer's pixels (`FramePixels`: locked, BGRA turned into
+RGBA, a new `ui.Image`). The errors: AVFoundation that is not there is `VideoUnsupported` at `Open`, with the missing symbol; a URL
+that `NSURL` refuses is `VideoOpenFailed` at `Open`; an item that fails before it is ready is `VideoUnsupported` for
+`AVErrorFileFormatNotRecognized`, `AVErrorDecoderNotFound` and `AVErrorContentIsNotAuthorized` (the `codec` is the video track's
+format, `h264`, `hevc`, `mpeg2` and the like, or for a file that AVFoundation cannot open the codec read from the file, `vp9` or
+`av1` for a WebM file), and `VideoOpenFailed` for the others; a ready item whose video track is not decodable (`isDecodable`: the
+iOS Simulator readies an MPEG-2 item and never gives a frame of it, without an error) is `VideoUnsupported` with its codec; an
+error after it is `VideoPlaybackFailed`; each has the error's `domain`, `code` and `reason` and those of the error under it. The
+routes start at the player's goroutine (`player.run->avSystem.prepare->WithPool->player.turn->player.onFailure.<Tag>`).
+
+| Codec (container) | Linux: the GStreamer plugin | Web: Chromium 158 and Firefox 161 (Fedora 45, step 84.3) | Android: the emulator's image of API 37 (step 84.4) | Windows: Wine 11.22's media engine, through the host's GStreamer (step 84.5) | macOS 27.2 (Apple M6) and the iOS 27.2 Simulator (step 88.1) |
+|---|---|---|---|---|---|
+| H.264 (MP4), with AAC | `openh264dec` (gstreamer1-plugin-openh264) or `avdec_h264` (gstreamer1-plugin-libav); `qtdemux` (good) | both play it, at 320x240 and 1920x1080 | `c2.goldfish.h264.decoder`, at both sizes | plays it at both sizes; its frames' times are two frames late (the edit list is ignored) | both play it at both sizes, Metal without a copy |
+| VP9 (WebM), with Opus | `vp9dec` (good) or `avdec_vp9` (libav); `matroskademux` (good); `opusdec` (base) | both play it, at both sizes | `c2.goldfish.vp9.decoder`, at both sizes | plays it at both sizes | neither: AVFoundation reads no WebM, `VideoUnsupported` with `codec` `vp9` (read from the file) |
+| AV1 (WebM), with Opus | `dav1ddec` or `av1dec` (bad); `matroskademux` (good); `opusdec` (base) | both play it, at both sizes | the software decoder; 1920x1080 with gaps of up to 1.4 s on the emulator's 4 cores | plays it at both sizes | neither: `VideoUnsupported` with `codec` `av1` |
+| MPEG-2 (MP4), no sound | `mpeg2dec` (ugly) or `avdec_mpeg2video` (libav); plays it, and a seek to the two frames before its second key frame (frame 32) shows that key frame: `qtdemux` chooses the key frame by its decoding time, which the file's edit list puts a frame early (step 84.6) | neither plays it: `VideoUnsupported`, `codec` `video/mp4` (Chromium: no supported streams; Firefox: no MP4 tracks; step 84.6) | no decoder: `VideoUnsupported`, `codec` `video/mpeg2` | plays it; its frames' times are one frame late | macOS plays it; the iOS Simulator has no decoder: `VideoUnsupported` with `codec` `mpeg2` |
 
 The test videos (`internal/videotest`, made by `go generate ./video`, which runs `internal/videotest/gen` with `ffmpeg`): two seconds
 at 30 frames a second in which each frame is `fake.VideoFrame` of its number (so `fake.VideoFrameNumber` reads it from a screenshot,

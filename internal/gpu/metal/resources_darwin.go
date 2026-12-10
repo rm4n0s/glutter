@@ -59,6 +59,8 @@ type texture struct {
 	views map[[2]int]*texture
 	// drawable is set for the texture of a drawable of a swap chain, which the chain releases.
 	drawable bool
+	// hosted gives back the frame of a video that the texture is made of (WrapHostImage), nil for another texture.
+	hosted func()
 }
 
 var _ explicit.Texture = (*texture)(nil)
@@ -76,6 +78,16 @@ func (t *texture) Destroy() {
 		v.obj = 0
 	}
 	t.views = nil
+	if t.hosted != nil {
+		// The frames that the GPU has not finished may draw it: the buffer goes back to the video's pool after them.
+		obj, hosted := t.obj, t.hosted
+		t.d.releaseAfterGPU(func() {
+			release(obj)
+			hosted()
+		})
+		t.obj, t.hosted = 0, nil
+		return
+	}
 	release(t.obj)
 	t.obj = 0
 }

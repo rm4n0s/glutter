@@ -2,9 +2,12 @@
 // internal/videotest (GLUTTER_VIDEO names it; count-320x240-h264.mp4 by default) as an asset, with the platform's player, as a
 // texture layer that fills its window, reads back every frame that the renderer drew, and runs videotest.Script on them: it plays,
 // seeks, plays to the end and loops. It prints the script's lines and then "VIDEOPLAY DONE" (on Android they are in the app's
-// log), and ends; an error of the player is logged too, with its tag and metadata. GLUTTER_RENDERER chooses the renderer, as in
-// every app; GLUTTER_VIDEOPLAY_TRACE=1 prints the time of each frame that the player gives and that the renderer draws. It may
-// use internal packages.
+// log), before its engine stops, and ends; an error of the player is logged too, with its tag and metadata. GLUTTER_RENDERER
+// chooses the renderer, as in every app; GLUTTER_VIDEOPLAY_TRACE=1 prints the time of each frame that the player gives and that
+// the renderer draws, and GLUTTER_VIDEOPLAY_VOLUME sets the volume of the sound (the Mac's test plays at 1e-4, which nobody near
+// the speakers hears).
+// A player whose frames stay in the platform (VideoHostFrames: AVFoundation's, step 88.1) is registered with its frames'
+// handles, as package video does. It may use internal packages.
 //
 // Run it on the emulator with:
 //
@@ -17,6 +20,7 @@ import (
 	"image"
 	"log/slog"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -88,6 +92,8 @@ func run() error {
 		if player != nil {
 			player.Close()
 		}
+		// The line comes before the engine stops: an iOS app's process ends with its engine, and Run never returns there.
+		fmt.Println(doneLine)
 		d.Post(stop)
 	}
 	sk := &sink{trace: os.Getenv("GLUTTER_VIDEOPLAY_TRACE") == "1", start: time.Now()}
@@ -128,11 +134,7 @@ func run() error {
 				return errors.New(tagVideoplayNoHost, "the engine is no VideoHost")
 			}
 			textures := host.VideoTextures()
-			texID = textures.RegisterFrames(func() *ui.Image {
-				frameMu.Lock()
-				defer frameMu.Unlock()
-				return latest
-			})
+			// The sink's calls come to the UI thread after Start returns, when texID is set.
 			sk.post = func(fn func()) {
 				d.Post(func() {
 					fn()
@@ -143,6 +145,24 @@ func run() error {
 			player, err = host.Video().Open(platform.VideoSource{Kind: platform.VideoSourceAsset, URI: name, Data: data}, sk)
 			if err != nil {
 				return err
+			}
+			hf, keeps := player.(platform.VideoHostFrames)
+			ht, takes := textures.(platform.VideoHostTextures)
+			if keeps && takes {
+				texID = ht.RegisterHostFrames(hf.FramePixels, hf.HostFrame)
+			} else {
+				texID = textures.RegisterFrames(func() *ui.Image {
+					frameMu.Lock()
+					defer frameMu.Unlock()
+					return latest
+				})
+			}
+			if v := os.Getenv("GLUTTER_VIDEOPLAY_VOLUME"); v != "" {
+				volume, err := strconv.ParseFloat(v, 64)
+				if err != nil {
+					return errors.NewErr(tagVideoplayBadVolume, err).SetMetadata("volume", v)
+				}
+				player.SetVolume(volume)
 			}
 			script.Player = player
 			d.OnDrawFrame = func() {
@@ -162,15 +182,13 @@ func run() error {
 			return nil
 		},
 	}
-	if err := engine.Run(ctx, cfg); err != nil {
-		return err
-	}
-	fmt.Println(doneLine)
-	return nil
+	return engine.Run(ctx, cfg)
 }
 
 // The tags of the errors of the app.
 const (
 	tagVideoplayNoVideo = "VideoplayNoVideo"
 	tagVideoplayNoHost  = "VideoplayNoHost"
+	// tagVideoplayBadVolume is the error of a GLUTTER_VIDEOPLAY_VOLUME that is not a number.
+	tagVideoplayBadVolume = "VideoplayBadVolume"
 )

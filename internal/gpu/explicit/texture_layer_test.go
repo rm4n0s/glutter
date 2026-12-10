@@ -3,9 +3,11 @@ package explicit_test
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"log/slog"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -416,6 +418,98 @@ func TestASourceOfHostFramesIsCopiedFromThePlatform(t *testing.T) {
 			}
 			if n := len(imageInstances(fake)) - before; n != 1 {
 				t.Errorf("the last frame drew %d image instances, want 1", n)
+			}
+		})
+	}
+}
+
+// wrapDevice is a fake device that makes a texture of a frame that the platform keeps (explicit.HostImageWrapper), or
+// refuses to.
+type wrapDevice struct {
+	*fakedevice.Device
+	wraps  []string // the handles wrapped
+	refuse bool
+}
+
+func (d *wrapDevice) WrapHostImage(handle any, w, h int) (explicit.Texture, bool) {
+	if d.refuse {
+		return nil, false
+	}
+	tex, err := d.NewTexture(explicit.TextureDesc{Width: w, Height: h, Format: explicit.TextureFormatBGRA8Unorm, MipLevels: 1,
+		Usage: explicit.TextureSampled})
+	if err != nil {
+		return nil, false
+	}
+	d.wraps = append(d.wraps, handle.(string))
+	return tex, true
+}
+
+// TestASourceOfHostFramesIsWrappedByTheDevice draws a texture layer of a source whose frames the platform keeps on a device
+// that makes a texture of each frame without a copy (Metal and AVFoundation's CVPixelBuffers, step 88.1): a new version of
+// the source wraps its new frame and destroys the texture of the old one, the same version keeps the texture, and the
+// frame's pixels are never asked for; a device that refuses the handle draws the pixels. The texture goes with the layer.
+func TestASourceOfHostFramesIsWrappedByTheDevice(t *testing.T) {
+	tests := []struct {
+		name       string
+		refuse     bool
+		wantWraps  []string
+		wantPixels bool
+	}{
+		{"a device that wraps", false, []string{"frame 1", "frame 2", "frame 3"}, false},
+		{"a device that refuses the handle", true, nil, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := fakedevice.New()
+			fake.CompleteReadsOnSubmit = true
+			wd := &wrapDevice{Device: fake, refuse: tt.refuse}
+			reg := explicit.NewTextureRegistry()
+			r := explicit.NewRenderer(func(gpu.SurfaceHandle) (explicit.Device, error) { return wd, nil }, explicit.RendererOpts{Textures: reg})
+			w, h, n := 8, 6, 1
+			pixelCalls := 0
+			id := reg.RegisterHostFrames(func() *ui.Image {
+				pixelCalls++
+				return ui.NewImageFromRGBA(make([]byte, w*h*4), w, h)
+			}, func() (any, int, int, bool) { return fmt.Sprintf("frame %d", n), w, h, true })
+			layer := textureScene(func(b *ui.SceneBuilder) { b.AddTexture(id, ui.AddTextureOpts{Width: 40, Height: 30}) })
+			empty := textureScene(func(*ui.SceneBuilder) {})
+			draw := func(scene *ui.Scene) {
+				t.Helper()
+				if _, err := r.Draw(window, 100, 100, scene, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			draw(layer) // the first frame: wrapped
+			live := fake.Live().Textures
+			draw(layer) // the same version: kept
+			if got := fake.Live().Textures; got != live {
+				t.Errorf("%d textures alive after the same frame, want %d", got, live)
+			}
+			n++
+			reg.MarkFrameAvailable(id)
+			draw(layer) // a new frame: wrapped, and the old texture destroyed
+			if got := fake.Live().Textures; got != live {
+				t.Errorf("%d textures alive after a new frame, want %d: the old frame's texture was destroyed", got, live)
+			}
+			n++
+			w, h = 10, 10 // a frame of another size
+			reg.MarkFrameAvailable(id)
+			before := len(imageInstances(fake))
+			draw(layer)
+			if !slices.Equal(wd.wraps, tt.wantWraps) {
+				t.Errorf("wrapped %v, want %v", wd.wraps, tt.wantWraps)
+			}
+			if (pixelCalls > 0) != tt.wantPixels {
+				t.Errorf("the frame's pixels were asked for %d times; want them asked: %v", pixelCalls, tt.wantPixels)
+			}
+			if got := len(imageInstances(fake)) - before; got != 1 {
+				t.Errorf("the last frame drew %d image instances, want 1", got)
+			}
+			for range gpu.IdleFrames + 2 {
+				draw(empty)
+			}
+			if got := fake.Live().Textures; got != live-1 {
+				t.Errorf("%d textures alive after the layer went, want %d", got, live-1)
 			}
 		})
 	}

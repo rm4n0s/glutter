@@ -1942,3 +1942,37 @@ and so moves some floats of the decoder. Nothing is left for a person to check; 
   Simulator (Opus decoded at about 550 times real time, played in 3.00 s).
 
 No vector was over the threshold, so the decoder is unchanged.
+
+## 88.1 Video on a real iPhone
+
+The Simulator plays every test video that AVFoundation reads, with Metal and with the software renderer, but its decoders and GPU
+are the Mac's, and it has no MPEG-2 decoder at all. An iPhone shows the real thing: its own hardware decoders, Metal on the
+phone's GPU without a copy of each frame, a frame of the whole screen, and the sound through its speaker.
+
+1. With your team and a development profile that has the phone, build and install the example:
+
+   ```sh
+   go run ./cmd/glutter-ios build -team <ID> -profile <file> -id <your id> -o Video.app ./examples/video
+   ```
+
+   then `xcrun devicectl device install app --device <UDID> Video.app`, and open it. It plays the 320x240 H.264 video in a loop,
+   with a tone of 440 Hz. Choose 1080p, then VP9 and AV1, then H.264 again; pause, seek with the bar, and turn the phone.
+
+2. A pass:
+   - the H.264 video plays smoothly at both sizes, the tone with it, and the squares at the top count up without a jump;
+   - VP9 and AV1 show the page's error with `VideoUnsupported` (AVFoundation reads no WebM), not a crash;
+   - a pause stops the picture and the sound, a seek shows the frame of its time, and the picture stays upright when the phone
+     turns;
+   - the app does not slow down or grow over a few minutes of looping (Xcode's memory gauge, if it is attached).
+
+3. Optionally, `examples/dev/videoplay` with `GLUTTER_VIDEO=count-320x240-mpeg2.mp4` (built the same way, launched with
+   `xcrun devicectl device process launch --console --environment-variables '{"GLUTTER_VIDEO":"count-320x240-mpeg2.mp4"}'
+   --device <UDID> <your id>`): say whether the phone plays MPEG-2 or prints `FAILED` with `VideoUnsupported` and `codec:mpeg2`, as
+   the Simulator does.
+
+Answers:
+- iPhone (model and iOS): _(not yet recorded)_
+- H.264 at both sizes, with the tone: _(not yet recorded)_
+- VP9 and AV1: _(not yet recorded)_
+- Pause, seek, a turned phone, minutes of looping: _(not yet recorded)_
+- MPEG-2 (optional): _(not yet recorded)_

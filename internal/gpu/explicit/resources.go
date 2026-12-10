@@ -344,10 +344,15 @@ func (r *resources) frameTexture(id int64, frame *ui.Image) (*imageEntry, error)
 	return &e.imageEntry, nil
 }
 
-// hostFrameTexture returns the texture of a source whose frames the platform keeps (RegisterHostFrames, step 84.3), holding
-// its newest frame: the device copies the frame from the platform's handle when the source's version changed. ok is
-// false when the device cannot copy from the handle; the frame is then drawn from its pixels.
+// hostFrameTexture returns the texture of a source whose frames the platform keeps (RegisterHostFrames, steps 84.3 and
+// 88.1), holding its newest frame. When the source's version changed, a device that wraps the platform's frames
+// (HostImageWrapper: Metal, a CVPixelBuffer) gives a texture of the new frame without a copy, and the texture of the old
+// one is destroyed; a device that copies them (HostImageWriter: WebGPU, the <video> element) copies the frame into the
+// source's texture. ok is false when the device can do neither with the handle; the frame is then drawn from its pixels.
 func (r *resources) hostFrameTexture(id int64, handle any, w, h int, version uint64) (entry *imageEntry, ok bool, err error) {
+	if hw, can := r.dev.(HostImageWrapper); can {
+		return r.wrappedFrameTexture(hw, id, handle, w, h, version)
+	}
 	hw, can := r.dev.(HostImageWriter)
 	if !can {
 		return nil, false, nil
@@ -377,6 +382,40 @@ func (r *resources) hostFrameTexture(id int64, handle any, w, h int, version uin
 		r.imagesUploaded++
 		e.version = version
 	}
+	return &e.imageEntry, true, nil
+}
+
+// wrappedFrameTexture is hostFrameTexture for a device that wraps the platform's frames (step 88.1): the source's entry
+// holds the texture of the frame of its version, and a new version wraps the new frame and destroys the old texture.
+func (r *resources) wrappedFrameTexture(hw HostImageWrapper, id int64, handle any, w, h int, version uint64) (entry *imageEntry, ok bool, err error) {
+	e, found := r.frames[id]
+	if found && !e.host {
+		r.dropFrame(id, e)
+		found = false
+	}
+	if found && e.version == version {
+		e.lastUsed = r.frame
+		return &e.imageEntry, true, nil
+	}
+	if limit := r.dev.Limits().MaxTextureSize; w > limit || h > limit {
+		return nil, false, errors.New(TagGPUImageTooLarge, "the frame is larger than the textures of the device", "width", w, "height", h, "limit", limit)
+	}
+	tex, can := hw.WrapHostImage(handle, w, h)
+	if !can {
+		if found {
+			r.dropFrame(id, e)
+		}
+		return nil, false, nil
+	}
+	if found {
+		e.tex.Destroy()
+	} else {
+		e = &frameEntry{host: true}
+		r.frames[id] = e
+	}
+	e.imageEntry = imageEntry{tex: tex, w: w, h: h, levels: 1, bytes: w * h * 4, lastUsed: r.frame}
+	e.version = version
+	r.imagesUploaded++
 	return &e.imageEntry, true, nil
 }
 
