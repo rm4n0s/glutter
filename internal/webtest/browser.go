@@ -73,6 +73,13 @@ func Locate(b Browser, lookPath func(string) (string, error)) (string, error) {
 // Flutter: no counterpart
 const ExtraFlagsEnv = "GLUTTER_WEBTEST_FLAGS"
 
+// FirefoxPrefsEnv names an environment variable whose value (name=value pairs separated by semicolons, each value as user.js
+// writes it: true, 0 or "text") adds preferences to the profile of Firefox, as ExtraFlagsEnv adds flags to Chromium: a test
+// that needs a setting a user would have made, such as the autoplay of the video tests (step 84.3).
+//
+// Flutter: no counterpart
+const FirefoxPrefsEnv = "GLUTTER_WEBTEST_FIREFOX_PREFS"
+
 // flag is a command-line flag of a browser with the reason it is there.
 type flag struct {
 	arg    string
@@ -270,6 +277,11 @@ func writeFirefoxPrefs(profile, scale string) error {
 	sb.WriteString("// the device pixel ratio is fixed, not the screen's\nuser_pref(\"layout.css.devPixelsPerPx\", \"" + scale + "\");\n")
 	for _, p := range firefoxPrefs {
 		sb.WriteString("// " + p.reason + "\nuser_pref(\"" + p.name + "\", " + p.value + ");\n")
+	}
+	for _, p := range strings.Split(os.Getenv(FirefoxPrefsEnv), ";") {
+		if name, value, ok := strings.Cut(strings.TrimSpace(p), "="); ok {
+			sb.WriteString("// from " + FirefoxPrefsEnv + "\nuser_pref(\"" + name + "\", " + value + ");\n")
+		}
 	}
 	if err := os.WriteFile(filepath.Join(profile, "user.js"), []byte(sb.String()), 0o644); err != nil {
 		return errors.NewErr(tagBrowserLaunchFailed, err).SetMetadata("what", "user.js of the Firefox profile")

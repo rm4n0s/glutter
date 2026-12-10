@@ -25,6 +25,7 @@ type registered struct {
 	dev     Device
 	tex     Texture
 	frame   func() *ui.Image // the newest frame of a source of frames; nil for a texture
+	host    func() (handle any, width, height int, ok bool)
 	version uint64
 }
 
@@ -66,6 +67,37 @@ func (r *TextureRegistry) RegisterFrames(frame func() *ui.Image) int64 {
 	r.next++
 	r.entries[r.next] = &registered{frame: frame, version: 1}
 	return r.next
+}
+
+// RegisterHostFrames adds a source of frames that the platform keeps (the web's <video> element, step 84.3): host returns
+// its newest frame as a handle that the device of a GPU renderer copies from (HostImageWriter), with its size; frame
+// returns it as pixels, for a renderer that cannot take the handle. Both may answer that there is no frame yet.
+//
+// Flutter: no counterpart (FlutterEngineRegisterExternalTexture)
+func (r *TextureRegistry) RegisterHostFrames(frame func() *ui.Image, host func() (handle any, width, height int, ok bool)) int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.next++
+	r.entries[r.next] = &registered{frame: frame, host: host, version: 1}
+	return r.next
+}
+
+// HostFrame returns the newest frame of a source that RegisterHostFrames added, as the platform's handle, with its size.
+// ok is false for any other id, and while the source has no frame.
+//
+// Flutter: no counterpart
+func (r *TextureRegistry) HostFrame(id int64) (handle any, width, height int, ok bool) {
+	r.mu.Lock()
+	e, found := r.entries[id]
+	r.mu.Unlock()
+	if !found || e.host == nil {
+		return nil, 0, 0, false
+	}
+	handle, width, height, ok = e.host()
+	if width <= 0 || height <= 0 {
+		return nil, 0, 0, false
+	}
+	return handle, width, height, ok
 }
 
 // UnregisterFrames removes the source of frames with the id; an id that is not registered is ignored.

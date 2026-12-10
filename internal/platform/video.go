@@ -89,7 +89,7 @@ type VideoSink interface {
 	// Ready says that the source is open.
 	Ready(info VideoInfo)
 	// Frame gives a new frame: premultiplied RGBA pixels (a video's are opaque) and the time of the video it shows. The
-	// player does not change the image after this.
+	// player does not change the image after this. A player that keeps its frames (VideoHostFrames) gives nil.
 	Frame(frame *ui.Image, at time.Duration)
 	// Playing says that the player started or stopped playing by itself (a browser that does not let a page play).
 	Playing(playing bool)
@@ -138,6 +138,30 @@ type VideoTextures interface {
 	UnregisterFrames(id int64)
 	// MarkFrameAvailable says that the source has a new frame, and reports whether the id is registered.
 	MarkFrameAvailable(id int64) bool
+}
+
+// VideoHostFrames is a VideoPlayer whose frames stay in the platform (the web's <video> element, step 84.3): its sink's
+// Frame gets nil for each new frame, and a GPU renderer copies the frame from the platform's handle into its texture, so
+// that it never passes through Go. It is used on the UI thread.
+//
+// Flutter: no counterpart
+type VideoHostFrames interface {
+	// HostFrame returns the newest frame as a handle that the platform's GPU renderers copy from (on the web the
+	// js.Value of the element) and its size; ok is false while there is none.
+	HostFrame() (handle any, width, height int, ok bool)
+	// FramePixels returns the newest frame as pixels, for a renderer that cannot take the handle (the 2D canvas); nil
+	// while there is none. It reads the frame back, so only such a renderer calls it.
+	FramePixels() *ui.Image
+}
+
+// VideoHostTextures is a VideoTextures that also takes the sources of a VideoHostFrames player (the engine's texture
+// registry).
+//
+// Flutter: no counterpart
+type VideoHostTextures interface {
+	// RegisterHostFrames adds a source whose frames the platform keeps and returns its texture id: host gives the
+	// handle of the newest frame and its size, frame its pixels.
+	RegisterHostFrames(frame func() *ui.Image, host func() (handle any, width, height int, ok bool)) int64
 }
 
 // VideoHost is implemented by the host of the dispatcher (the engine) and found through ui.PlatformDispatcher.HostAs: it

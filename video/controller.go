@@ -255,7 +255,13 @@ func (c *VideoPlayerController) open(svc platform.Video, src platform.VideoSourc
 	}
 	c.player = p
 	if c.textures != nil {
-		c.playerID = c.textures.RegisterFrames(c.currentFrame)
+		hf, keeps := p.(platform.VideoHostFrames)
+		ht, takes := c.textures.(platform.VideoHostTextures)
+		if keeps && takes {
+			c.playerID = ht.RegisterHostFrames(hf.FramePixels, hf.HostFrame)
+		} else {
+			c.playerID = c.textures.RegisterFrames(c.currentFrame)
+		}
 		c.NotifyListeners()
 	}
 }
@@ -553,7 +559,9 @@ func (c *VideoPlayerController) onReady(info platform.VideoInfo) {
 }
 
 func (c *VideoPlayerController) onFrame(frame *ui.Image, at time.Duration) {
-	c.frame = frame
+	if frame != nil { // nil: a player that keeps its frames (platform.VideoHostFrames) has a new one
+		c.frame = frame
+	}
 	if c.textures != nil && c.playerID != UninitializedPlayerID {
 		c.textures.MarkFrameAvailable(c.playerID)
 		c.binding.Scheduler().ScheduleFrame()

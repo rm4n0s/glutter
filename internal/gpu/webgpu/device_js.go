@@ -387,6 +387,25 @@ func (d *Device) WriteTexture(t explicit.Texture, level int, r image.Rectangle, 
 		[]any{r.Dx(), r.Dy(), 1})
 }
 
+// WriteHostImage implements explicit.HostImageWriter: the queue's copyExternalImageToTexture of a source that the browser
+// keeps, such as the <video> element of a player (step 84.3), so that the frame never passes through Go. It reports false
+// for a handle that is not a JavaScript value, and when the browser refuses the copy (a video without a frame yet).
+func (d *Device) WriteHostImage(t explicit.Texture, handle any, width, height int) bool {
+	src, ok := handle.(js.Value)
+	vt, isTex := t.(*texture)
+	if !ok || !isTex || vt.d != d {
+		return false
+	}
+	if d.loss.isLost() {
+		return true
+	}
+	_, err := tryCall("copyExternalImageToTexture", func() js.Value {
+		return d.queue.Call("copyExternalImageToTexture", map[string]any{"source": src},
+			map[string]any{"texture": vt.tex, "premultipliedAlpha": true}, []any{width, height})
+	})
+	return err == nil
+}
+
 // WriteTextureRegion implements explicit.Device: one copy into the reused array and one queue call.
 func (d *Device) WriteTextureRegion(t explicit.Texture, region explicit.TextureRegion, data []byte, bytesPerRow, rowsPerImage int) {
 	vt, ok := t.(*texture)

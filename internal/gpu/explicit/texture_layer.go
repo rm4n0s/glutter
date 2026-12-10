@@ -38,6 +38,11 @@ func (s *shapeContext) texture(l *ui.TextureLayer) (bool, error) {
 	}
 	tex, ok := b.textures.Lookup(b.dev, l.TextureID)
 	if !ok {
+		if handle, w, h, ok := b.textures.HostFrame(l.TextureID); ok {
+			if done, ok, err := s.hostFrameTexture(l, handle, w, h); done {
+				return ok, err
+			}
+		}
 		if frame, ok := b.textures.ExternalFrame(l.TextureID); ok {
 			return s.frameTexture(l, frame)
 		}
@@ -80,6 +85,24 @@ func (s *shapeContext) frameTexture(l *ui.TextureLayer, frame *ui.Image) (bool, 
 	}
 	s.drawTextureLayer(l, entry, false)
 	return true, nil
+}
+
+// hostFrameTexture draws a texture layer that names a source whose frames the platform keeps (the web's <video>, step
+// 84.3): the device copies the newest frame into the source's texture, which is drawn as the texture of a layer is. done is
+// false when the device cannot copy from the platform's handle, and the caller draws the frame's pixels instead.
+func (s *shapeContext) hostFrameTexture(l *ui.TextureLayer, handle any, w, h int) (done, ok bool, err error) {
+	if l.Width <= 0 || l.Height <= 0 {
+		return true, true, nil
+	}
+	entry, can, err := s.b.res.hostFrameTexture(l.TextureID, handle, w, h, s.b.textures.Version(l.TextureID))
+	if err != nil {
+		return true, false, err
+	}
+	if !can {
+		return false, false, nil
+	}
+	s.drawTextureLayer(l, entry, false)
+	return true, true, nil
 }
 
 // drawTextureLayer draws the texture of the entry into the layer's rectangle, premultiplied, with the layer's filter

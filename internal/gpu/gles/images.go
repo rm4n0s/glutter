@@ -178,7 +178,9 @@ const (
 // frameEntry is the texture of a source of frames, and the frame it holds.
 type frameEntry struct {
 	imageEntry
-	frame *ui.Image
+	frame   *ui.Image // the frame the texture holds, for a source of pixels
+	host    bool      // a texture of a source whose frames the platform keeps
+	version uint64    // the version of the source that a host texture holds
 }
 
 // frameTexture returns the texture of the source of frames with the id, holding the frame: the texture is taken the first
@@ -187,7 +189,7 @@ type frameEntry struct {
 func (r *resources) frameTexture(id int64, frame *ui.Image) (*imageEntry, error) {
 	w, h := frame.Width(), frame.Height()
 	e, ok := r.frames[id]
-	if ok && (e.w != w || e.h != h) {
+	if ok && (e.w != w || e.h != h || e.host) {
 		r.dropFrame(id, e)
 		ok = false
 	}
@@ -210,6 +212,39 @@ func (r *resources) frameTexture(id int64, frame *ui.Image) (*imageEntry, error)
 		e.frame = frame
 	}
 	return &e.imageEntry, nil
+}
+
+// hostFrameTexture returns the texture of a source whose frames the platform keeps (RegisterHostFrames, step 84.3), holding
+// its newest frame: the API copies the frame from the platform's handle when the source's version changed. ok is false
+// when it cannot; the frame is then drawn from its pixels.
+func (r *resources) hostFrameTexture(id int64, handle any, w, h int, version uint64) (entry *imageEntry, ok bool, err error) {
+	if _, can := r.dev.gl.(hostImageUploader); !can {
+		return nil, false, nil
+	}
+	e, found := r.frames[id]
+	if found && (e.w != w || e.h != h || !e.host) {
+		r.dropFrame(id, e)
+		found = false
+	}
+	if !found {
+		tex, err := r.dev.AcquireTexture(w, h, TextureFormatRGBA8)
+		if err != nil {
+			return nil, false, err
+		}
+		r.dev.SetTextureParams(tex, glLinear, glLinear, glClampToEdge, glClampToEdge)
+		e = &frameEntry{imageEntry: imageEntry{tex: tex, w: w, h: h, levels: 1, bytes: w * h * 4}, host: true}
+		r.frames[id] = e
+	}
+	e.lastUsed = r.frame
+	if e.version != version {
+		if !r.dev.UploadHostImage(e.tex, handle) {
+			r.dropFrame(id, e)
+			return nil, false, nil
+		}
+		r.imagesUploaded++
+		e.version = version
+	}
+	return &e.imageEntry, true, nil
 }
 
 // dropFrame gives the texture of a source of frames back to the device's pool.

@@ -104,6 +104,11 @@ type Config struct {
 	// resources of a GPU view) is released before the device is closed. It is called even when the loop ended
 	// with an error, and not when Start failed.
 	Stop func()
+	// EveryFrame, when set, gets every frame of the first window, read back, top row first, on the UI thread: the apps of
+	// the display and browser tests of video (steps 84.2 and 84.3), which read the number of each frame that the renderer
+	// drew. A renderer whose read-back comes after Draw (WebGPU) gives it a frame or more later. It is not for a run that
+	// takes a screenshot.
+	EveryFrame func(*image.RGBA)
 
 	// The fields below are for the tests of this package: a platform that is not the
 	// real one (or a Wayland and an X11 that are not), and the renderer.
@@ -118,7 +123,6 @@ type Config struct {
 	connectors   map[string]func() (connection, error)        // replaces the choice of backends_<goos>.go (key ""), or the Wayland ("wayland") or X11 ("x11") backend of the Linux desktop
 	newRenderer  func(cfg *Config, log *slog.Logger) renderer // replaces the choice of the renderer
 	candidates   func() []rendererCandidate                   // replaces the list of backends_<goos>.go
-	everyFrame   func(*image.RGBA)                            // gets every frame of the first window, read back (the display tests of video)
 	// renewSurface and redraw are set by Run, for the renderers: renewSurface replaces the
 	// native surface of the window that the handle names by a new one (the web's canvas keeps
 	// the first kind of context it was asked for, so a renderer that follows a failed one
@@ -1432,7 +1436,7 @@ func (h *handler) draw(w *window, scene *ui.Scene) error {
 		h.r = h.newRenderer(h.cfg, h.log)
 	}
 	shotDue := w == h.first && h.captureDue
-	capture := shotDue || (w == h.first && h.cfg.everyFrame != nil)
+	capture := shotDue || (w == h.first && h.cfg.EveryFrame != nil)
 	h.captureDue = false
 	first := !h.drewOnce
 	h.drewOnce = true
@@ -1471,8 +1475,8 @@ func (h *handler) draw(w *window, scene *ui.Scene) error {
 	if w != h.first {
 		return nil
 	}
-	if img != nil && !shotDue && h.cfg.everyFrame != nil {
-		h.cfg.everyFrame(img)
+	if img != nil && !shotDue && h.cfg.EveryFrame != nil {
+		h.cfg.EveryFrame(img)
 		return nil
 	}
 	switch {
@@ -1537,6 +1541,10 @@ func (h *handler) onCapture(img *image.RGBA, err error) {
 	}
 	if h.shot != nil && img != nil {
 		_ = h.finishScreenshot(img) // finishScreenshot reports its own failure through h.fail
+		return
+	}
+	if img != nil && h.cfg.EveryFrame != nil {
+		h.cfg.EveryFrame(img)
 	}
 }
 

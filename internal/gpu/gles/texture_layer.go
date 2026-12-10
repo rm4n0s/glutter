@@ -78,6 +78,16 @@ func (s *shapeContext) texture(l *ui.TextureLayer) (bool, error) {
 		return true, nil
 	}
 	if b.textures.IsFrameSource(l.TextureID) {
+		if handle, w, h, ok := b.textures.HostFrame(l.TextureID); ok && l.Width > 0 && l.Height > 0 && s.b.res != nil {
+			entry, can, err := s.b.res.hostFrameTexture(l.TextureID, handle, w, h, b.textures.Version(l.TextureID))
+			if err != nil {
+				return false, err
+			}
+			if can {
+				s.drawTextureLayer(l, entry, false)
+				return true, nil
+			}
+		}
 		frame, ok := b.textures.ExternalFrame(l.TextureID)
 		if !ok { // no frame yet
 			return true, nil

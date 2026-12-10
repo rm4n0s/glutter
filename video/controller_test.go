@@ -8,6 +8,7 @@ import (
 
 	"github.com/rm4n0s/errors"
 	"github.com/rm4n0s/glutter/gluttertest"
+	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/ui"
 	"github.com/rm4n0s/glutter/widgets"
 )
@@ -455,5 +456,74 @@ func TestVideoPlayerControllerFramesAreCoalesced(t *testing.T) {
 	ts.FlushPosted()
 	if c.frame != frames[2] {
 		t.Error("the newest frame is not the one shown")
+	}
+}
+
+// hostVideo opens hostPlayers, players that keep their frames (platform.VideoHostFrames, as the web's).
+type hostVideo struct{}
+
+func (hostVideo) Platform() string { return "test" }
+func (hostVideo) Open(platform.VideoSource, platform.VideoSink) (platform.VideoPlayer, error) {
+	return &hostPlayer{}, nil
+}
+
+type hostPlayer struct{ closed bool }
+
+func (p *hostPlayer) Play()                            {}
+func (p *hostPlayer) Pause()                           {}
+func (p *hostPlayer) SeekTo(time.Duration)             {}
+func (p *hostPlayer) SetLooping(bool)                  {}
+func (p *hostPlayer) SetVolume(float64)                {}
+func (p *hostPlayer) SetSpeed(float64)                 {}
+func (p *hostPlayer) Position() time.Duration          { return 0 }
+func (p *hostPlayer) Close()                           { p.closed = true }
+func (p *hostPlayer) FramePixels() *ui.Image           { return nil }
+func (p *hostPlayer) HostFrame() (any, int, int, bool) { return "element", 4, 4, true }
+
+// hostTextures records how the controller registers its player.
+type hostTextures struct {
+	frames, hosts, marked int
+	host                  func() (any, int, int, bool)
+}
+
+func (r *hostTextures) RegisterFrames(func() *ui.Image) int64 { r.frames++; return 7 }
+func (r *hostTextures) UnregisterFrames(int64)                {}
+func (r *hostTextures) MarkFrameAvailable(int64) bool         { r.marked++; return true }
+func (r *hostTextures) RegisterHostFrames(_ func() *ui.Image, host func() (any, int, int, bool)) int64 {
+	r.hosts++
+	r.host = host
+	return 7
+}
+
+// TestVideoPlayerControllerRegistersAPlayerThatKeepsItsFrames: a player that keeps its frames in the platform (the web's, step
+// 84.3) is registered with its handle where the textures take one, and its frames (nil, since the platform keeps them) mark the
+// source without replacing the frame of the controller.
+func TestVideoPlayerControllerRegistersAPlayerThatKeepsItsFrames(t *testing.T) {
+	ts := gluttertest.New(t)
+	c := NewVideoPlayerControllerFile("/v.mp4")
+	ts.Video().Add(c.DataSource(), gluttertest.VideoSpec{})
+	defer c.Dispose()
+	if err := initialized(t, ts, c); err != nil {
+		t.Fatal(err)
+	}
+	c.player.Close()
+	c.sink.close()
+	tex := &hostTextures{}
+	c.textures = tex
+	c.open(hostVideo{}, platform.VideoSource{Kind: platform.VideoSourceFile, URI: "/v.mp4"})
+	if tex.hosts != 1 || tex.frames != 0 {
+		t.Fatalf("registered %d sources of the platform's frames and %d of pixels, want 1 and 0", tex.hosts, tex.frames)
+	}
+	if h, w, _, ok := tex.host(); !ok || h != "element" || w != 4 {
+		t.Errorf("the registered host frame is %v %d %v", h, w, ok)
+	}
+	shown := c.frame
+	c.sink.Frame(nil, 100*time.Millisecond)
+	ts.FlushPosted()
+	if tex.marked != 1 {
+		t.Errorf("a frame of the platform marked the source %d times, want 1", tex.marked)
+	}
+	if c.frame != shown {
+		t.Error("a frame of the platform (nil) replaced the controller's frame")
 	}
 }

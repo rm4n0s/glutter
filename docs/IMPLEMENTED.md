@@ -8326,3 +8326,48 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - A frame is copied into a `ui.Image`. A later step may import the decoder's dmabufs.
   - Flutter's `video_player` has no Linux implementation; this one is Glutter's own.
   - GStreamer's C heap grows a little over hundreds of players, less and less (36, 11, then 1.7 KB a player), with one malloc arena as with many. Our counters stay flat.
+
+## 84.3 Video in the browser
+
+- **Date:** 2026-12-10
+- **Branch:** `feat/step-84.3-video-web`, merged into `main` by a fast-forward and tagged `step-84.3`.
+- **Summary:** a video plays in Chromium and Firefox, drawn by WebGPU, WebGL 2 and the 2D canvas. Its frames never pass through Go: the renderer copies them straight from the browser's `<video>` element. SPEC §34.2, §34.3 (the web's paragraph and its column of the table of codecs), §34.5 and §12.10 have it.
+  - **The player** (`internal/platform/web/video.go`, `video_js.go`; `processVideo` of the engine's `backends_js.go`):
+    - One `<video>` element for each player, in the page but not seen (2×2 pixels, transparent, under the canvas, `aria-hidden`).
+    - An asset plays from a `Blob` of its bytes, with the MIME type of its extension; the object URL is revoked at `Close`.
+    - A URL plays directly. One of another origin gets `crossOrigin` "anonymous", so only a server that allows the page (CORS) is played, and its frames may be copied.
+    - The headers of a URL are not sent: an element cannot send them, and Flutter's web player does not either. A file is `VideoOpenFailed` at `Open`.
+    - `requestVideoFrameCallback` says that a frame is new. Where a browser has none, an animation frame watches `currentTime`. `loadeddata`, `seeked`, `pause` and `ended` say it too: Firefox's WebGPU may have copied the frame before the one shown, and nothing else would replace it.
+    - `Ready`, `Buffering`, `Buffered` and `Ended` come from the element's events. A looping element never ends.
+    - A `play()` refused with `NotAllowedError` (sound without a gesture of the user) is `VideoPlaybackFailed` with that reason. The volume 0 mutes the element, as in Flutter, and a muted video plays without a gesture.
+  - **The frames stay in the browser:**
+    - `platform.VideoHostFrames` (`HostFrame`: the element and its size; `FramePixels`: the frame read back) and `platform.VideoHostTextures` (`RegisterHostFrames`).
+    - `explicit.TextureRegistry` has `RegisterHostFrames` and `HostFrame`. The controller registers such a player with its handle, and a nil frame no longer replaces the frame it holds.
+    - `explicit` copies the frame through the device's new `explicit.HostImageWriter`: WebGPU's `copyExternalImageToTexture`, into a texture with `TextureSampled|TextureRenderTarget`.
+    - `gles` copies it with WebGL's `texImage2D` of the element (`Device.UploadHostImage`). Not `texSubImage2D`: Chromium converts a 1080p frame on the GPU in 0.5 ms for the first, and on the CPU in 90 ms for the second, which drew only 9 frames a second.
+    - Each copies only when the source's version changed. A device or API that cannot take the handle (Vulkan, Direct3D 12, the purego GL), or refuses it, draws the pixels.
+    - The 2D canvas renderer reads a frame back through a canvas of the player's own (`getImageData`), once for each frame.
+  - **The errors:**
+    - `MEDIA_ERR_SRC_NOT_SUPPORTED` is `VideoUnsupported`. The browser does not say which codec it lacks, so the `codec` is the MIME type of the source, and bytes that are no video are the same.
+    - A URL is the exception: its server is asked again with `HEAD`. One that does not answer, or does not allow the page, is `VideoOpenFailed` with that reason; one that answers with an error status is `VideoOpenFailed` with the `status`.
+    - Another error before `loadedmetadata` is `VideoOpenFailed`, and any error after it `VideoPlaybackFailed`, with the browser's `reason` and the `code`. Routes: `videoPlayer.onEvent->videoPlayer.onError.<Tag>`.
+  - **Shared with the Linux display test:**
+    - `videotest.Script` (the phases of the display test, plain Go) and `videotest.Problems` with a `Tolerance` for each platform; the Linux display test now uses them.
+    - The script reads the seek from the first drawn frame that changed, and the end 300 ms after it: WebGPU's read-back comes a frame or two late.
+    - `engine.Config.EveryFrame` replaces the test export `CaptureEveryFrame`, and also gets the read-backs that come after `Draw` (WebGPU).
+  - **The harness:** `webtest.FirefoxPrefsEnv` adds preferences to Firefox's profile, as `ExtraFlagsEnv` adds flags to Chromium.
+  - **Other:** CLAUDE.md has the command and the layout.
+- **Tests:**
+  - The browser tests (`glutter_browser`, `-run PlaysAVideo`; `internal/platform/web/videowebtest` is the app):
+    - `TestBrowserPlaysAVideo`: each test video in Chromium and Firefox with WebGPU and WebGL 2, and one in Chromium with the 2D canvas, from every frame the renderer drew, with the tolerance of Linux except the lag (6.5 frames). The numbers follow the position and the clock, at least 15 of a second's 30 are drawn, a seek lands on frame 45, the end shows frame 59, and the loop starts again.
+    - `TestBrowserPlaysAVideoOfEachCodec`: the table of SPEC §34.3. Each video is ready with its size and length, gives frames and moves while it plays muted, and closed players leave no element in the page.
+    - `TestBrowserPlaysAVideoAfterAGesture`, with the browsers' default rules: a play with sound is `VideoPlaybackFailed` with the reason of the gesture, and a muted video plays.
+    - `TestBrowserPlaysAVideoOfAnotherOrigin`: bytes that are no video, a file, a URL that is not there and a server of another origin that does not allow the page each give their tag and route. A server that allows the page plays, and its video is drawn by WebGL 2 through the whole script.
+    - The other tests give the browsers the setting of a user who allows autoplay. The browsers reach no sound server.
+  - `explicit` `TestASourceOfHostFramesIsCopiedFromThePlatform` (a device that copies, one that refuses the handle, one that has none) and `gles` `TestASourceOfHostFramesIsCopiedFromThePlatformByWebGL` (copied, refused); `video` `TestVideoPlayerControllerRegistersAPlayerThatKeepsItsFrames`; `web`'s host tests of the MIME types, the origins, the error codes, the times and the reasons; `webtest` `TestLaunchFirefoxProfile` with `FirefoxPrefsEnv`.
+  - The Linux display test passes again with the shared script.
+- **Checks:** every Definition-of-done check passes: gofmt, vet, lint, apicheck, errcheck, uintptrcheck, the race tests in both modes, the cgo-free build and tests, the wasm build, vet and tests in both modes, the Android check, the Windows builds, vet, the four lints and the Wine unit tests in both modes, and the browser tests (the video tests in Chromium 158 and Firefox 161, WebGPU and WebGL 2, every case passing). The Linux display test passes all 12 cases on X11 and on Wayland with the shared script. The first full run found three things, now fixed and run again: two tests of earlier steps raced under the load of the whole suite with the race detector (`examples/passwords` counted the widgets before the frame that builds them, and `internal/codecplay` asked the fake audio for its playback device before `Run` had opened it, which fails the test: `settle` now pumps one more frame, and the test looks the device up with `Devices`); and in the full browser run, with the other packages' browsers beside it, Firefox's WebGPU drew a 1080p H.264 frame 5.5 frames behind the position in the first 300 ms, so the web's lag bound is 6.5 frames (SPEC §34.5).
+- **Proof:** none. **Manual checks:** none.
+- **Deviations and follow-ups:**
+  - Flutter's web player shows its element as a platform view. Here the element is not seen and its frames are drawn as a texture layer, so the widget and the layer are the same on every platform (SPEC §12.10).
+  - The codec of a `VideoUnsupported` on the web is the MIME type of the source, since the browser does not name the codec.

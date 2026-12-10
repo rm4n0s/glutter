@@ -134,12 +134,9 @@ loop:
 		case <-ticker.C:
 		}
 		if td == nil {
-			want := id
-			if rate == 0 {
-				want = ts.Audio().Playback().ID()
-			}
+			// Devices, not Playback, which fails the test while Run has not opened the device yet (a tick can come first under load).
 			for _, d := range ts.Audio().Devices() {
-				if d.ID() == want {
+				if rate == 0 || d.ID() == id {
 					td = d
 				}
 			}

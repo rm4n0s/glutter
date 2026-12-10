@@ -21,10 +21,6 @@ func RunOnFake(ctx context.Context, cfg Config, p *fake.Platform) error {
 	return Run(ctx, cfg)
 }
 
-// CaptureEveryFrame reads back every frame of the first window and gives it to fn on the UI thread, top row first (the display
-// tests of video, step 84.2).
-func CaptureEveryFrame(cfg *Config, fn func(*image.RGBA)) { cfg.everyFrame = fn }
-
 // SoftStats is what a checked software renderer saw (CheckSoftRenderer).
 type SoftStats struct {
 	// Frames is how many frames were drawn, Acquires how many took a buffer, and Presents the

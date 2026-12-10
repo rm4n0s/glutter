@@ -215,8 +215,9 @@ func processPrefs(string) platform.Prefs { return web.NewPrefs() }
 // processSecrets is the secret store of a page: it has none (step 81.1), since nothing a page keeps is hidden from its own scripts.
 func processSecrets() platform.Secrets { return platform.UnavailableSecrets{Name: "web"} }
 
-// processVideo is the video player of the platform (step 84.1, SPEC §34): none yet; a later step of M84 adds it.
-func processVideo() platform.Video { return platform.UnavailableVideo{Name: "web"} }
+// processVideo is the video player of the platform (step 84.3, SPEC §34.3): a <video> element for each player, whose frames
+// the renderers copy from the browser.
+func processVideo() platform.Video { return web.NewVideo() }
 
 // processHTTP is the HTTP client of a page: the browser's fetch, so that the program does not link net/http (step 83.2).
 func processHTTP() platform.HTTP { return web.NewFetch() }

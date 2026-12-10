@@ -96,6 +96,7 @@ func TestMain(m *testing.M) {
 	cleanupSensorSite()
 	cleanupPrefsSite()
 	cleanupSecretsSite()
+	cleanupVideoSite()
 	os.Exit(code)
 }
 

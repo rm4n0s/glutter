@@ -10,7 +10,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -66,138 +65,44 @@ func TestDisplayVideoChild(t *testing.T) {
 		texID   int64
 		frameMu sync.Mutex
 		latest  *ui.Image
-		start   time.Time
-		phase   = "open"
-		until   time.Time
-		frames  int // the frames that the player gave
-		mark    int
-		lastN   = -1
-		ended   bool
-		sawHigh bool
 		out     []string
 	)
-	say := func(format string, args ...any) { out = append(out, fmt.Sprintf(format, args...)) }
-	finish := func() {
-		phase = "done"
+	script := &videotest.Script{Say: func(line string) { out = append(out, line) }}
+	script.Done = func() {
 		if player != nil {
 			player.Close()
 		}
 		d.Post(stop)
 	}
 	sink := &videoChildSink{}
-	sink.on = func(kind string, img *ui.Image, at time.Duration, err error) {
+	sink.on = func(kind string, img *ui.Image, _ time.Duration, err error) {
 		switch kind {
 		case "ready":
-			// The renderer first draws what the measured part draws: frames that change, frames that do not, a seek. Its
-			// first draw of each makes a pipeline, which takes up to two seconds on a CPU renderer (llvmpipe).
-			phase = "warm"
+			script.Ready()
 		case "frame":
 			frameMu.Lock()
 			latest = img
 			frameMu.Unlock()
-			frames++
+			script.Frame()
 		case "ended":
-			if phase == "loop" {
-				say("ENDED-IN-LOOP")
-			}
-			ended = true
+			script.Ended()
 		case "failed":
-			say("FAILED %v", err)
-			finish()
+			script.Failed(err)
 		}
 	}
 	captured := func(img *image.RGBA) {
-		if phase == "done" || phase == "open" {
-			return
-		}
 		n, ok := fake.VideoFrameNumber(img.Pix, img.Stride, 0, 0, img.Rect.Dx(), img.Rect.Dy())
 		if !ok {
 			n = -1
 		}
-		if frames == 0 {
-			return // nothing from the player was drawn yet
-		}
-		now := time.Now()
-		switch phase {
-		case "warm":
-			if n == 0 {
-				player.Play()
-				phase = "warm-play"
-			}
-		case "warm-play":
-			if player.Position() >= 600*time.Millisecond {
-				player.Pause()
-				phase, until = "warm-pause", now.Add(500*time.Millisecond)
-			}
-		case "warm-pause":
-			if now.After(until) {
-				player.SeekTo(0)
-				phase, mark = "warm-seek", frames
-			}
-		case "warm-seek":
-			if frames > mark && n == 0 {
-				phase, until = "warm-rest", now.Add(300*time.Millisecond)
-			}
-		case "warm-rest":
-			if now.After(until) {
-				start = now
-				player.Play()
-				phase = "play"
-			}
-		case "play":
-			say("FRAME %d %d %d", now.Sub(start).Milliseconds(), player.Position().Milliseconds(), n)
-			if player.Position() >= time.Second {
-				player.Pause()
-				phase, until = "settle", now.Add(400*time.Millisecond)
-			}
-		case "settle":
-			if now.After(until) {
-				player.SeekTo((45*time.Second + time.Second/2) / videotest.FPS)
-				phase, mark = "seek", frames
-			}
-		case "seek":
-			if frames > mark {
-				say("SEEK 45 %d", n)
-				ended = false
-				player.SetLooping(false)
-				player.SeekTo(1800 * time.Millisecond)
-				player.Play()
-				phase, until = "end", now.Add(10*time.Second)
-			}
-		case "end":
-			lastN = n
-			switch {
-			case ended:
-				phase, mark = "ended", frames
-			case now.After(until):
-				say("NO-END")
-				finish()
-			}
-		case "ended":
-			say("ENDED %d", lastN)
-			player.SetLooping(true)
-			player.SeekTo(1700 * time.Millisecond)
-			player.Play()
-			phase, until = "loop", now.Add(10*time.Second)
-		case "loop":
-			if n >= 50 {
-				sawHigh = true
-			}
-			switch {
-			case sawHigh && n >= 0 && n < 10:
-				say("LOOPED %d", n)
-				finish()
-			case now.After(until):
-				say("NO-LOOP")
-				finish()
-			}
-		}
+		script.Drawn(n)
 	}
 	cfg := engine.Config{
-		Backend:  backend,
-		Renderer: rendererName,
-		Window:   platform.WindowConfig{Title: "video", AppID: "dev.glutter.videotest", Size: ui.Size{Width: 320, Height: 240}},
-		Hooks:    engine.Hooks{Window: func(w platform.Window, end func()) { win, stop = w, end }},
+		Backend:    backend,
+		Renderer:   rendererName,
+		Window:     platform.WindowConfig{Title: "video", AppID: "dev.glutter.videotest", Size: ui.Size{Width: 320, Height: 240}},
+		Hooks:      engine.Hooks{Window: func(w platform.Window, end func()) { win, stop = w, end }},
+		EveryFrame: captured,
 		Start: func(disp *ui.PlatformDispatcher) error {
 			d = disp
 			var host platform.VideoHost
@@ -221,6 +126,7 @@ func TestDisplayVideoChild(t *testing.T) {
 			if err != nil {
 				return err
 			}
+			script.Player = player
 			d.OnDrawFrame = func() {
 				size := d.View(win.ID()).PhysicalSize()
 				b := ui.NewSceneBuilder()
@@ -228,7 +134,7 @@ func TestDisplayVideoChild(t *testing.T) {
 				if err := d.View(win.ID()).Render(b.Build()); err != nil {
 					t.Errorf("Render: %v", err)
 				}
-				if phase != "done" {
+				if !script.Over() {
 					d.ScheduleFrame()
 				}
 			}
@@ -236,7 +142,6 @@ func TestDisplayVideoChild(t *testing.T) {
 			return nil
 		},
 	}
-	engine.CaptureEveryFrame(&cfg, captured)
 	if err := engine.Run(ctx, cfg); err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -284,74 +189,21 @@ func runVideoChild(t *testing.T, backend, rendererName, name, registry string) {
 	if err != nil {
 		t.Fatalf("the app failed: %v\n%s", err, out)
 	}
-	var frames [][3]int
-	seek, end, looped := -2, -2, false
-	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.Fields(line)
-		switch {
-		case len(f) == 4 && f[0] == "FRAME":
-			var v [3]int
-			for i := range 3 {
-				v[i], _ = strconv.Atoi(f[i+1])
-			}
-			frames = append(frames, v)
-		case len(f) == 3 && f[0] == "SEEK":
-			seek, _ = strconv.Atoi(f[2])
-		case len(f) == 2 && f[0] == "ENDED":
-			end, _ = strconv.Atoi(f[1])
-		case len(f) == 2 && f[0] == "LOOPED":
-			looped = true
-		case len(f) > 0 && (f[0] == "FAILED" || f[0] == "NO-END" || f[0] == "NO-LOOP" || f[0] == "ENDED-IN-LOOP"):
-			t.Errorf("the app says: %s", line)
-		}
-	}
 	if !strings.Contains(string(out), "\nDONE") {
 		t.Fatalf("the app did not finish:\n%s", out)
 	}
-	// While playing: every frame shows a number, the numbers never go back, they are the numbers of the player's position, and
-	// they follow the clock.
-	distinct := map[int]bool{}
-	var wallZero float64
-	for i, f := range frames {
-		wall, pos, n := float64(f[0]), float64(f[1]), f[2]
-		if n < 0 {
-			t.Errorf("a drawn frame shows no number (%v)", f)
-			continue
-		}
-		distinct[n] = true
-		if i > 0 && n < frames[i-1][2] {
-			t.Errorf("a drawn frame shows %d after %d", n, frames[i-1][2])
-		}
-		// The window shows the frame of the player's position, or one up to 5 frames (about 150 ms) behind it: the frame is
-		// drawn at the next frame of the window, and GStreamer's position runs a little ahead when the playback starts.
-		if lag := pos*videotest.FPS/1000 - float64(n); lag < -1.5 || lag > 5 {
-			t.Errorf("at the position %.0f ms the window shows %d, want about %.0f", pos, n, pos*videotest.FPS/1000)
-		}
-		at := float64(n) * 1000 / videotest.FPS
-		if i == 0 {
-			wallZero = wall - at
-			continue
-		}
-		if late := wall - wallZero - at; late < -150 || late > 400 {
-			t.Errorf("frame %d was drawn %.0f ms from its time", n, late)
-		}
-	}
-	if len(distinct) < 15 {
-		t.Errorf("only %d frames of the video were drawn in a second of playback", len(distinct))
-	}
-	if seek != 45 {
-		t.Errorf("after the seek to frame 45 the window shows %d", seek)
-	}
-	if end != videotest.Frames-1 {
-		t.Errorf("at the end the window shows %d, want %d", end, videotest.Frames-1)
-	}
-	if !looped {
-		t.Error("the looping video did not start again")
+	// The window shows the frame of the player's position, or one up to 5 frames (about 150 ms) behind it: the frame is drawn
+	// at the next frame of the window, and GStreamer's position runs a little ahead when the playback starts.
+	for _, p := range videotest.Problems(strings.Split(string(out), "\n"), linuxVideoTolerance) {
+		t.Error(p)
 	}
 	if t.Failed() {
 		t.Logf("the app's output:\n%s", out)
 	}
 }
+
+// linuxVideoTolerance is how far the drawn frames may be from GStreamer's position and from the clock.
+var linuxVideoTolerance = videotest.Tolerance{LagMin: -1.5, LagMax: 5, EarlyMs: 150, LateMs: 400, MinDistinct: 15}
 
 // videoLavapipeICD is lavapipe's driver file for the architecture of this test, or "" when it is not installed (as lavapipeICD
 // of package engine's display tests).

@@ -143,6 +143,7 @@ func TestLaunchChromiumFlagsAndCleanup(t *testing.T) {
 }
 
 func TestLaunchFirefoxProfile(t *testing.T) {
+	t.Setenv(FirefoxPrefsEnv, `media.autoplay.default=0; media.extra="a b";broken`)
 	program, record := fakeBrowser(t)
 	p, err := Launch(Firefox, "http://127.0.0.1:1/", LaunchOptions{Path: program})
 	if err != nil {
@@ -165,10 +166,14 @@ func TestLaunchFirefoxProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no user.js in the profile %q: %v", profile, err)
 	}
-	for _, want := range []string{`user_pref("browser.shell.checkDefaultBrowser", false);`, `user_pref("datareporting.policy.dataSubmissionEnabled", false);`, `user_pref("layout.css.devPixelsPerPx", "1");`} {
+	for _, want := range []string{`user_pref("browser.shell.checkDefaultBrowser", false);`, `user_pref("datareporting.policy.dataSubmissionEnabled", false);`, `user_pref("layout.css.devPixelsPerPx", "1");`,
+		`user_pref("media.autoplay.default", 0);`, `user_pref("media.extra", "a b");`} {
 		if !strings.Contains(string(prefs), want) {
 			t.Errorf("user.js lacks %s", want)
 		}
+	}
+	if strings.Contains(string(prefs), "broken") {
+		t.Errorf("a pair of %s without a value was written:\n%s", FirefoxPrefsEnv, prefs)
 	}
 }
 

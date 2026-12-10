@@ -31,6 +31,8 @@ func settle(t *testing.T, ts *gluttertest.Tester, what string, done func() bool)
 	for range 300 {
 		ts.Pump(10 * time.Millisecond)
 		if done() {
+			// The work came back during this frame and set the state: one more frame builds what it changed.
+			ts.Pump()
 			return
 		}
 		time.Sleep(time.Millisecond)

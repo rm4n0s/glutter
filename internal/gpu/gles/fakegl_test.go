@@ -60,6 +60,10 @@ type fakeGL struct {
 	shaderOf map[uint32]uint32 // shader name -> kind
 	locs     map[string]int32
 	uploads  []int // byte lengths given to texSubImage2D
+	// hostUploads are the handles given to texImage2DSource (WebGL's texImage2D of a <video>); refuseHost makes it fail, as a
+	// browser does for a video of another origin without CORS.
+	hostUploads []any
+	refuseHost  bool
 	// quiet stops the log of the calls, so that a benchmark counts what the renderer
 	// allocates and not what the log does.
 	quiet bool
@@ -449,6 +453,14 @@ func (g *fakeGL) texSubImage3D(t uint32, level, x, y, z, w, h, d int32, format, 
 	if !g.quiet {
 		g.uploads = append(g.uploads, len(data))
 	}
+}
+func (g *fakeGL) texImage2DSource(t uint32, level, internal int32, format, kind uint32, handle any) bool {
+	g.rec("texImage2DSource", t, level, internal, format, kind)
+	if g.refuseHost {
+		return false
+	}
+	g.hostUploads = append(g.hostUploads, handle)
+	return true
 }
 func (g *fakeGL) texParameterf(t, name uint32, v float32) { g.rec("texParameterf", t, name, v) }
 func (g *fakeGL) renderbufferStorageMultisample(t uint32, samples int32, f uint32, w, h int32) {

@@ -1226,6 +1226,17 @@ type BindGroup interface {
 	Destroy()
 }
 
+// HostImageWriter is a Device that copies a frame that the platform keeps into a texture (step 84.3): on the web, the
+// <video> element of a player, which WebGPU copies with copyExternalImageToTexture, so that the frame never passes
+// through Go. The handle is what TextureRegistry.HostFrame gave; the texture is RGBA8Unorm of the frame's size with
+// TextureSampled and TextureRenderTarget. It reports false when it cannot take the handle, and the renderer then draws
+// the frame's pixels.
+//
+// Flutter: no counterpart
+type HostImageWriter interface {
+	WriteHostImage(t Texture, handle any, width, height int) bool
+}
+
 // Device is a GPU, as the explicit renderer sees it. Vulkan and WebGPU implement
 // it within the design limits (SPEC §9.3). Every method runs on the UI thread. The
 // methods that make resources fail with GPUOutOfMemory or GPUDeviceLost; a call that

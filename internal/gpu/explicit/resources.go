@@ -61,7 +61,9 @@ type imageEntry struct {
 // frameEntry is the texture of a source of frames, and the frame it holds.
 type frameEntry struct {
 	imageEntry
-	frame *ui.Image
+	frame   *ui.Image // the frame the texture holds, for a source of pixels
+	host    bool      // a texture of a source whose frames the platform keeps
+	version uint64    // the version of the source that a host texture holds
 }
 
 func newResources(dev Device) (*resources, error) {
@@ -318,7 +320,7 @@ func (r *resources) dropOldestImage() bool {
 func (r *resources) frameTexture(id int64, frame *ui.Image) (*imageEntry, error) {
 	w, h := frame.Width(), frame.Height()
 	e, ok := r.frames[id]
-	if ok && (e.w != w || e.h != h) {
+	if ok && (e.w != w || e.h != h || e.host) {
 		r.dropFrame(id, e)
 		ok = false
 	}
@@ -340,6 +342,42 @@ func (r *resources) frameTexture(id int64, frame *ui.Image) (*imageEntry, error)
 		e.frame = frame
 	}
 	return &e.imageEntry, nil
+}
+
+// hostFrameTexture returns the texture of a source whose frames the platform keeps (RegisterHostFrames, step 84.3), holding
+// its newest frame: the device copies the frame from the platform's handle when the source's version changed. ok is
+// false when the device cannot copy from the handle; the frame is then drawn from its pixels.
+func (r *resources) hostFrameTexture(id int64, handle any, w, h int, version uint64) (entry *imageEntry, ok bool, err error) {
+	hw, can := r.dev.(HostImageWriter)
+	if !can {
+		return nil, false, nil
+	}
+	e, found := r.frames[id]
+	if found && (e.w != w || e.h != h || !e.host) {
+		r.dropFrame(id, e)
+		found = false
+	}
+	if !found {
+		if limit := r.dev.Limits().MaxTextureSize; w > limit || h > limit {
+			return nil, false, errors.New(TagGPUImageTooLarge, "the frame is larger than the textures of the device", "width", w, "height", h, "limit", limit)
+		}
+		tex, err := r.dev.NewTexture(TextureDesc{Width: w, Height: h, Format: TextureFormatRGBA8Unorm, MipLevels: 1, Usage: TextureSampled | TextureRenderTarget})
+		if err != nil {
+			return nil, false, err
+		}
+		e = &frameEntry{imageEntry: imageEntry{tex: tex, w: w, h: h, levels: 1, bytes: w * h * 4}, host: true}
+		r.frames[id] = e
+	}
+	e.lastUsed = r.frame
+	if e.version != version {
+		if !hw.WriteHostImage(e.tex, handle, w, h) {
+			r.dropFrame(id, e)
+			return nil, false, nil
+		}
+		r.imagesUploaded++
+		e.version = version
+	}
+	return &e.imageEntry, true, nil
 }
 
 // dropFrame destroys the texture of a source of frames.

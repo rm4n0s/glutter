@@ -495,3 +495,39 @@ func TestASourceOfFramesIsDrawnWithoutAGPUDevice(t *testing.T) {
 		t.Errorf("a source of frames was logged: %s", dr.log.String())
 	}
 }
+
+// TestASourceOfHostFramesIsCopiedFromThePlatformByWebGL draws a texture layer of a source whose frames the platform keeps (the
+// web's <video>, step 84.3): the GL API copies the frame from the platform's handle (WebGL's texImage2D of the element) when the
+// source's version changes, without the frame's pixels; an API that refuses the handle draws the pixels instead.
+func TestASourceOfHostFramesIsCopiedFromThePlatformByWebGL(t *testing.T) {
+	for _, refuse := range []bool{false, true} {
+		t.Run(map[bool]string{false: "copied", true: "refused"}[refuse], func(t *testing.T) {
+			dr := newDeviceRenderer(t, false, false)
+			dr.gl.refuseHost = refuse
+			pixelCalls := 0
+			id := dr.reg.RegisterHostFrames(func() *ui.Image {
+				pixelCalls++
+				return ui.NewImageFromRGBA(make([]byte, 8*6*4), 8, 6)
+			}, func() (any, int, int, bool) { return "video", 8, 6, true })
+			scene := textureScene(id, ui.FilterQualityLow)
+			dr.frame(t, nil)
+			dr.frame(t, scene)
+			dr.frame(t, scene)
+			dr.reg.MarkFrameAvailable(id)
+			dr.frame(t, scene)
+			if st := dr.r.LastFrame(); st.Drawn != 1 || st.Skipped != 0 {
+				t.Errorf("stats %+v, want one command drawn", st)
+			}
+			wantCopies, wantPixels := 2, false
+			if refuse {
+				wantCopies, wantPixels = 0, true
+			}
+			if n := len(dr.gl.hostUploads); n != wantCopies {
+				t.Errorf("%d copies from the handle, want %d", n, wantCopies)
+			}
+			if (pixelCalls > 0) != wantPixels {
+				t.Errorf("the frame's pixels were asked for %d times; want them asked: %v", pixelCalls, wantPixels)
+			}
+		})
+	}
+}

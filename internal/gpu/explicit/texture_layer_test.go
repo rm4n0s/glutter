@@ -338,3 +338,85 @@ func TestASourceOfFramesIsDrawnFromItsTexture(t *testing.T) {
 		t.Errorf("%d textures alive after the layer went, want %d", n, live-1)
 	}
 }
+
+// hostDevice is a fake device that copies frames that the platform keeps (explicit.HostImageWriter), or refuses to.
+type hostDevice struct {
+	*fakedevice.Device
+	copies []string // the handles copied
+	refuse bool
+}
+
+func (d *hostDevice) WriteHostImage(_ explicit.Texture, handle any, w, h int) bool {
+	if d.refuse {
+		return false
+	}
+	d.copies = append(d.copies, handle.(string))
+	return true
+}
+
+// TestASourceOfHostFramesIsCopiedFromThePlatform draws a texture layer of a source whose frames the platform keeps (the web's
+// <video>, step 84.3): a device that can copies the frame from the platform's handle into the source's texture when the
+// source's version changes, and never asks for the frame's pixels; it makes the texture again when the size changes. A device
+// that refuses the handle, or that cannot take one, draws the frame's pixels instead.
+func TestASourceOfHostFramesIsCopiedFromThePlatform(t *testing.T) {
+	tests := []struct {
+		name       string
+		host       bool // the device is a HostImageWriter
+		refuse     bool
+		wantCopies int
+		wantPixels bool
+	}{
+		{"a device that copies", true, false, 3, false},
+		{"a device that refuses the handle", true, true, 0, true},
+		{"a device that takes no handle", false, false, 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := fakedevice.New()
+			fake.CompleteReadsOnSubmit = true
+			hd := &hostDevice{Device: fake, refuse: tt.refuse}
+			var dev explicit.Device = fake
+			if tt.host {
+				dev = hd
+			}
+			reg := explicit.NewTextureRegistry()
+			r := explicit.NewRenderer(func(gpu.SurfaceHandle) (explicit.Device, error) { return dev, nil }, explicit.RendererOpts{Textures: reg})
+			w, h := 8, 6
+			pixelCalls := 0
+			id := reg.RegisterHostFrames(func() *ui.Image {
+				pixelCalls++
+				return ui.NewImageFromRGBA(make([]byte, w*h*4), w, h)
+			}, func() (any, int, int, bool) { return "video", w, h, true })
+			if handle, gw, gh, ok := reg.HostFrame(id); !ok || handle != "video" || gw != w || gh != h {
+				t.Fatalf("HostFrame = %v %d %d %v", handle, gw, gh, ok)
+			}
+			if _, _, _, ok := reg.HostFrame(id + 1); ok {
+				t.Error("an id that is not registered has a host frame")
+			}
+			scene := textureScene(func(b *ui.SceneBuilder) { b.AddTexture(id, ui.AddTextureOpts{Width: 40, Height: 30}) })
+			draw := func() {
+				t.Helper()
+				if _, err := r.Draw(window, 100, 100, scene, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			draw() // the first frame: copied
+			draw() // the same version: not copied again
+			reg.MarkFrameAvailable(id)
+			draw()        // a new frame: copied
+			w, h = 10, 10 // a frame of another size: a new texture, copied
+			reg.MarkFrameAvailable(id)
+			before := len(imageInstances(fake))
+			draw()
+			if len(hd.copies) != tt.wantCopies {
+				t.Errorf("%d copies from the handle, want %d", len(hd.copies), tt.wantCopies)
+			}
+			if (pixelCalls > 0) != tt.wantPixels {
+				t.Errorf("the frame's pixels were asked for %d times; want them asked: %v", pixelCalls, tt.wantPixels)
+			}
+			if n := len(imageInstances(fake)) - before; n != 1 {
+				t.Errorf("the last frame drew %d image instances, want 1", n)
+			}
+		})
+	}
+}

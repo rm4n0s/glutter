@@ -2281,6 +2281,7 @@ Flutter's `assert` checks become checks that exist only in debug builds (`founda
 | `VideoPlayerController.position` is a `Future<Duration?>`; the controller polls it every 100 ms while it plays | `Position()` returns the player's time and `ok`; the value's position follows the time of each frame the player gives (and the seeks) | no futures; a frame says its time, so no timer is needed (step 84.1) |
 | `VideoPlayerController.file` takes a `dart:io` `File` and its `dataSource` is a `file://` URI; the `closedCaptionFile` argument is a `Future<ClosedCaptionFile>` | `NewVideoPlayerControllerFile(path)` takes the path, made absolute, which is the data source; `ClosedCaptionFile` is the parsed file | Go has no `File` type of its own here, and no futures (step 84.1) |
 | `VideoPlayerValue` has `copyWith`, `preventsDisplaySleepDuringVideoPlayback`, and `errorDescription` only; `VideoPlayerController` has the audio and video tracks, `contentUri`, the format hint, the view type and the web options | a `VideoPlayerValue` is a Go struct that is copied and changed; it also has `Err`, the error with its tag; the tracks, `contentUri`, the hint, the view type, the web options and the display sleep are not ported | a Go struct copies itself; the errors keep their tags (§14.4); the rest is per platform and not asked for (step 84.1) |
+| Flutter's web player shows its `<video>` element as a platform view; a file source throws `UnimplementedError` | the element is not seen, and its frames are copied into the texture of the renderer, which draws them as a texture layer (WebGPU's `copyExternalImageToTexture`, WebGL 2's `texImage2D`, the 2D canvas through `getImageData`); a file source is `VideoOpenFailed` | the same widget and the same layer on every platform, with the scene above and below it; errors, not exceptions (§14.4; step 84.3) |
 | `setPlaybackSpeed` throws `ArgumentError` for a speed that is not above 0; `SubRipCaptionFile` throws `FormatException` for a caption number that is not a number | `SetPlaybackSpeed` panics with `VideoPlaybackSpeedInvalid`; `NewSubRipCaptionFile` drops that caption | a programmer error (§14); a file read at run time does not crash the app (step 84.1) |
 | `WebVTTCaptionFile` takes the text of a cue through the `html` package's parser | the markup tags are taken out and the character references decoded, twice, as Flutter's two parses do | the `html` package is not a dependency (CLAUDE.md); a cue's markup is tags and references only (step 84.1) |
 
@@ -5177,8 +5178,12 @@ a source (`internal/gpu.ExternalFrames`): `soft` draws the frame as an image (th
 `nativewindow` and `canvas2d` get the registry through their `Options.Frames`, and their damage trackers hash the version, so a new
 frame damages its layer), and the GPU renderers (`explicit`: Vulkan, WebGPU, Direct3D 12; `gles`: Linux and Android with no
 `GPUDevice`, and WebGL 2) keep one texture of one level for each source, written again only when the frame changes, made again when
-its size changes, and dropped when no layer drew it for `gpu.IdleFrames` frames. A platform that gives a GPU texture of its own may
-later register it as a texture instead; step 84.1 copies pixels.
+its size changes, and dropped when no layer drew it for `gpu.IdleFrames` frames. A player whose frames stay in the platform
+(`platform.VideoHostFrames`: `HostFrame` gives a handle that the platform's GPU renderers copy from, and its size, `FramePixels` the
+frame read back; its sink's `Frame` gets nil) is registered with `RegisterHostFrames` (`platform.VideoHostTextures`, which the
+registry implements): `explicit` copies its frame through the device's `explicit.HostImageWriter` and `gles` through WebGL's
+`texImage2D` of the handle, each when the source's version changed, and a device or an API that cannot take the handle draws the
+pixels; the web's player is one (step 84.3).
 
 ### 34.3 The platforms and the codecs
 
@@ -5224,11 +5229,34 @@ missing-plugin message (its description is the `codec`, such as `H.264 (High Pro
 and `details` are GStreamer's); an error after it is `VideoPlaybackFailed`. Their routes start at the goroutine of the bus
 (`player.run->player.onMessage->player.busError.<Tag>`).
 
-| Codec (container) | Linux: the GStreamer plugin |
-|---|---|
-| H.264 (MP4), with AAC | `openh264dec` (gstreamer1-plugin-openh264) or `avdec_h264` (gstreamer1-plugin-libav); `qtdemux` (good) |
-| VP9 (WebM), with Opus | `vp9dec` (good) or `avdec_vp9` (libav); `matroskademux` (good); `opusdec` (base) |
-| AV1 (WebM), with Opus | `dav1ddec` or `av1dec` (bad); `matroskademux` (good); `opusdec` (base) |
+**The web** (step 84.3, `internal/platform/web/video.go` and `video_js.go`, chosen by `processVideo` of the engine's
+`backends_js.go`). Each player is a `<video>` element in the page that is not seen (2 by 2 pixels, transparent, under the canvas, no
+controls, `playsInline`); the browser decodes and plays the sound, which keeps the picture in step with it. An asset plays from a
+`Blob` of its bytes (with the MIME type of its extension; the object URL is revoked at `Close`), a URL directly: one of another
+origin with `crossOrigin` "anonymous", so that only a server that allows the page (`Access-Control-Allow-Origin`) is played and its
+frames may be copied; the headers of a URL are not sent (an element cannot send headers, and Flutter's web player does not either),
+and a file is `VideoOpenFailed` at `Open` (a page has no files). The frames stay in the browser (`platform.VideoHostFrames`):
+`requestVideoFrameCallback` (Chromium and Firefox have it; a browser without it is watched at each animation frame for a change of
+`currentTime`), `loadeddata`, `seeked`, `pause` and `ended` say that the element has a new frame (the last two because Firefox's
+WebGPU may have copied the frame before the one shown, and no new one would come), and the renderer copies the element into its
+texture at its next frame: WebGPU with the queue's `copyExternalImageToTexture`, WebGL 2 with `texImage2D` of the element (not
+`texSubImage2D`: Chromium converts a frame on the GPU for the first, 0.5 ms for a 1080p frame where step 84.3 measured it, and on the
+CPU for the second, 90 ms), and the 2D canvas renderer reads it back through a canvas of its own (`getImageData`, once for each
+frame). `loadedmetadata` gives `Ready`; `waiting` and `playing` give `Buffering`, `progress` gives `Buffered`, and `ended` gives
+`Ended` (a looping element does not end). A `play()` that the browser refuses with `NotAllowedError` (a page plays sound only after
+a gesture of the user) is `VideoPlaybackFailed` with that reason, and `Playing(false)`; the volume 0 mutes the element, as Flutter's
+web player does, and a muted video plays without a gesture. The errors: `MEDIA_ERR_SRC_NOT_SUPPORTED` is `VideoUnsupported` (the
+browser does not say which codec it lacks, so the `codec` is the MIME type of the source; bytes that are no video are the same), except
+for a URL whose server, asked again with a `HEAD` request, does not answer or does not allow the page (`VideoOpenFailed` with that
+reason) or answers with an error status (`VideoOpenFailed` with the `status`); another error before `loadedmetadata` is
+`VideoOpenFailed`, and one after it `VideoPlaybackFailed`, each with the browser's `reason` and the `code` of the `MediaError`. Their
+routes start at the element's event (`videoPlayer.onEvent->videoPlayer.onError.<Tag>`).
+
+| Codec (container) | Linux: the GStreamer plugin | Web: Chromium 158 and Firefox 161 (Fedora 45, step 84.3) |
+|---|---|---|
+| H.264 (MP4), with AAC | `openh264dec` (gstreamer1-plugin-openh264) or `avdec_h264` (gstreamer1-plugin-libav); `qtdemux` (good) | both play it, at 320x240 and 1920x1080 |
+| VP9 (WebM), with Opus | `vp9dec` (good) or `avdec_vp9` (libav); `matroskademux` (good); `opusdec` (base) | both play it, at both sizes |
+| AV1 (WebM), with Opus | `dav1ddec` or `av1dec` (bad); `matroskademux` (good); `opusdec` (base) | both play it, at both sizes |
 
 The test videos (`internal/videotest`, made by `go generate ./video`, which runs `internal/videotest/gen` with `ffmpeg`): two seconds
 at 30 frames a second in which each frame is `fake.VideoFrame` of its number (so `fake.VideoFrameNumber` reads it from a screenshot,
@@ -5277,7 +5305,8 @@ its packages), players that are closed while they open (released, and quiet afte
 PTS of a buffer) checked against the library. The display test `TestDisplayPlaysAVideo` (`glutter_display`, under
 `scripts/headless-audio.sh` and `scripts/headless-x11.sh` or `scripts/headless-wayland.sh`; it skips without the private audio
 server) plays each test video in a window of its own with `vulkan` (lavapipe) and `gles`, reads back every frame that the renderer
-drew (`engine.CaptureEveryFrame`), and checks the numbers it shows while playing (they never go back, each is the number of the
+drew (`engine.Config.EveryFrame`), runs `videotest.Script` on the numbers they show (from step 84.3 the script and its check,
+`videotest.Problems` with a `Tolerance` for each platform, are shared by the display and browser tests), and checks the numbers while playing (they never go back, each is the number of the
 player's position or up to 5 frames behind it, and each was drawn within 400 ms of its time), after a seek, at the end and in a
 loop; before it measures, it plays, pauses and seeks once, because a CPU renderer makes the pipeline of each kind of frame on its
 first draw, which takes up to two seconds. `TestLeaksGStreamerPlayers` opens, shows, plays and closes players again and again: the players, the handles of the
@@ -5285,4 +5314,19 @@ callback, the C blocks of package `dl`, the Go heap and the goroutines stay flat
 player from N to 4N (it grows less and less: 36 KB a player over the first 50, 11 KB over the next 150, 1.7 KB from 200 to 800, with
 one malloc arena as with many: its caches and the heap's fragments, not a pipeline that stays). The renderers' tests draw a source of frames in
 `explicit` and `gles` (one texture written only when the frame changes, dropped after the idle frames) and in `soft`, and
-`shmwindow`'s show that a new frame damages its layer. `-run PlaysAVideo` selects the tests of each platform's player (84.2 to 84.5).
+`shmwindow`'s show that a new frame damages its layer. In the browser (step 84.3, `glutter_browser`;
+`internal/platform/web/videowebtest` is the app): `TestBrowserPlaysAVideo` plays each test video in Chromium and Firefox with WebGPU
+and WebGL 2 (and one in Chromium with the 2D canvas renderer), reads back every frame that the renderer drew and runs
+`videotest.Script` on them, with the tolerance of Linux except the lag (a frame up to 6.5 frames behind the position: Firefox's
+WebGPU once drew a 1080p frame 5.5 behind at the start beside the other packages' browsers; within 400 ms of the clock, 15
+of a second's 30 drawn; 8 with the 2D canvas, which reads each frame back and draws on the CPU); the script reads the seek from the first drawn frame that changed and the end 300 ms after it, since
+WebGPU's read-back comes a frame or two later; `TestBrowserPlaysAVideoOfEachCodec` checks the table above (each video ready with its
+size and length, frames, and its position moving while it plays muted); `TestBrowserPlaysAVideoAfterAGesture` checks, with the
+browsers' default rules, that a play with sound is `VideoPlaybackFailed` with the reason of the gesture and that a muted video plays;
+and `TestBrowserPlaysAVideoOfAnotherOrigin` checks the errors and their routes (bytes that are no video, a file, a URL that is not
+there, a server of another origin that does not allow the page) and that one that allows it plays, and is drawn by WebGL 2 from the
+element. The other tests give the browsers the setting of a user who allows autoplay (Chromium's `--autoplay-policy`, Firefox's
+`media.autoplay.default` through `webtest.FirefoxPrefsEnv`); the browsers reach no sound server. The renderers' unit tests copy a
+host frame in `explicit` (a device that copies, one that refuses the handle, one that cannot take one) and `gles` (copied, refused),
+and `video`'s tests register a player that keeps its frames. `-run PlaysAVideo` selects the tests of each platform's player (84.2
+to 84.5).

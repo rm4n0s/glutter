@@ -657,6 +657,28 @@ func (g *glJS) texSubImage2D(target uint32, level, x, y, w, h int32, format, kin
 	}
 	g.f.texSubImage2D.Invoke(target, level, x, y, w, h, format, kind, g.pixels(data, kind), 0)
 }
+
+// texImage2DSource specifies the level of the bound texture again from a source that the browser keeps (the <video> element of a
+// player, step 84.3), at the source's own size, so that the frame never passes through Go. It is texImage2D, not texSubImage2D:
+// Chromium converts and copies a video frame on the GPU for texImage2D (0.5 ms for a 1080p frame where step 84.3 measured it)
+// and on the CPU for texSubImage2D (90 ms). It reports false for a handle that is not a JavaScript value, and when the browser
+// refuses (a video of another origin without CORS throws).
+func (g *glJS) texImage2DSource(target uint32, level, internalFormat int32, format, kind uint32, handle any) (ok bool) {
+	src, isValue := handle.(js.Value)
+	if !isValue {
+		return false
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			if _, isErr := r.(js.Error); !isErr {
+				panic(r)
+			}
+			ok = false
+		}
+	}()
+	g.f.texImage2D.Invoke(target, level, internalFormat, format, kind, src)
+	return true
+}
 func (g *glJS) generateMipmap(target uint32) { g.f.generateMipmap.Invoke(target) }
 func (g *glJS) copyTexSubImage2D(target uint32, level, xo, yo, x, y, w, h int32) {
 	g.f.copyTexSubImage2D.Invoke(target, level, xo, yo, x, y, w, h)

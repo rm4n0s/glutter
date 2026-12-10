@@ -193,6 +193,30 @@ func (d *Device) UploadTexture(t *Texture, x, y, w, h int, pixels []byte) error 
 	return d.checkWrite("texSubImage2D")
 }
 
+// hostImageUploader is a glAPI that writes a source that the platform keeps into a texture: WebGL's texImage2D of a <video>
+// element (step 84.3).
+type hostImageUploader interface {
+	texImage2DSource(target uint32, level, internalFormat int32, format, kind uint32, handle any) bool
+}
+
+// UploadHostImage writes a frame that the platform keeps (the handle of a source of frames, TextureRegistry.HostFrame)
+// into the whole texture, which has the frame's size and keeps its format: on WebGL, texImage2D of the player's <video>
+// element. It reports false when the API cannot take the handle, and the frame is then drawn from its pixels.
+//
+// Flutter: no counterpart
+func (d *Device) UploadHostImage(t *Texture, handle any) bool {
+	up, ok := d.gl.(hostImageUploader)
+	if !ok {
+		return false
+	}
+	internal, glFormat, kind, _ := t.format.glFormats()
+	d.bindTextureID(0, t.id)
+	if !up.texImage2DSource(glTexture2D, 0, internal, glFormat, kind, handle) {
+		return false
+	}
+	return d.checkWrite("texImage2D") == nil
+}
+
 // CopyFramebuffer copies the w x h pixels at x, y (counted from the bottom left)
 // of the bound framebuffer into the corner of the texture where its first row
 // starts, after binding the texture to the unit. The texture must be at least that
