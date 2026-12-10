@@ -1915,3 +1915,30 @@ Answers:
 - Mac (model and macOS), Keychain Access: _(not yet recorded)_
 - Mac, a rebuilt app: _(not yet recorded)_
 - iPhone (model and iOS): _(not yet recorded)_
+
+## 87.1 Opus on Apple silicon (results, nothing to do by hand)
+
+Step 87.1 ran the Opus decoder on the Mac's arm64 CPU (Go 1.27.4, darwin/arm64), where the compiler fuses a multiply and an add
+and so moves some floats of the decoder. Nothing is left for a person to check; this section keeps the results.
+
+- `go test ./audio/internal/opus/... ./audio/ogg`: every test passes, the concealment and FEC tests within the one 16-bit step
+  that arm64 is allowed, and every Ogg Opus test file within one step of libopus's samples.
+- The twelve vectors of RFC 8251 in mono and stereo all pass `opus_compare`; their weighted error is within 1e-6 of amd64's. The
+  quality that `opus_compare` gives each (mono / stereo, in %):
+
+  | Vector | Mono | Stereo | Vector | Mono | Stereo |
+  |---|---|---|---|---|---|
+  | 01 | 98.2 | 99.6 | 07 | 98.1 | 99.6 |
+  | 02 | 96.2 | 100.0 | 08 | 96.6 | 99.6 |
+  | 03 | 96.7 | 100.0 | 09 | 98.1 | 99.6 |
+  | 04 | 96.5 | 100.0 | 10 | 97.8 | 99.6 |
+  | 05 | 96.3 | 99.6 | 11 | 98.5 | 99.7 |
+  | 06 | 96.3 | 99.5 | 12 | 99.6 | 99.6 |
+
+- `go test -tags glutter_display -run 'PlaysAnOpus|PlaysAnMP3AndAnOgg' ./examples`: `examples/dev/codecplay` as a bundle played
+  the Opus file (decoded at about 450 times real time, played in 3.01 s) and the MP3 and Ogg files on the Mac's speakers at a gain
+  of 1e-4.
+- `go test -p 1 -tags 'glutter_ios debug_mode' -run 'PlaysAnOpus|PlaysAnMP3AndAnOgg' ./internal/iostest`: the same in the
+  Simulator (Opus decoded at about 550 times real time, played in 3.00 s).
+
+No vector was over the threshold, so the decoder is unchanged.

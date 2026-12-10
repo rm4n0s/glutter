@@ -21,7 +21,16 @@ import (
 // running dry. The Mac has no loopback device, so what is checked is the app's report, as on the Android emulator; the app plays
 // at a gain of 1e-4 (GLUTTER_CODECPLAY_GAIN), which nobody near the speakers hears, and the report is made before the gain. Run
 // it with `go test -tags glutter_display -run PlaysAnMP3AndAnOgg -v ./examples`.
-func TestMacOSPlaysAnMP3AndAnOgg(t *testing.T) {
+func TestMacOSPlaysAnMP3AndAnOgg(t *testing.T) { macOSCodecPlays(t, nil) }
+
+// TestMacOSPlaysAnOpus plays the Ogg Opus file of internal/codecplay as TestMacOSPlaysAnMP3AndAnOgg plays the others: the Opus
+// decoder on the Mac's arm64 CPU, whose fused multiply-add moves its floats within opus_compare's threshold (step 87.1).
+func TestMacOSPlaysAnOpus(t *testing.T) { macOSCodecPlays(t, []string{codecplay.NameOpus}) }
+
+// macOSCodecPlays runs examples/dev/codecplay as a bundle with the files of names (none for codecplay.Files), and checks its
+// report.
+func macOSCodecPlays(t *testing.T, names []string) {
+	files := codecplay.FilesNamed(names...)
 	dir := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
@@ -39,7 +48,7 @@ func TestMacOSPlaysAnMP3AndAnOgg(t *testing.T) {
 	defer stop()
 	cmd := exec.CommandContext(run, res.Layout.Executable)
 	cmd.Env = append(os.Environ(), "GLUTTER_MACOS_ACCESSORY=1", "GLUTTER_RENDERER=metal", "GLUTTER_CODECPLAY_GAIN=1e-4",
-		"GLUTTER_CODECPLAY_SYNC="+sync)
+		"GLUTTER_CODECPLAY_SYNC="+sync, codecplay.FilesEnv+"="+strings.Join(names, ","))
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.WaitDelay = 10 * time.Second
 	if err := cmd.Run(); err != nil {
@@ -50,7 +59,7 @@ func TestMacOSPlaysAnMP3AndAnOgg(t *testing.T) {
 		t.Fatalf("the app wrote no report: %v\n%s", err, out.String())
 	}
 	results, done, errTag := codecplay.Parse(string(report))
-	if !done || errTag != "" || len(results) != 2 {
+	if !done || errTag != "" || len(results) != len(files) {
 		t.Fatalf("the run: done %v, error %q, %d results\n%s", done, errTag, len(results), report)
 	}
 	for _, r := range results {

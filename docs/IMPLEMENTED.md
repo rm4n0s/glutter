@@ -8577,3 +8577,18 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
   - A credential whose service is the app's ID is refused (`SecureStorageFailed`, reason `attributes`): it would read back as a value.
   - An ad hoc signed Mac program (every `glutter-macos` build, and `go run`) uses the login keychain, where macOS may ask the user whether a rebuilt program may read the items it made; the data-protection keychain needs a team-signed build with an access group.
   - The Simulator does not start an app whose ad hoc signature carries `application-identifier`; the entitlement goes into a section of the executable instead, which is where Xcode puts a Simulator build's entitlements.
+
+## 87.1 Opus on macOS, in the Simulator, and on arm64
+
+- **Date:** 2026-12-10
+- **Branch:** feat/step-87.1-opus-mac
+- **Summary:** the Opus decoder passes its tests on Apple silicon, where Go fuses multiplies and adds that C keeps apart: the twelve RFC 8251 vectors in mono and stereo pass `opus_compare` with a weighted error within 1e-6 of amd64's, the concealment and FEC tests stay within the one 16-bit step that arm64 is allowed, and every Ogg Opus test file stays within one step of libopus. The Opus file of `internal/codecplay` plays on macOS and in the iOS Simulator. No vector was over the threshold, so the decoder is unchanged.
+- **Main files:** `examples/codecplay_macos_test.go` and `internal/iostest/codecplay_test.go` (the tests of step 79.1 take the files of a run; `TestMacOSPlaysAnOpus`, `TestIOSPlaysAnOpus`), `docs/MANUAL-CHECKS.md` § 87.1 (the results), SPEC §28.3's Opus section.
+- **Tests:**
+  - `go test ./audio/internal/opus/... ./audio/ogg` on darwin/arm64 (Go 1.27.4).
+  - `examples` (`glutter_display`): `TestMacOSPlaysAnOpus`, and `TestMacOSPlaysAnMP3AndAnOgg` again.
+  - `internal/iostest` (Simulator): `TestIOSPlaysAnOpus`, and `TestIOSPlaysAnMP3AndAnOgg` again.
+- **Checks:** the checks "On a Mac" of rule 8: gofmt ✅ · go vet ✅ · golangci-lint ✅ (also with `glutter_display` for `examples` and the darwin platform, `glutter_ios` for `internal/iostest`, and for Windows amd64 and arm64 with and without `glutter_wine`) · go test -race in both modes ✅ · CGO_ENABLED=0 build ✅ · CGO_ENABLED=0 test ✅ · errcheck ✅ (the Android pass left out: no `ANDROID_HOME` on the Mac) · apicheck ✅ · uintptrcheck ✅ · the darwin/amd64, Linux, wasm and Windows builds and vets ✅ · `scripts/test-wasm.sh` in both modes ✅ · `scripts/check-ios.sh` ✅ · display tests ✅ (`TestMacOSPlaysAnOpus`, `TestMacOSPlaysAnMP3AndAnOgg`) · Simulator tests ✅ (`TestIOSPlaysAnOpus`, `TestIOSPlaysAnMP3AndAnOgg`). The race runs went alongside the Simulator and the lints of the next step, and two tests timed out under that load (`TestTheWebProgramsStaySmall`'s brotli at its 5 minutes, and a 5 s wait of `TestStateGoErrDisposedWithACancellationReportsNothing`); both passed when run again alone, `widgets` in both modes. `scripts/check-android.sh` skipped (no `ANDROID_HOME`); the Wine tests, the Linux display tests and the emulator tests are not run on a Mac.
+- **Proof:** none
+- **Manual checks:** none (§ 87.1 keeps the results).
+- **Deviations and follow-ups:** none.
