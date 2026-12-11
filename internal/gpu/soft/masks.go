@@ -18,6 +18,28 @@ import (
 //
 // Flutter: no counterpart (SkMask)
 func OpMask(op ui.DisplayOp, m *ui.Matrix4, area image.Rectangle) (*Mask, bool) {
+	return opMask(op, m, area, nil)
+}
+
+// Masker is OpMask with memory that it keeps from one shape to the next: the buffer it accumulates the
+// edges in, and the coverage it returns. A renderer that rasterizes shape after shape (the GPU renderers'
+// coverage atlas) then allocates nothing the size of a shape for each. The zero Masker is ready to use;
+// one goroutine uses it at a time.
+//
+// Flutter: no counterpart
+type Masker struct{ sc scratch }
+
+// OpMask is the package's OpMask, with the Masker's memory. The coverage of the mask it returns is the
+// Masker's own: it is valid until the next call.
+//
+// Flutter: no counterpart
+func (k *Masker) OpMask(op ui.DisplayOp, m *ui.Matrix4, area image.Rectangle) (*Mask, bool) {
+	k.sc.keepCov = true
+	return opMask(op, m, area, &k.sc)
+}
+
+// opMask is OpMask with the memory of sc, which can be nil.
+func opMask(op ui.DisplayOp, m *ui.Matrix4, area image.Rectangle, sc *scratch) (*Mask, bool) {
 	var (
 		polys [][]ui.Offset
 		rule  = FillNonZero
@@ -62,7 +84,7 @@ func OpMask(op ui.DisplayOp, m *ui.Matrix4, area image.Rectangle) (*Mask, bool) 
 	default:
 		return nil, false
 	}
-	mask := Rasterize(polys, rule, area)
+	mask := rasterize(polys, rule, area, sc)
 	if !p.IsAntiAlias() {
 		mask = threshold(mask)
 	}

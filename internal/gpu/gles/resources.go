@@ -59,8 +59,9 @@ func newResources(dev *Device, gl glAPI) (*resources, error) {
 		images:    map[gpu.ImageKey]*imageEntry{},
 		frames:    map[int64]*frameEntry{},
 	}
+	masker := new(soft.Masker)
 	r.masks.Rasterize = func(op ui.DisplayOp, m *ui.Matrix4, area image.Rectangle) (image.Rectangle, []float32) {
-		mask, _ := soft.OpMask(op, m, area)
+		mask, _ := masker.OpMask(op, m, area)
 		if mask == nil {
 			return image.Rectangle{}, nil
 		}

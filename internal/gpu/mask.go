@@ -3,6 +3,7 @@ package gpu
 import (
 	"image"
 	"math"
+	"slices"
 
 	"github.com/rm4n0s/glutter/ui"
 )
@@ -197,7 +198,9 @@ type MaskCache struct {
 	// made says which pages of the atlas the renderer has made, by index.
 	made []bool
 	// Rasterize makes the coverage of op under m over area: the rectangle it covers and one
-	// coverage from 0 to 1 per pixel, row by row; nil when the shape covers nothing there.
+	// coverage from 0 to 1 per pixel, row by row; nil when the shape covers nothing there. The
+	// area is one tile, or a band of the tiles of a shape (MaxBandPixels). The cache reads the
+	// coverage before it calls Rasterize again, so it can be the rasterizer's own memory.
 	Rasterize func(op ui.DisplayOp, m *ui.Matrix4, area image.Rectangle) (rect image.Rectangle, cov []float32)
 	// NewPage is called when the atlas has a new page at the index, which the renderer must
 	// make: an 8-bit texture of PageSize pixels on each side. The index is the lowest one
@@ -206,7 +209,8 @@ type MaskCache struct {
 	// FreePage is called when the atlas no longer has the page at the index: the renderer frees
 	// its texture. No draw of the frame that ends reads it.
 	FreePage func(page int)
-	// Upload copies the bytes of a tile, w x h, row by row, to the page at (x, y).
+	// Upload copies the bytes of a tile, w x h, row by row, to the page at (x, y). The bytes are
+	// the cache's own: they are valid only during the call.
 	Upload func(page, x, y, w, h int, data []byte) error
 	// Rasterized counts the tiles that were rasterized, and Requests the calls of Tiles (a
 	// shape that culling leaves out makes none).
@@ -218,6 +222,10 @@ type MaskCache struct {
 	// glyphs are the tiles of the glyphs that the text engine shares, and entries those of the last call of Tiles.
 	glyphs  map[inkKey]inkTiles
 	entries []*AtlasEntry[MaskKey]
+	// missing are the tiles of the shape of a call of Tiles that the atlas does not have, and bytes
+	// the coverage of a tile as the bytes that are uploaded; kept between calls, as tiles.
+	missing []missingTile
+	bytes   []byte
 	// glyphFront is a cache of one entry for each slot in front of glyphs (step 72.4): a hit costs
 	// no hash of the key's floats. Its tiles are checked by the atlas when they are used, as those
 	// of glyphs are.
@@ -411,25 +419,124 @@ func (c *MaskCache) tilesOf(op ui.DisplayOp, sh OpShape, m *ui.Matrix4, margin f
 		FX:  float32(e - ox), FY: float32(f - oy),
 	}
 	const t = MaxAtlasTile
-	tiles := c.tiles[:0]
+	c.missing = c.missing[:0]
 	for ty := FloorDiv(view.Min.Y, t); ty <= FloorDiv(view.Max.Y-1, t); ty++ {
 		for tx := FloorDiv(view.Min.X, t); tx <= FloorDiv(view.Max.X-1, t); tx++ {
 			key.TX, key.TY = int32(tx), int32(ty)
 			entry := c.atlas.Get(key)
 			if entry == nil {
-				var err error
-				if entry, err = c.rasterizeTile(op, mm, key, image.Rect(tx*t, ty*t, (tx+1)*t, (ty+1)*t).Intersect(bounds)); err != nil {
-					return nil, false, err
-				}
+				area := image.Rect(tx*t, ty*t, (tx+1)*t, (ty+1)*t).Intersect(bounds)
+				c.missing = append(c.missing, missingTile{at: len(c.entries), key: key, area: area})
 			}
 			c.entries = append(c.entries, entry)
-			if !entry.Empty {
-				tiles = append(tiles, tileOf(entry, int(ox), int(oy)))
-			}
+		}
+	}
+	var err error
+	if len(c.missing) == 1 {
+		miss := c.missing[0]
+		c.entries[miss.at], err = c.rasterizeTile(op, mm, miss.key, miss.area)
+	} else if len(c.missing) > 1 {
+		err = c.rasterizeTiles(op, mm)
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	tiles := c.tiles[:0]
+	for _, entry := range c.entries {
+		if !entry.Empty {
+			tiles = append(tiles, tileOf(entry, int(ox), int(oy)))
 		}
 	}
 	c.tiles = tiles
 	return tiles, view == bounds, nil
+}
+
+// MaxBandPixels is the most pixels that the coverage atlas asks the rasterizer for at once: the
+// tiles of a shape that the atlas does not have are rasterized together, in bands of tiles of at
+// most this area, rather than one by one. A shape that is new in every frame (a chart, a wave)
+// and spans many tiles is then outlined and its edges are walked once a band, not once a tile;
+// the bound keeps the rasterizer's memory, 12 bytes a pixel, at 12 MB.
+//
+// Flutter: no counterpart
+const MaxBandPixels = 1 << 20
+
+// missingTile is a tile of the shape of a call of Tiles that the atlas does not have: its index in
+// entries, its key and the pixels it covers, in the shape's space.
+type missingTile struct {
+	at   int
+	key  MaskKey
+	area image.Rectangle
+}
+
+// rasterizeTiles makes the coverage of the tiles of missing, which are in rows from the top and
+// from the left in a row, in bands of at most MaxBandPixels, and puts their entries in entries.
+func (c *MaskCache) rasterizeTiles(op ui.DisplayOp, m *ui.Matrix4) error {
+	first := 0
+	band := c.missing[0].area
+	for i := 1; i <= len(c.missing); i++ {
+		if i < len(c.missing) {
+			if u := band.Union(c.missing[i].area); u.Dx()*u.Dy() <= MaxBandPixels {
+				band = u
+				continue
+			}
+		}
+		if err := c.rasterizeBand(op, m, band, c.missing[first:i]); err != nil {
+			return err
+		}
+		if i < len(c.missing) {
+			first, band = i, c.missing[i].area
+		}
+	}
+	return nil
+}
+
+// rasterizeBand rasterizes the area of the band once and cuts the tiles of missing out of it.
+func (c *MaskCache) rasterizeBand(op ui.DisplayOp, m *ui.Matrix4, band image.Rectangle, missing []missingTile) error {
+	rect, cov := c.Rasterize(op, m, band)
+	for _, miss := range missing {
+		c.Rasterized++
+		area := image.Rectangle{}
+		if cov != nil {
+			area = miss.area.Intersect(rect)
+		}
+		w, h := area.Dx(), area.Dy()
+		data := c.bytes[:0]
+		for y := area.Min.Y; y < area.Max.Y; y++ {
+			at := (y-rect.Min.Y)*rect.Dx() + area.Min.X - rect.Min.X
+			data = appendCoverageBytes(data, cov[at:at+w])
+		}
+		c.bytes = data
+		any := slices.ContainsFunc(data, func(b byte) bool { return b != 0 })
+		if !any {
+			w, h = 0, 0
+		}
+		entry, err := c.atlas.Put(miss.key, w, h)
+		if err != nil {
+			return err
+		}
+		if any {
+			if err := c.upload(entry, data); err != nil {
+				return err
+			}
+			entry.OX, entry.OY = area.Min.X, area.Min.Y
+		}
+		c.entries[miss.at] = entry
+	}
+	return nil
+}
+
+// upload makes the page of the entry if the renderer has not, and copies the bytes of its tile there.
+func (c *MaskCache) upload(entry *AtlasEntry[MaskKey], data []byte) error {
+	for len(c.made) <= entry.Page {
+		c.made = append(c.made, false)
+	}
+	if !c.made[entry.Page] {
+		if err := c.NewPage(entry.Page); err != nil {
+			return err
+		}
+		c.made[entry.Page] = true
+	}
+	return c.Upload(entry.Page, entry.X, entry.Y, entry.W, entry.H, data)
 }
 
 // rasterizeTile makes the coverage of the area of the shape, stores it in the atlas and
@@ -444,21 +551,12 @@ func (c *MaskCache) rasterizeTile(op ui.DisplayOp, m *ui.Matrix4, key MaskKey, a
 	if cov == nil {
 		return c.atlas.Put(key, 0, 0)
 	}
-	w, h := rect.Dx(), rect.Dy()
-	entry, err := c.atlas.Put(key, w, h)
+	entry, err := c.atlas.Put(key, rect.Dx(), rect.Dy())
 	if err != nil {
 		return nil, err
 	}
-	for len(c.made) <= entry.Page {
-		c.made = append(c.made, false)
-	}
-	if !c.made[entry.Page] {
-		if err := c.NewPage(entry.Page); err != nil {
-			return nil, err
-		}
-		c.made[entry.Page] = true
-	}
-	if err := c.Upload(entry.Page, entry.X, entry.Y, w, h, CoverageBytes(cov)); err != nil {
+	c.bytes = appendCoverageBytes(c.bytes[:0], cov)
+	if err := c.upload(entry, c.bytes); err != nil {
 		return nil, err
 	}
 	entry.OX, entry.OY = rect.Min.X, rect.Min.Y
@@ -468,10 +566,25 @@ func (c *MaskCache) rasterizeTile(op ui.DisplayOp, m *ui.Matrix4, key MaskKey, a
 // CoverageBytes converts coverages from 0 to 1 to the bytes of an 8-bit texture.
 //
 // Flutter: no counterpart
-func CoverageBytes(cov []float32) []byte {
-	b := make([]byte, len(cov))
+func CoverageBytes(cov []float32) []byte { return appendCoverageBytes(make([]byte, 0, len(cov)), cov) }
+
+// appendCoverageBytes appends the bytes of the coverages to b. It compares rather than calling min and
+// max, which are calls of the runtime for floats in WebAssembly: there they made this loop, run for each
+// pixel of a mask, most of the time of a frame that rasterizes a large shape.
+func appendCoverageBytes(b []byte, cov []float32) []byte {
+	n := len(b)
+	b = slices.Grow(b, len(cov))[:n+len(cov)]
+	out := b[n:]
+	clear(out)
 	for i, c := range cov {
-		b[i] = byte(min(max(float64(c)*255+0.5, 0), 255))
+		if c <= 0 {
+			continue // most of the pixels of a large shape's mask: the cleared byte stays
+		}
+		if f := float64(c)*255 + 0.5; f >= 255 {
+			out[i] = 255
+		} else {
+			out[i] = byte(f)
+		}
 	}
 	return b
 }

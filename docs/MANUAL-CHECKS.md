@@ -1976,3 +1976,21 @@ Answers:
 - VP9 and AV1: _(not yet recorded)_
 - Pause, seek, a turned phone, minutes of looping: _(not yet recorded)_
 - MPEG-2 (optional): _(not yet recorded)_
+
+## 89.1 A wave on a real phone
+
+The emulator's Chrome runs on this machine's CPU, which is faster than a phone's, so the step's measurement there says that the
+wave no longer empties the audio ring on a fast device; a phone says whether it does on a slow one. `examples/audioplayer` draws
+its wave as the app of the report did, a stroked path that is new at every frame, with the web's default audio buffer of 100 ms.
+(The music player of rm4n0s.dev's Playground is no test of the step: since its version 0.1.6 it draws its wave with rectangles and
+keeps half a second of sound.)
+
+1. Build the example with `go run ./cmd/glutter-web build -o /tmp/ap ./examples/audioplayer`, serve `/tmp/ap` over https (an
+   AudioWorklet needs a secure context), and open it in Chrome on the phone. Make the page fullscreen, play a track and choose
+   the Wave view.
+2. A pass: after a minute in the Wave view the time shown has gone a minute, and the music sounds as in the Spectrum view, with no
+   gap and no slower tempo.
+
+Answers:
+- Phone (model, Android, Chrome): _(not yet recorded)_
+- A minute in the Wave view in fullscreen: _(not yet recorded)_

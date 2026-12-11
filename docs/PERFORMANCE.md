@@ -2402,3 +2402,50 @@ The commands (each test runs only with `GLUTTER_VIDEO_PERF=1`):
 
 **An hour of looping.** `TestLeaksGStreamerPlayerThatLoops` (`internal/platform/linux/gst`) plays the 320x240 VP9 video in a loop,
 a step being one loop of its two seconds: 15 loops by default, and with `LEAKTEST_SCALE=150` 1,803 loops, an hour. Run on 2026-12-10: 1,803 loops and 108,181 frames in 3,620 s. The live Go heap was 508 KB at the base, 844 KB after 450 loops (a frame of 300 KB that the player was copying at that moment) and 539 KB after 1,800; the live objects 1,325, 1,504 and 1,521; GStreamer's C heap 9 MB at all three; 4 goroutines, no C block of package `dl` and no handle left. The first hour's run failed on the frame in flight, which a heap profile (`LEAKTEST_PROFILE`) found in `copyFrame`: the test's slack is now three frames.
+
+## A wave in the browser of a phone (step 89.1)
+
+The owner's report of 2026-12-11: the music player of rm4n0s.dev's Playground played its music slower in its Wave view, on Android
+in Chrome, in fullscreen. The view draws the wave of the last 20 ms of the music (960 points, a path stroked 2 wide, joined round)
+over 370 x 300 logical pixels, a new path at every frame. A path is rasterized on the CPU into the coverage atlas (SPEC §9.1); at a
+ratio of 2.625 the wave covers 13 tiles of 256 pixels.
+
+**The cost of the wave's coverage.** `soft.BenchmarkMaskOfAWave` (`internal/gpu/soft/masker_test.go`): a new wave at every frame
+through `gpu.MaskCache` with the renderers' rasterizer, on this machine (AMD Ryzen 9 6900HX), Go 1.27.3; WebAssembly under Node
+22 (`GOOS=js GOARCH=wasm go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec"`). Three runs each; 1.28.4 measured from a
+worktree of `v1.28.4` with the same benchmark and `soft.OpMask` as the rasterizer.
+
+| | 1.28.4 | step 89.1 |
+|---|---|---|
+| A frame, native | 18.6 to 19.3 ms | 4.4 to 4.6 ms |
+| A frame, WebAssembly | 78.1 to 82.0 ms | 14.6 to 15.0 ms |
+| Allocated a frame | 16.0 MB in 600 allocations | 0.50 MB in 66 (0.58 MB in 67 in WebAssembly) |
+
+Three things made 1.28.4's frame: each tile was rasterized by itself, so the stroke was outlined and every edge of it walked 13
+times; each tile allocated an accumulation buffer of 8 bytes a pixel, a coverage of 4 and bytes of 1; and the conversion of the
+coverage to bytes called Go's `min` and `max` of floats, which in WebAssembly are calls of the runtime (`runtime.fmin64`,
+`runtime.fmax64`), for each pixel. A CPU profile of the page in Chrome on the emulator, with the wave rasterized once a frame but
+the conversion unchanged, had 41% of the main thread in the conversion's loop and 24% in `fmin64` and `fmax64`.
+
+**The app on the Android emulator.** The music player as rm4n0s.dev released it at 0.1.5, on Glutter 1.28.4 (a stroked path for the
+wave, at every frame, and the web's default audio buffer of 100 ms), with only a line that publishes the position of the music,
+built by `glutter-web build` (a release build) against 1.28.4 and against the step. The emulator `glutter-37-audio` (the image `android-37.2`, Google APIs,
+x86_64, `-gpu host` on the Radeon of this machine), Chrome, the page in fullscreen (411 x 809 CSS pixels, a ratio of 2.625), served
+from `localhost` through `adb reverse` (an AudioWorklet needs a secure context), the first track, the Wave view. The speed is the
+music's position against the page's clock over three windows of 10 s; the main thread's busy share is Chrome's `TaskDuration` over
+5 s after them. The runs alternate between the two builds.
+
+| Build | The three windows | The music's speed | Main thread busy |
+|---|---|---|---|
+| 1.28.4 | 82% 93% 98% | 91% | 99% |
+| | 83% 95% 94% | 91% | 98% |
+| | 86% 97% 97% | 93% | 98% |
+| step 89.1 | 101% 100% 100% | 100% | 66% |
+| | 100% 94% 101% | 98% | 52% |
+| | 101% 100% 100% | 100% | 67% |
+
+With 1.28.4 the main thread is always busy and a frame of the Wave view takes longer than the 100 ms of the audio ring, so the
+ring runs dry and the worklet plays silence: the music is held back. With the step the main thread has room, and the music keeps
+its speed; one window of the second run was at 94%. The emulator runs on a desktop CPU, so `docs/MANUAL-CHECKS.md` § 89.1 asks
+for a phone. The app's own fix (rm4n0s.dev 0.1.6: half a second of audio buffer, the wave drawn with rectangles, the visuals at
+30 Hz) is independent of this one.

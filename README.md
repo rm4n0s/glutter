@@ -228,6 +228,12 @@ func startView(parent *m.WidgetsBinding, root m.Widget, send func(pixels []byte,
   player whose frames show their numbers and come on the fake clock.
 - **Not yet:** macOS and iOS (AVFoundation, a milestone on the Mac). The frames are copied into the renderer's texture rather than
   shared with the decoder.
+- **Fixed** (1.28.5): a large path that changes at every frame, such as the wave of an oscilloscope or a live chart, is rasterized
+  once a frame instead of once for each of its 256-pixel tiles, without allocating buffers for its pixels, and without Go's float
+  `min` and `max`, which are calls of the runtime in WebAssembly. A wave at the size of a phone's screen took 79 ms a frame in
+  WebAssembly and now takes 15 ms. On a phone's browser in fullscreen, a music player that drew its wave played its music at 84%
+  to 92% of its speed, since the main thread left the audio ring empty; it now plays at full speed
+  ([docs/PERFORMANCE.md](docs/PERFORMANCE.md), "A wave in the browser of a phone").
 
 **What is new in 1.27.** Web apps that download less and start sooner, and WebGPU as fast as WebGL 2
 ([docs/PERFORMANCE.md](docs/PERFORMANCE.md), "Measured again for 1.27", has the numbers).

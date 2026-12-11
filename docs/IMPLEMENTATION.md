@@ -6923,3 +6923,21 @@ This milestone is for the agent on the owner's Mac: the Linux machine cannot do 
 **Proof:** a screenshot of `examples/video` on macOS.
 **Manual checks:** `docs/MANUAL-CHECKS.md` § 88.1: `examples/video` on a real iPhone.
 **Done when:** the default "Done when" with the checks "On a Mac". A version (the next patch of the latest release) if the library changes.
+
+## M89: Fixes found by rm4n0s.dev: a wave in the browser of a phone (1.28.5)
+
+This milestone is for the Linux machine. On 2026-12-11 the owner reported that the music player of rm4n0s.dev's Playground (an app on Glutter 1.28.4, built from `examples/audioplayer`'s parts) played its music slower in its Wave view, on Android in Chrome, in fullscreen. On the Android emulator with Chrome, in fullscreen (411 x 809 CSS pixels at a ratio of 2.625), the music went at 84% to 92% of its speed in the Wave view and at 100% in the Spectrum view. A CPU profile of the page named the cause: the main thread was busy all the time, and 65% of it was the conversion of the coverage of the wave's stroke to bytes, in `runtime.fmin64` and `runtime.fmax64`. The wave is a path that is new at every frame, so the coverage atlas rasterized it at every frame; it did so one tile at a time, outlining the path and walking its edges again for each of its tiles and allocating each tile's buffers; and in WebAssembly Go's `min` and `max` of floats are calls of the runtime. A frame of more than 100 ms leaves the web's audio ring (100 ms, SPEC §28.3) empty, and an underrun plays silence and holds the music back. The code is the framework's, plain Go that every platform runs.
+
+### 89.1 A shape that changes at every frame is rasterized once a frame, not once a tile
+
+**Goal:** the coverage of a large path that is new at every frame (a chart, an oscilloscope's wave) costs one rasterization of the shape, with no buffer allocated for its pixels, and no call of the runtime for each pixel in WebAssembly; the music of the owner's app keeps its speed on the Android emulator in fullscreen with the app's code of 1.28.4.
+**Why:** the owner's report above.
+**Read:** SPEC §9.1 (general paths), §9.2; `internal/gpu/mask.go` (`MaskCache.Tiles`), `internal/gpu/soft/masks.go` (`OpMask`), `internal/gpu/soft/raster.go` (`rasterize`, `accum`), the `Rasterize` hooks of `internal/gpu/gles/resources.go` and `internal/gpu/explicit/resources.go`.
+**Tasks:** (done in the step)
+1. `MaskCache.Tiles` collects the tiles of a shape that the atlas does not have and rasterizes them together, in bands of whole tiles of at most `MaxBandPixels` (1 << 20, 12 MB of the rasterizer's memory), then cuts each tile out of its band; a tile of a band that covers nothing is an empty tile, as one rasterized alone. One missing tile is rasterized alone, as before. The bytes of a tile are the cache's own buffer (`Upload` copies them during the call, as every device does).
+2. `soft.Masker`: `OpMask` with the memory of the last shape (the accumulation buffer and the coverage it returns), which the GPU renderers' `Rasterize` hooks use.
+3. No `min` or `max` of floats in the loops of a mask: `appendCoverageBytes` (behind `CoverageBytes`) compares and writes by index, and the rasterizer's `minF` and `maxF` compare.
+4. SPEC §9.1 ("Decided in step 89.1"), `docs/PERFORMANCE.md` ("A wave in the browser of a phone"), README ("Fixed (1.28.5)"), `docs/MANUAL-CHECKS.md` § 89.1.
+**Tests:** `gpu`: `TestMaskCacheRasterizesTheMissingTilesOfAShapeAtOnce`, `TestMaskCacheBandsLeaveTheTilesThatCoverNothingEmpty`, `TestCoverageBytes`; `soft`: `TestMaskerMatchesOpMask`, `TestTilesOfAWaveAreItsMaskTileByTile`, `TestMaskOfANewWaveAllocatesLittle` (16 MB a frame on 1.28.4; under 2 MB), `BenchmarkMaskOfAWave` (also in WebAssembly under Node). The goldens of every renderer unchanged. **Web:** the tests under Node, both modes. **Emulator:** the owner's app of 1.28.4 built against 1.28.4 and against the step, three runs of three windows of 10 s each, in fullscreen in the Wave view.
+**Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` section 89.1: the music player on the owner's phone.
+**Done when:** the default "Done when". Release **1.28.5** (`v1.28.5` on the commit of `step-89.1`), and M89 is published.

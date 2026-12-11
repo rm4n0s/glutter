@@ -82,8 +82,14 @@ func Rasterize(contours [][]ui.Offset, rule FillRule, clip image.Rectangle) *Mas
 
 // scratch is the memory that rasterize uses between shapes, so that a renderer does not
 // allocate and clear a buffer the size of the shape for each one. Its buffer is all zeros
-// between calls. A scratch is used by one goroutine at a time.
-type scratch struct{ buf []float64 }
+// between calls. A scratch is used by one goroutine at a time. With keepCov the coverage of
+// the masks it makes is cov, which the next mask uses again (a Masker's); without it each
+// mask has coverage of its own (the soft renderer keeps masks in its cache).
+type scratch struct {
+	buf     []float64
+	cov     []float32
+	keepCov bool
+}
 
 // rasterize is Rasterize with the buffer of sc, which can be nil.
 func rasterize(contours [][]ui.Offset, rule FillRule, clip image.Rectangle, sc *scratch) *Mask {
@@ -123,8 +129,8 @@ func contourBounds(contours [][]ui.Offset) (image.Rectangle, bool) {
 		}
 		for _, p := range c {
 			p = clampPoint(p)
-			minX, maxX = min(minX, p.Dx), max(maxX, p.Dx)
-			minY, maxY = min(minY, p.Dy), max(maxY, p.Dy)
+			minX, maxX = minF(minX, p.Dx), maxF(maxX, p.Dx)
+			minY, maxY = minF(minY, p.Dy), maxF(maxY, p.Dy)
 			any = true
 		}
 	}
@@ -144,7 +150,7 @@ func finite(c []ui.Offset) bool {
 }
 
 func clampPoint(p ui.Offset) ui.Offset {
-	return ui.Offset{Dx: max(-maxCoord, min(maxCoord, p.Dx)), Dy: max(-maxCoord, min(maxCoord, p.Dy))}
+	return ui.Offset{Dx: maxF(-maxCoord, minF(maxCoord, p.Dx)), Dy: maxF(-maxCoord, minF(maxCoord, p.Dy))}
 }
 
 // accum is the accumulation buffer: for every pixel, the change of the signed
@@ -206,10 +212,10 @@ func (ac *accum) line(x0, y0, x1, y1 float64) {
 		x -= ys * dxdy
 		ys = 0
 	}
-	yEnd := min(y1, h)
+	yEnd := minF(y1, h)
 	for y := int(ys); float64(y) < yEnd; y++ {
-		top := max(float64(y), ys)
-		bot := min(float64(y+1), yEnd)
+		top := maxF(float64(y), ys)
+		bot := minF(float64(y+1), yEnd)
 		dy := bot - top
 		xn := x + dxdy*dy
 		ac.row(y, x, xn, dy*dir)
@@ -259,7 +265,7 @@ func (ac *accum) row(y int, xa, xb, d float64) {
 			ac.touch(y, 0, 1)
 		case mid >= w:
 		default:
-			ac.inside(y, max(0, min(w, pa)), max(0, min(w, pb)), dp)
+			ac.inside(y, maxF(0, minF(w, pa)), maxF(0, minF(w, pb)), dp)
 		}
 	}
 }
@@ -305,7 +311,16 @@ func (ac *accum) inside(y int, x, xn, d float64) {
 
 // mask sums the rows and applies the fill rule. It clears the buffer again.
 func (ac *accum) mask(r image.Rectangle, rule FillRule) *Mask {
-	cov := make([]float32, ac.w*ac.h)
+	var cov []float32
+	if n := ac.w * ac.h; ac.sc != nil && ac.sc.keepCov {
+		if cap(ac.sc.cov) < n {
+			ac.sc.cov = make([]float32, n)
+		}
+		cov = ac.sc.cov[:n]
+		clear(cov)
+	} else {
+		cov = make([]float32, n)
+	}
 	rows := make([]rowExtent, ac.h)
 	any := false
 	for y := 0; y < ac.h; y++ {
@@ -373,5 +388,23 @@ func fold(acc float64, rule FillRule) float64 {
 		}
 		return v
 	}
-	return min(v, 1)
+	return minF(v, 1)
+}
+
+// minF and maxF are the least and the greatest of two floats that are not NaN. Go's min and max of
+// floats, which also order NaN and the signed zeros, are calls of the runtime in WebAssembly
+// (runtime.fmin64 and fmax64): in the loops of a mask they took more of a frame in the browser than
+// the rest of the rasterizer. These are comparisons, inlined everywhere.
+func minF(a, b float64) float64 {
+	if b < a {
+		return b
+	}
+	return a
+}
+
+func maxF(a, b float64) float64 {
+	if b > a {
+		return b
+	}
+	return a
 }

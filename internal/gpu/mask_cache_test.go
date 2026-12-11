@@ -417,3 +417,133 @@ func TestMaskCacheTilesOfShapesTheAtlasHasMakeNoAllocation(t *testing.T) {
 		t.Errorf("tiles = %+v, want %+v", got, want)
 	}
 }
+
+// TestMaskCacheRasterizesTheMissingTilesOfAShapeAtOnce: the tiles of a shape that the atlas does not
+// have are rasterized together (step 89.1): one call of Rasterize for the area of a shape of twelve
+// tiles, one for what is missing of a shape that is partly in the atlas, and bands of at most
+// MaxBandPixels for a shape larger than that, each tile counted and uploaded as before.
+func TestMaskCacheRasterizesTheMissingTilesOfAShapeAtOnce(t *testing.T) {
+	f := newFakeMasks(2048, 8)
+	op := ui.OpDrawRect{Rect: ui.NewRectFromLTWH(0, 0, 1000, 700), Paint: *solidPaint(0xFF000000)}
+	sh, _ := ShapeOf(op)
+	m := ui.NewMatrix4Identity()
+	m.Translate(10, 10, 0)
+	tiles, err := f.Tiles(op, sh, m, 0, image.Rect(0, 0, 2000, 2000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tiles) != 12 || f.Rasterized != 12 || len(f.uploads) != 12 {
+		t.Fatalf("tiles %d, rasterized %d, uploads %d; want 12 each", len(tiles), f.Rasterized, len(f.uploads))
+	}
+	if want := []image.Rectangle{image.Rect(0, 0, 1000, 700)}; !slices.Equal(f.areas, want) {
+		t.Errorf("rasterized %v, want the shape's area once, %v", f.areas, want)
+	}
+	covered := 0
+	for i, tile := range tiles {
+		x, y := 10+(i%4)*MaxAtlasTile, 10+(i/4)*MaxAtlasTile
+		want := image.Rect(x, y, min(x+MaxAtlasTile, 1010), min(y+MaxAtlasTile, 710))
+		if got := image.Rect(tile.X0, tile.Y0, tile.X1, tile.Y1); got != want {
+			t.Errorf("tile %d covers %v, want %v", i, got, want)
+		}
+		covered += (tile.X1 - tile.X0) * (tile.Y1 - tile.Y0)
+	}
+	if covered != 1000*700 {
+		t.Errorf("the tiles cover %d pixels, want %d", covered, 1000*700)
+	}
+
+	// The shape grows by a column and a row of tiles: only those are rasterized. The two together span
+	// more than MaxBandPixels, so the column is one band and the row another.
+	f.areas = f.areas[:0]
+	big := ui.OpDrawRect{Rect: ui.NewRectFromLTWH(0, 0, 1200, 900), Paint: op.Paint}
+	shBig, _ := ShapeOf(big)
+	shBig.Geom = sh.Geom // the same key: the tiles of the first shape are in the atlas
+	f.BeginFrame()
+	if tiles, err = f.Tiles(big, shBig, m, 0, image.Rect(0, 0, 2000, 2000)); err != nil {
+		t.Fatal(err)
+	}
+	if len(tiles) != 20 || f.Rasterized != 20 {
+		t.Errorf("a grown shape: tiles %d, rasterized %d; want 20 and 20", len(tiles), f.Rasterized)
+	}
+	if want := []image.Rectangle{image.Rect(1024, 0, 1200, 768), image.Rect(0, 768, 1200, 900)}; !slices.Equal(f.areas, want) {
+		t.Errorf("rasterized %v, want the missing column and row, %v", f.areas, want)
+	}
+
+	// A shape of 3072 x 1024 pixels is three times MaxBandPixels: bands of whole tiles of at most that.
+	g := newGrowingFakeMasks(2048, 8, 32)
+	huge := ui.OpDrawRect{Rect: ui.NewRectFromLTWH(0, 0, 3072, 1024), Paint: op.Paint}
+	shHuge, _ := ShapeOf(huge)
+	if tiles, err = g.Tiles(huge, shHuge, ui.NewMatrix4Identity(), 0, image.Rect(0, 0, 4000, 2000)); err != nil {
+		t.Fatal(err)
+	}
+	if len(tiles) != 48 || g.Rasterized != 48 {
+		t.Errorf("a huge shape: tiles %d, rasterized %d; want 48 and 48", len(tiles), g.Rasterized)
+	}
+	pixels := 0
+	for _, a := range g.areas {
+		if a.Dx()*a.Dy() > MaxBandPixels || a.Min.Y%MaxAtlasTile != 0 || a.Dy()%MaxAtlasTile != 0 {
+			t.Errorf("a band of %v: more than %d pixels, or not whole rows of tiles", a, MaxBandPixels)
+		}
+		pixels += a.Dx() * a.Dy()
+	}
+	if len(g.areas) < 3 || pixels != 3072*1024 {
+		t.Errorf("bands %v: want at least 3 that cover the shape once", g.areas)
+	}
+}
+
+// TestMaskCacheBandsLeaveTheTilesThatCoverNothingEmpty: a tile of a band whose coverage is all zero is
+// an empty tile of the atlas, as a tile rasterized alone that covers nothing: it is not uploaded and
+// not drawn, and it is not rasterized again.
+func TestMaskCacheBandsLeaveTheTilesThatCoverNothingEmpty(t *testing.T) {
+	f := newFakeMasks(2048, 8)
+	// The coverage of the left half of the area only: the shape's right tiles have none.
+	f.Rasterize = func(op ui.DisplayOp, m *ui.Matrix4, area image.Rectangle) (image.Rectangle, []float32) {
+		f.areas = append(f.areas, area)
+		cov := make([]float32, area.Dx()*area.Dy())
+		for y := 0; y < area.Dy(); y++ {
+			for x := 0; x < 512-area.Min.X && x < area.Dx(); x++ {
+				cov[y*area.Dx()+x] = 0.5
+			}
+		}
+		return area, cov
+	}
+	op := ui.OpDrawRect{Rect: ui.NewRectFromLTWH(0, 0, 1024, 256), Paint: *solidPaint(0xFF000000)}
+	sh, _ := ShapeOf(op)
+	tiles, err := f.Tiles(op, sh, ui.NewMatrix4Identity(), 0, image.Rect(0, 0, 2000, 2000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tiles) != 2 || len(f.uploads) != 2 || f.Rasterized != 4 || len(f.areas) != 1 {
+		t.Fatalf("tiles %d, uploads %d, rasterized %d, rasterizations %d; want 2, 2, 4, 1", len(tiles), len(f.uploads), f.Rasterized, len(f.areas))
+	}
+	if tiles[1].X1 != 512 {
+		t.Errorf("the second tile ends at %d, want 512", tiles[1].X1)
+	}
+	f.BeginFrame()
+	if _, err := f.Tiles(op, sh, ui.NewMatrix4Identity(), 0, image.Rect(0, 0, 2000, 2000)); err != nil || f.Rasterized != 4 {
+		t.Errorf("again: rasterized %d, err %v; want the four tiles from the atlas", f.Rasterized, err)
+	}
+}
+
+// TestCoverageBytes: a coverage is the byte of its value times 255, rounded to the nearest; below 0
+// (and NaN) is 0 and above 1 is 255. The bytes are those of Go's min and max, which the conversion
+// no longer calls (step 89.1).
+func TestCoverageBytes(t *testing.T) {
+	var cov []float32
+	for i := -300; i <= 300; i++ {
+		cov = append(cov, float32(i)/255, float32(i)/255+0.5/255, math.Nextafter32(float32(i)/255+0.5/255, 0))
+	}
+	cov = append(cov, 0, 1, 2, -1, 1e-9, -1e-9, float32(math.Inf(1)), float32(math.Inf(-1)))
+	got := CoverageBytes(cov)
+	for i, c := range cov {
+		if want := byte(min(max(float64(c)*255+0.5, 0), 255)); got[i] != want {
+			t.Errorf("coverage %v: byte %d, want %d", c, got[i], want)
+		}
+	}
+	if b := CoverageBytes([]float32{float32(math.NaN())}); b[0] != 0 {
+		t.Errorf("NaN: byte %d, want 0", b[0])
+	}
+	// Appended after what is there.
+	if b := appendCoverageBytes([]byte{7}, []float32{0, 1, 0.5}); !slices.Equal(b, []byte{7, 0, 255, 128}) {
+		t.Errorf("appended: %v", b)
+	}
+}
