@@ -2449,3 +2449,110 @@ ring runs dry and the worklet plays silence: the music is held back. With the st
 its speed; one window of the second run was at 94%. The emulator runs on a desktop CPU, so `docs/MANUAL-CHECKS.md` § 89.1 asks
 for a phone. The app's own fix (rm4n0s.dev 0.1.6: half a second of audio buffer, the wave drawn with rectangles, the visuals at
 30 Hz) is independent of this one.
+
+## Linux startup, resident memory and executable size
+
+Step 92.1 measures Glutter release builds on a running Linux display. Run
+`scripts/perf-linux.py` from the repository root with Python 3, Go and
+`readelf`. On a scale-1 display, use the commands below for each backend. Set
+the display and driver labels to match the machine. Run X11 in a session with
+accelerated X11 or Xwayland, and Wayland in a native Wayland session. A headless
+Sway session can use `WLR_RENDERER=gles2` with `scripts/headless-wayland.sh`.
+Use `glxinfo -B` to check X11 acceleration. Label Xvfb or other software runs
+explicitly.
+
+```sh
+timeout -k 10s 10m scripts/perf-linux.py --backend x11 \
+    --display-label 'Accelerated Xwayland' --driver-label 'Mesa 26.2.8' \
+    --report linux-x11.json
+timeout -k 10s 10m scripts/perf-linux.py --backend wayland \
+    --display-label 'Native Wayland' --driver-label 'Mesa 26.2.8' \
+    --report linux-wayland.json
+```
+
+Add `--app empty --renderer vulkan gles soft` and name a fresh report file to
+compare the named renderers. The default `auto` run covers the README counter,
+the counter example, the default gallery page and the animated bar. The bar
+opens a 1280×800 window. The README counter, example counter and gallery use
+their own default sizes. Use the same display settings for later runs.
+
+Each configuration launches five cold and warm pairs. The first launch of
+each pair gets empty caches for Glutter's shaders and Mesa's shaders. The
+second reuses them. The runner shares private font cache directories. The OS
+page cache and the system font caches remain available. A cold shader cache
+does not represent a reboot.
+
+The wall clock starts immediately before launch and stops when the first
+presentation log reaches the runner. The engine's timings include startup
+stages, draw time and renderer failures. The driver reports shader cache
+counts where available. Linux process status supplies current and peak RSS,
+including file-backed mappings. The first-frame heap figure comes from the
+engine. Use the settled sample from the last warm launch for memory comparison.
+For the animated bar, it comes from the benchmark after two seconds of warm-up
+and ten seconds of drawing. The JSON includes the benchmark's separate memory
+report after collection. The pre-draw to first-presentation change in RSS spans
+GPU initialization and first-frame rendering.
+
+### Executable sizes at the baseline revision
+
+Linux amd64, Go 1.27.4, revision `b38f96dde1af1d71f19be5c8c2092624f2bf76b7`.
+The figures are bytes in the stripped programs. The counter size guard uses a
+separate unstripped build. The symbol build attributes the 3,997,992 embedded
+font bytes to Roboto Variable and Material Icons, including in the two apps
+that draw no icons. Other bytes include data, section alignment and ELF
+headers.
+
+| App | Total | Code | Go function tables | Go types | Embedded fonts | Other |
+|---|---:|---:|---:|---:|---:|---:|
+| README counter | 29,536,519 | 10,272,145 | 9,288,782 | 3,402,640 | 3,997,992 | 2,574,960 |
+| Counter example | 29,774,087 | 10,358,929 | 9,399,721 | 3,435,408 | 3,997,992 | 2,582,037 |
+| Gallery | 41,865,479 | 14,980,369 | 14,629,822 | 5,484,144 | 3,997,992 | 2,773,152 |
+| Animated bar | 25,878,791 | 8,757,457 | 7,742,165 | 2,837,080 | 3,997,992 | 2,544,097 |
+
+### Startup and memory on the Radeon 680M
+
+AMD Ryzen 9 6900HX, Radeon 680M, Mesa 26.2.8 and Go 1.27.4 with
+`GOMAXPROCS=8`. The displays were
+accelerated Xwayland and native headless Sway with GLES2, both at scale 1.
+Vulkan selected the Radeon 680M with `GLUTTER_VULKAN_DEVICE='Radeon 680M'`
+on this dual-GPU machine. The system loader's driver discovery was enabled.
+
+The timings are medians and ranges in milliseconds over five pairs per
+row. RSS is in MiB from the settled warm run. Peak is the high-water mark
+of that same process. The settled column gives total, anonymous, file-backed
+and shared memory in that order. Both `auto` paths chose Vulkan.
+
+| Backend | Configuration | Cold, ms (range) | Warm, ms (range) | Peak RSS | Settled RSS / anon / file / shared |
+|---|---|---:|---:|---:|---:|
+| x11 | auto/readme | 605.9 (588.3–613.4) | 323.7 (322.3–328.1) | 162.2 | 135.8 / 27.1 / 108.7 / 0.0 |
+| x11 | auto/counter | 1417.5 (1333.3–1543.0) | 517.1 (432.4–534.5) | 163.4 | 137.4 / 28.6 / 108.7 / 0.0 |
+| x11 | auto/gallery | 653.2 (649.5–673.4) | 373.6 (368.7–382.1) | 177.0 | 155.0 / 37.5 / 117.6 / 0.0 |
+| x11 | auto/empty | 455.9 (452.3–470.8) | 290.7 (287.2–296.5) | 157.7 | 131.2 / 25.9 / 105.3 / 0.0 |
+| x11 | vulkan/empty | 455.5 (444.2–465.8) | 294.6 (291.2–296.7) | 156.9 | 131.2 / 25.9 / 105.2 / 0.0 |
+| x11 | gles/empty | 611.1 (599.7–620.5) | 153.4 (144.0–159.3) | 161.6 | 157.8 / 46.7 / 111.1 / 0.0 |
+| x11 | soft/empty | 42.9 (41.7–44.4) | 43.0 (42.9–43.3) | 47.2 | 47.2 / 17.0 / 26.3 / 3.9 |
+| wayland | auto/readme | 543.9 (540.3–557.4) | 274.0 (270.2–277.9) | 140.5 | 80.2 / 17.7 / 62.5 / 0.0 |
+| wayland | auto/counter | 743.6 (735.1–763.9) | 281.9 (276.0–286.6) | 142.1 | 82.0 / 19.3 / 62.8 / 0.0 |
+| wayland | auto/gallery | 593.9 (584.5–612.9) | 321.6 (316.6–328.6) | 153.2 | 99.5 / 28.9 / 70.6 / 0.0 |
+| wayland | auto/empty | 397.8 (392.9–413.1) | 236.6 (234.7–246.4) | 136.1 | 75.5 / 16.3 / 59.3 / 0.0 |
+| wayland | vulkan/empty | 398.3 (395.9–418.1) | 239.4 (235.8–241.2) | 135.7 | 75.4 / 16.3 / 59.0 / 0.0 |
+| wayland | gles/empty | 571.0 (548.3–602.9) | 110.1 (109.4–114.1) | 159.3 | 155.7 / 46.0 / 109.7 / 0.0 |
+| wayland | soft/empty | 36.1 (34.5–36.3) | 36.2 (35.2–37.4) | 49.1 | 49.1 / 16.4 / 24.9 / 7.8 |
+
+For the animated bar with `auto` and warm Vulkan shaders, Xwayland took a
+median 6 ms to connect and another 59 ms to create the window. Native Wayland
+connected in 1 ms, and window creation rounded to 0 ms. The GPU device stage took 192 ms on Xwayland
+and 205 ms on Wayland, with shader work at or below 0.1 ms. The empty cache
+added 148 ms of shader work on Xwayland and 141 ms on Wayland. The last warm
+process on each backend loaded 40,064 bytes of Vulkan pipeline cache. The
+bar's first-frame Go heap was about 2 MiB. Its live heap after collection
+was 1.0 MiB on both backends.
+
+Use the empty scene for small changes to setup. Its warm launches varied
+by 9–12 ms in the two `auto` configurations. The Xwayland counter example
+varied much more. Keep the range visible and alternate versions on the same
+display before drawing a conclusion. For 92.2, measure the window-creation
+stage and peak RSS while checking renderer fallback. For 92.3, measure device
+opening with the normal driver set and report the shader cache separately.
+For the size steps, compare the two counters, preserve the gallery glyphs
+and include decode cost, retained memory and the final linked bytes.

@@ -8629,3 +8629,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof:** none
 - **Manual checks:** `docs/MANUAL-CHECKS.md` § 89.1 (`examples/audioplayer` in fullscreen on the owner's phone): not yet recorded.
 - **Deviations and follow-ups:** the web's audio buffer stays at 100 ms (SPEC §28.3): a frame longer than that still empties it, and an app that draws much on a slow phone can ask for more with `DeviceOpts.BufferFrames`. Strokes are still rasterized on the CPU (no GPU tessellation). The test of the restoration of a WebGL context in Chromium is flaky on 1.28.4 too.
+
+## 92.1 Establish a reproducible Linux baseline
+
+- **Branch** — `feat/step-92.1-native-baseline`.
+- **Summary** — Added a Linux baseline runner for process startup, renderer timings, peak and settled resident memory, and stripped executable size. The Radeon 680M report covers 14 configurations with five cold and warm pairs each. The performance steps use M92 because the existing annotated tags already occupy M90.
+- **Main files** — `scripts/perf-linux.py`, `scripts/test_perf_linux.py`, `docs/PERFORMANCE.md`, `docs/IMPLEMENTATION.md` and `docs/SPEC.md`.
+- **Tests** — Eight Python tests for log parsing, timing units, device changes, benchmark configuration, incomplete reports and early output closure. Real startup runs on accelerated Xwayland and native Wayland. No Flutter test cases ported.
+- **Checks** — Formatting, vet, lint, cgo-free build and tests, native race tests in both modes, API, error and pointer checks, WebAssembly build, vet and tests in both modes, Android amd64 and arm64 checks, Windows builds, vet, lint and Wine tests in both modes. Initial suites recorded validation environment failures. Package and test reruns covered those results with corrected locale, a longer outer deadline and a clean original checkout for the size check. The package checks and size limits stayed the same.
+- **Proof** — Measurement tables in [PERFORMANCE.md](PERFORMANCE.md#linux-startup-resident-memory-and-executable-size).
+- **Manual checks** — None.
+- **Deviations and follow-ups** — Renderer code stays as measured by this step. Astra reviewed the runner and verified its fixes and tables.

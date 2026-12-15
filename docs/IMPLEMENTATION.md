@@ -196,6 +196,8 @@ This file breaks the milestones in `docs/SPEC.md` §18 into small steps. Each st
 | M37 macOS and iOS gaps (after 1.15.1) | 37.1–37.4 | the counter on macOS | `game3d` (a pad), any other example (no pad is touched) |
 | M38 Fixes found by the apps on macOS (1.16.1) | 38.1 | none | none |
 
+The next performance work is [M92](#m92-linux-startup-memory-and-native-executable-size) (92.1–92.7, Linux), followed by [M93](#m93-native-size-and-font-checks-on-the-mac) (93.1, Mac).
+
 ---
 
 ## M0: Skeleton
@@ -6941,3 +6943,136 @@ This milestone is for the Linux machine. On 2026-12-11 the owner reported that t
 **Tests:** `gpu`: `TestMaskCacheRasterizesTheMissingTilesOfAShapeAtOnce`, `TestMaskCacheBandsLeaveTheTilesThatCoverNothingEmpty`, `TestCoverageBytes`; `soft`: `TestMaskerMatchesOpMask`, `TestTilesOfAWaveAreItsMaskTileByTile`, `TestMaskOfANewWaveAllocatesLittle` (16 MB a frame on 1.28.4; under 2 MB), `BenchmarkMaskOfAWave` (also in WebAssembly under Node). The goldens of every renderer unchanged. **Web:** the tests under Node, both modes. **Emulator:** the owner's app of 1.28.4 built against 1.28.4 and against the step, three runs of three windows of 10 s each, in fullscreen in the Wave view.
 **Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md` section 89.1: the music player on the owner's phone.
 **Done when:** the default "Done when". Release **1.28.5** (`v1.28.5` on the commit of `step-89.1`), and M89 is published.
+
+## M92 Linux startup, memory and native executable size
+
+**Handoff for Sol.** The Linux assignment covers [92.1](#921-establish-a-reproducible-linux-baseline) through 92.7 in order. Start with the first unrecorded step in M92. Use one branch per step and the checks in [Rules](#rules). Keep the same measurements throughout. The platform and packaging work here has no Flutter algorithm to port. Preserve Flutter's observable behavior.
+
+M93 belongs to the Mac. Earlier Apple work remains separate. Step 37.4 records its investigation in this plan, and steps 53.1 and 66.1 cover unrelated Mac and Simulator tests. Leave their status unchanged during M92.
+
+| Step | Question to answer | Evidence |
+|---|---|---|
+| 92.1 | Where do the time, memory and bytes go? | Repeatable baseline and run variation |
+| 92.2 | Can Vulkan start without EGL on X11? | EGL call counts, fallback tests, first frame and peak RSS |
+| 92.3 | Which Vulkan loader calls can be avoided? | Timings and device selection with the normal driver set |
+| 92.4 | Can an app omit unused icons? | Executable size, font coverage and pixel checks |
+| 92.5 | Does font compression pay for itself? | Net file savings, decode latency and retained memory |
+| 92.6 | Which optional code does a small app link? | Dependency paths and size regression tests |
+| 92.7 | What does a default build gain? | Combined results and Mac handoff |
+
+Use the current renderer choices and bundled fonts as the compatibility baseline. Keep experiments isolated. For each optimization, record the before and after results, the tests and the decision in [PERFORMANCE.md](PERFORMANCE.md). If a prototype loses functionality, moves the delay to first use or produces no repeatable gain, discard that change and document the evidence. Never relax a test or the targets in SPEC §15 to accept a result.
+
+### 92.1 Establish a reproducible Linux baseline
+
+**Goal** — Attribute launch time, memory and executable bytes before changing the engine.
+
+**Read** — SPEC §9.6–9.7 and §15, steps 72.6, 73.6 and 83.1, `scripts/perf.sh`, `benchmarks/ui/glutter`, `internal/engine/{engine,renderers,timings}.go` and `examples/program_size_test.go`.
+
+1. Extend the existing measurements with a repeatable command. Build the [README counter](../README.md#quick-start) with no icons, `examples/counter` with its add icon, `examples/gallery` and the `empty` scene of `benchmarks/ui/glutter`. Keep the README program in a temporary directory. Build once per variant with `CGO_ENABLED=0 go build -ldflags="-s -w"`. Time the executable directly.
+2. Run the empty scene at 1280×800 and scale 1. Measure the counters and gallery at fixed sizes. Record the revision, Go version, CPU, GPU, driver, scale, backend and actual renderer. Use accelerated X11 or Xwayland and native Wayland. Keep Xvfb and software results separate. Compare `auto`, `vulkan`, `gles` and `soft` where available. Report missing configurations.
+3. Save the baseline revision and build commands. Run at least five cold and warm pairs per configuration. Alternate each candidate with its parent revision to isolate that step's effect. Use the original baseline again in 92.7. For each pair, start with a fresh private shader cache, then launch again with the same cache. Report median and range separately for each condition. Keep system font caches consistent.
+4. Time process launch to the first presented frame. Use `GLUTTER_FRAME_STATS=1` to separate display connection, window creation, framework startup, first build, device opening, shaders and remaining draw time. Subtract successive cumulative timestamps. Record cache hits and bytes where available.
+5. Collect process peak RSS and a settled sample after ten seconds. Split the latter into anonymous, file-backed and shared memory and report Go heap separately. Run the empty scene with `GLUTTER_BENCH_SECS=10 GLUTTER_BENCH_MEMREPORT=1` after the default warm-up. Attribute changes at window creation, driver loading and first presentation without adding peak samples together.
+6. Record stripped file sizes in bytes. Use a matching build with symbols and `go tool nm -size -sort size` for attribution. Reconcile code, Go function and type tables, embedded assets and other file sections against the stripped file. Keep the existing unstripped size test separate.
+
+**Tests** — Exercise the report parser with sample logs, missing stages, renderer fallback and time units. Reject a missing first frame or a different device in a paired comparison. Run the existing program size tests.
+
+**Done when** — The default checks pass and another developer can repeat the baseline using the commands and tables in `docs/PERFORMANCE.md`. Record the observed variation and the improvements each later step will try to demonstrate.
+
+### 92.2 Avoid opening EGL for Vulkan windows on X11
+
+**Goal** — Reduce first-frame time and peak RSS while preserving every renderer fallback.
+
+**Read** — SPEC §8.3, §9.4 and §9.6, `internal/platform/linux/x11/{platform,window,pixels}.go`, `internal/gpu/gles/egl.go` and `internal/engine/{backends_linux,renderers}.go`.
+
+1. Trace the effective renderer choice from the engine to `window.chooseVisual`. Add a test that counts calls to `visualFor`. Start with explicit Vulkan. Choose a Vulkan-compatible visual and colormap without EGL. Keep explicit GLES and software behavior intact.
+2. For `auto`, cover a Vulkan failure both before device creation and during first presentation. Prove that GLES can use the chosen visual or provide a compatible surface before switching. If neither is safe, retain eager selection for that case. Never change a live window's visual in place. Preserve focus, input, window state, view IDs and all later windows.
+3. Release failed surfaces, contexts, colormaps and windows exactly once. Keep X11 details inside the backend. Repeat 92.1 for X11 and use Wayland as a control.
+
+**Tests** — Table-test each renderer, an incompatible visual, absent EGL and software GL. Force Vulkan → GLES and Vulkan → GLES → software, including the first swap failing. Check pixels, resize, a second window and close. Run `scripts/headless-x11.sh -- go test -p 1 -race -tags 'glutter_display debug_mode' ./internal/engine ./internal/platform/linux/x11 ./internal/gpu/shmwindow` and the accelerated runs from 92.1.
+
+**Done when** — Show the EGL call counts, time and memory deltas for each path. Verify that every supported fallback still presents the correct frame and named renderers still report failures. Update §8.3 and §9.6 to describe the paths that shipped.
+
+### 92.3 Reduce the cost of Vulkan discovery
+
+**Goal** — Find avoidable loader work while keeping device selection portable.
+
+**Read** — SPEC §9.4, §9.6–9.7 and §24, `internal/gpu/vulkan/{vk,instance,device,choose,pipeline_cache}.go` and `internal/engine/shader_cache_display_test.go`.
+
+1. Time loader opening, extension enumeration, instance creation, physical device enumeration, presentation checks, logical device creation and pipeline work separately. Keep detailed logging behind the existing statistics switch. Count repeated calls with a fake loader.
+2. Compare normal discovery with a driver filter applied only to a child process as a diagnostic. Check the same GPU was selected. Look for repeated scans or queries whose results can be reused within one initialization. Measure the whole launch to catch work that merely moved to instance creation.
+3. Keep the system loader in control. Preserve device order, name and index selection, validation layers, extension diagnostics, CPU rejection in `auto`, presentation support, shader cache behavior and Android driver exclusions. Never ship a vendor filter or alter the user's environment.
+
+**Tests** — Simulate multiple devices, a missing extension, an unavailable requested device, CPU-only devices and a device that cannot present. Exercise the cache empty, warm and disabled. Run the Vulkan display tests with validation and test real hardware separately. If shared Vulkan code changes, exercise Android Vulkan and its GLES fallback on the emulator.
+
+**Done when** — The report separates loader cost from shader cost. Any retained optimization improves ordinary unfiltered launches beyond run variation with the same device, output and fallback behavior. If the cost belongs to the system loader, retain the measurements and leave driver selection alone.
+
+### 92.4 Leave unused Material icons out of native builds
+
+**Goal** — Give apps with known icon requirements a smaller executable without changing the default build.
+
+**Read** — SPEC §10, §12.10, §15, §20 and §23.6, `widgets/run_app.go` (`systemTextEngine`), `widgets/icon.go` (`IconFont`), `material/fonts`, `cmd/glutter-gen/internal/icons` and `examples/counter/main.go`. Use `cupertino/icons.go` and `cupertino.TestTheFontIsLinkedOnlyWhenAnIconIsUsed` as a working example of conditional linking.
+
+1. Trace registration and all references that keep the embedded OTF linked. Demonstrate omission on the README counter first. Verify the font bytes disappear from the executable. Delaying registration alone cannot save file space.
+2. Provide an explicit, reproducible build choice for apps that need no Material icons. Evaluate subsetting separately with a known glyph set. Include icons used by framework controls, variants, dialogs and routes opened later. A scan of calls to `Icons` alone misses runtime `IconData` and direct font-family use. Keep the full font for unknown coverage. Preserve code points, metrics, directionality, the source font, its license and NOTICE.
+3. Keep the default and web paths unchanged. Use the existing generator for generated changes. Document how to select the smaller build, its limitations and how to restore the full font in `docs/GUIDE.md`. Follow rule 7 if a new dependency or public configuration decision is needed.
+
+**Tests** — Compare the README counter before and after omission. The separate `examples/counter` must still draw `Icons.Add()` with the full font and any applicable subset. Cover an icon supplied at runtime, a built-in control, RTL, missing coverage and deterministic generation. Test a consumer module and the existing icon and text goldens.
+
+**Done when** — Record actual file savings for each supported choice and verify matching pixels for its supported cases. Plain builds still draw dynamic icons offline.
+
+### 92.5 Measure lossless compression of embedded fonts
+
+**Goal** — Reduce total executable bytes without spending the startup or memory savings from the earlier steps.
+
+**Read** — SPEC §10, §15, §20 and §23.6, `material/fonts`, `cupertino/fonts`, `internal/text/fonts.go` and the registration paths from 92.4.
+
+1. Try deterministic lossless compression with the Go standard library on each bundled font separately. Measure the final executable including decoder code and metadata. Compare full and reduced icon builds independently. Keep the original pinned files and license text.
+2. Measure decompression at registration and on first use, including a late icon, two windows and repeated app starts. Check peak and settled memory, retained copies, allocations and first-use delay. Avoid holding redundant decoded copies or pulling an otherwise unused family into the binary.
+3. Keep only a measured improvement that preserves the font API and costs established in 92.1. If decoding outweighs the saving, publish the measurements and leave the existing representation in place.
+
+**Tests** — Verify exact byte equality after decoding, malformed and truncated data, concurrent access, repeatable output and unchanged text and icon goldens. Keep the Cupertino link test meaningful by measuring the bytes actually embedded if their representation changes. Confirm a web build still serves its separate font assets.
+
+**Done when** — The report shows net bytes saved and the time and memory trade-off for each candidate, including rejected ones.
+
+### 92.6 Reduce unnecessary linked code and metadata
+
+**Goal** — Remove avoidable dependencies in small apps while preserving the public API and runtime diagnostics.
+
+**Read** — SPEC D14, §12, §14.4 and §15 (step 73.6), `examples/program_size_test.go`, `examples/no_testing_test.go` and the size breakdown from 92.1.
+
+1. Compare the README counter, example counter and gallery. Use `go list -deps`, the symbol build and a separate `-ldflags=-dumpdep` build to trace the largest avoidable symbols back to their callers. Inspect package initializers, generated tables, reflection and optional services. Separate Go runtime tables from removable application data.
+2. Remove only dependencies proven unnecessary by the graph. Keep API compatibility, stack traces, error routes and renderer fallback. Avoid binary rewriting. Re-run the size breakdown after each change and account for bytes already saved by 92.4 and 92.5.
+3. Keep the current unstripped counter, reflection and web checks. Add a regression test for any removed dependency or a reproducible stripped-size limit based on the measured result. Document the toolchain and headroom.
+
+**Tests** — Run `go test ./examples -run 'TestTheProgramStaysSmall|TestTheWebProgramsStaySmall' -count=1 -v`, the affected packages and `go test ./docs -run TestAnotherModuleBuildsWithGlutter`. Verify that a larger app still exercises each optional feature removed from a small one.
+
+**Done when** — The report explains the largest retained costs, the verified savings and the regression checks. A smaller file obtained only by changing compiler flags does not count.
+
+### 92.7 Verify the combined result
+
+**Goal** — Show what a user gets with ordinary settings and which savings require an explicit choice.
+
+**Read** — SPEC §15 and §17, steps 92.1–92.6 and their entries in `docs/IMPLEMENTED.md`.
+
+1. Repeat 92.1 against the recorded baseline on the same machine. Put default builds first. Show optional builds and filtered-driver experiments separately. Report measured totals, including variability, cold and warm starts, memory after settling, file size, idle CPU and frame pacing. Explain any regression above the §15 threshold.
+2. Check both X11 and Wayland. Verify the counter, gallery, icon and multiwindow cases, including renderer fallback, against the baseline. For shared changes run the affected tests under Wine, in the Android emulator and in browsers. Keep one test name pattern per case across platforms. Leave Apple tests to 93.1.
+3. Finish the commands and results in `docs/PERFORMANCE.md`. Update SPEC and the guide to reflect only retained behavior. List the shared files, test patterns, build choices and expected output for the Mac in 93.1.
+
+**Done when** — The default checks pass, every candidate has a recorded outcome and the results can be reproduced without local patches. Follow rule 12 for M92. Stop here on Linux.
+
+## M93 Native size and font checks on the Mac
+
+This milestone belongs to the Mac after M92. It covers shared changes only. X11 and Vulkan discovery remain Linux work.
+
+### 93.1 Verify the shared changes on macOS and iOS
+
+**Goal** — Check native packaging, startup and font coverage on Apple platforms.
+
+**Read** — SPEC §10, §15, §17, §29 and §30, the handoff in 92.7 and `scripts/perf-macos.sh`.
+
+1. Compare the same apps at the baseline and M92 revisions using the same architecture and build mode on each platform. Report executable and bundle sizes separately. Record first presentation, settled memory and any delay when a previously unused icon appears. Label Simulator values separately from device measurements.
+2. Write and run the applicable macOS display and iOS Simulator cases from 92.7. Cover full and supported reduced builds, dynamic icons, Roboto fallback, Cupertino icons, text metrics and a second window on macOS. Check the web packaging tests if shared tooling changed.
+3. Record results in `docs/PERFORMANCE.md`. If no shared behavior changed, record which changes were Linux-only and why no new Apple test applies.
+
+**Done when** — The checks “On a Mac” in rule 8 and all applicable display and Simulator tests pass. Document any remaining device-only checks in `docs/MANUAL-CHECKS.md`.
