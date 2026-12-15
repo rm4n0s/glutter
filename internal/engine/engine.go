@@ -117,12 +117,12 @@ type Config struct {
 	// rendererNamed is set by Run when the renderer was asked for by name: a CPU Vulkan
 	// device (lavapipe) is then allowed (SPEC §9.4).
 	rendererNamed bool
-	// pixelWindows is set by Run when the software renderer was asked for by name: the X11 windows
-	// are then made for pixels, and EGL is not asked for a visual (SPEC §9.6).
-	pixelWindows bool
-	connectors   map[string]func() (connection, error)        // replaces the choice of backends_<goos>.go (key ""), or the Wayland ("wayland") or X11 ("x11") backend of the Linux desktop
-	newRenderer  func(cfg *Config, log *slog.Logger) renderer // replaces the choice of the renderer
-	candidates   func() []rendererCandidate                   // replaces the list of backends_<goos>.go
+	// The named software renderer uses a pixel visual. Named Vulkan tries that
+	// visual before consulting EGL. Auto needs the EGL visual for fallback.
+	pixelWindows, preferNativeX11Visual bool
+	connectors                          map[string]func() (connection, error)        // replaces the choice of backends_<goos>.go (key ""), or the Wayland ("wayland") or X11 ("x11") backend of the Linux desktop
+	newRenderer                         func(cfg *Config, log *slog.Logger) renderer // replaces the choice of the renderer
+	candidates                          func() []rendererCandidate                   // replaces the list of backends_<goos>.go
 	// renewSurface and redraw are set by Run, for the renderers: renewSurface replaces the
 	// native surface of the window that the handle names by a new one (the web's canvas keeps
 	// the first kind of context it was asked for, so a renderer that follows a failed one
@@ -273,6 +273,7 @@ func Run(ctx context.Context, cfg Config) (err error) {
 		}
 		cfg.rendererNamed = choice.named
 		cfg.pixelWindows = choice.asksFor("soft")
+		cfg.preferNativeX11Visual = choice.asksFor("vulkan")
 	}
 
 	stage := func(name string) {

@@ -8640,3 +8640,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof** — Measurement tables in [PERFORMANCE.md](PERFORMANCE.md#linux-startup-resident-memory-and-executable-size).
 - **Manual checks** — None.
 - **Deviations and follow-ups** — Renderer code stays as measured by this step. Astra reviewed the runner and verified its fixes and tables.
+
+## 92.2 Avoid opening EGL for Vulkan windows on X11
+
+- **Branch** — `feat/step-92.2-vulkan-x11-visual`.
+- **Summary** — Named Vulkan chooses a compatible 24-bit native X11 visual before consulting EGL. `auto` and GLES keep the first window's EGL visual selection and reuse a successful selection for later windows so a new window keeps live GLES contexts intact. Software continues to choose a native pixel visual directly.
+- **Main files** — `internal/engine/{engine,backends_linux}.go`, `internal/platform/linux/x11/{platform,window}.go`, `examples/program_size_test.go`, SPEC §8.3 and §9.6, and `docs/PERFORMANCE.md`.
+- **Tests** — The visual selection table verifies the EGL call counts, incompatible visuals and preservation of the EGL fallback. Headless X11 tests cover Vulkan with EGL unavailable, Vulkan frame pixels, a second GLES window and continued presentation on both windows. The parent fails the Vulkan-without-EGL and second-GLES-window regressions. Both pass with this step. Existing fallback tests cover Vulkan setup and first-frame failure, GLES and software. The web size test gives the build and Brotli their own five-minute deadlines and retains its raw, gzip and Brotli byte limits. No Flutter test cases ported.
+- **Checks** — Formatting, vet, lint, cgo-free build and tests, native race tests in both modes, API, error and pointer checks, WebAssembly build, vet and tests in both modes, Android amd64 and arm64 checks, Windows builds, vet, lint and Wine tests in both modes, and headless X11 display tests. Targeted reruns covered the packages that hit a timeout or missed the first runs’ outer deadline. The full `examples` package passed in both race modes and the cgo-free build after the size test deadline change.
+- **Proof** — On accelerated Xwayland, the three named Vulkan configurations improved warm startup by 75–106 ms and peak RSS by 20–21 MiB. The [before-and-after report](PERFORMANCE.md#x11-vulkan-without-egl-at-window-creation-step-922) includes the `auto`, GLES, software and Wayland controls.
+- **Manual checks** — None.
+- **Deviations and follow-ups** — A display without a suitable native visual may still use EGL for a named Vulkan window. Astra reviewed the code and verified the fixes for that fallback and for live GLES contexts when opening another window. Astra also reviewed the size test deadline change.

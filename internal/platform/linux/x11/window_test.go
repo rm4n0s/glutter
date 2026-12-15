@@ -285,6 +285,102 @@ func TestNewWindowFailsWhenTheServerCreatesNoWindow(t *testing.T) {
 	}
 }
 
+func TestWindowVisualOnlyQueriesEGLWhenItMayDrawTheWindow(t *testing.T) {
+	tests := []struct {
+		name                           string
+		pixels, prefer                 bool
+		nativeAvailable, reversedMasks bool
+		wantEGLCalls                   int
+		wantVisual                     uintptr
+	}{
+		{name: "EGL config", wantEGLCalls: 1, wantVisual: 42},
+		{name: "native software", pixels: true, nativeAvailable: true, wantVisual: 42},
+		{name: "native Vulkan", prefer: true, nativeAvailable: true, wantVisual: 42},
+		{name: "software takes the parent if native is unavailable", pixels: true},
+		{name: "Vulkan keeps EGL fallback if native is unavailable", prefer: true, wantEGLCalls: 1, wantVisual: 42},
+		{name: "Vulkan rejects incompatible native masks", prefer: true, nativeAvailable: true, reversedMasks: true, wantEGLCalls: 1, wantVisual: 84},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			eglCalls := 0
+			cmapFreed := 0
+			p := &Platform{
+				pixelWindows: tt.pixels, preferNativeVisual: tt.prefer,
+				visualFor: func(uintptr) (uint32, error) {
+					eglCalls++
+					return 7, nil
+				},
+				x: &xlib{
+					getVisualInfo: func(_ uintptr, mask int64, template, count uintptr) uintptr {
+						info := xVisualInfo{visual: 42, depth: 24, redMask: 0xFF0000, greenMask: 0xFF00, blueMask: 0xFF}
+						switch mask {
+						case visualIDMask:
+							if view[xVisualInfo](template).visualID != 7 {
+								t.Errorf("EGL visual ID = %d, want 7", view[xVisualInfo](template).visualID)
+							}
+							if tt.reversedMasks {
+								info.visual, info.depth = 84, 32
+							}
+						case visualScreenMask | visualDepthMask | visualClassMask:
+							if !tt.nativeAvailable {
+								return 0
+							}
+							if tt.reversedMasks {
+								info.redMask, info.blueMask = info.blueMask, info.redMask
+							}
+						default:
+							t.Errorf("unexpected visual lookup mask %#x", mask)
+						}
+						*view[int32](count) = 1
+						list := dl.Calloc(1, 64)
+						*view[xVisualInfo](list) = info
+						return list
+					},
+					free: func(ptr uintptr) int32 {
+						dl.Free(ptr)
+						return 0
+					},
+					createColormap: func(_ uintptr, _ uint64, visual uintptr, _ int32) uint64 {
+						if visual != tt.wantVisual {
+							t.Errorf("created a colormap for visual %d, want %d", visual, tt.wantVisual)
+						}
+						return 19
+					},
+					freeColormap: func(_ uintptr, colormap uint64) int32 {
+						if colormap != 19 {
+							t.Errorf("freed colormap %d, want 19", colormap)
+						}
+						cmapFreed++
+						return 0
+					},
+				},
+			}
+			wantDepth, wantFreed := int32(24), 2
+			if tt.wantVisual == 0 {
+				wantDepth, wantFreed = 0, 0
+			}
+			if tt.reversedMasks {
+				wantDepth = 32
+			}
+			for range 2 {
+				w := &window{p: p}
+				visual, depth := w.chooseVisual()
+				if visual != tt.wantVisual || depth != wantDepth {
+					t.Errorf("visual = %d, depth = %d, want visual %d, depth %d", visual, depth, tt.wantVisual, wantDepth)
+				}
+				w.freeColormap()
+				w.freeColormap()
+			}
+			if eglCalls != tt.wantEGLCalls {
+				t.Errorf("queried EGL %d times for two windows, want %d", eglCalls, tt.wantEGLCalls)
+			}
+			if cmapFreed != wantFreed {
+				t.Errorf("freed %d colormaps, want %d", cmapFreed, wantFreed)
+			}
+		})
+	}
+}
+
 func TestCursorSizeAndThemeFollowTheSettingsAndTheScale(t *testing.T) {
 	tests := []struct {
 		name      string

@@ -2556,3 +2556,47 @@ stage and peak RSS while checking renderer fallback. For 92.3, measure device
 opening with the normal driver set and report the shader cache separately.
 For the size steps, compare the two counters, preserve the gallery glyphs
 and include decode cost, retained memory and the final linked bytes.
+
+### X11 Vulkan without EGL at window creation (step 92.2)
+
+The parent revision was `8f4058e1`. I built the parent and candidate with the
+same Go 1.27.4 toolchain and flags as the baseline. Each configuration used
+five pairs of cold and warm starts per build. I alternated the build order
+and kept the shader caches private. The display, device and driver match the
+baseline. Compare within each row because absolute times varied between the
+two sessions.
+
+The table reports median and range in milliseconds. Window creation is the
+median engine stage after display connection. Peak RSS is the median
+high-water mark of the warm samples in MiB.
+
+| Backend | Configuration | Cold before | Warm before | Cold after | Warm after | Window creation | Peak RSS |
+|---|---|---:|---:|---:|---:|---:|---:|
+| x11 | `vulkan/empty` | 815.3 (765.6–879.8) | 525.8 (489.5–536.7) | 730.6 (686.7–832.6) | 441.1 (405.0–465.6) | 107 → 1 | 157.5 → 136.9 |
+| x11 | `vulkan/readme` | 1064.6 (1038.9–1090.3) | 576.0 (560.1–610.3) | 968.8 (962.4–1000.6) | 501.4 (479.3–512.8) | 108 → 1 | 162.5 → 142.0 |
+| x11 | `vulkan/counter` | 1424.9 (1394.2–1459.0) | 616.4 (595.2–661.3) | 1308.0 (1279.8–1379.6) | 510.8 (472.2–574.8) | 112 → 0 | 163.7 → 142.8 |
+| x11 | `auto/empty` | 786.9 (760.2–836.6) | 519.7 (461.7–542.5) | 789.1 (756.2–805.1) | 489.5 (470.4–496.1) | 105 → 106 | 157.6 → 157.8 |
+| x11 | `auto/readme` | 1077.7 (1037.5–1157.4) | 575.1 (564.0–703.7) | 1092.0 (1016.1–1109.5) | 586.7 (564.3–630.9) | 115 → 108 | 162.8 → 162.2 |
+| x11 | `auto/counter` | 1332.0 (1300.5–1386.4) | 560.0 (547.2–594.0) | 1341.5 (1317.0–1358.6) | 570.4 (558.3–579.9) | 100 → 101 | 163.8 → 163.5 |
+| x11 | `auto/gallery` | 1128.0 (1104.4–1145.8) | 662.2 (649.8–683.3) | 1124.1 (1092.5–1168.1) | 663.0 (620.2–687.9) | 100 → 99 | 175.6 → 176.3 |
+| x11 | `gles/empty` | 1097.1 (1077.5–1239.9) | 240.8 (231.1–259.3) | 1118.5 (1091.3–1188.3) | 238.5 (232.0–252.3) | 94 → 91 | 161.8 → 162.0 |
+| x11 | `soft/empty` | 78.6 (74.1–82.6) | 83.9 (81.0–85.4) | 85.3 (79.3–92.8) | 81.3 (75.6–84.8) | 0 → 1 | 46.5 → 46.7 |
+| wayland | `vulkan/empty` | 575.9 (569.7–604.8) | 327.7 (322.1–334.9) | 566.8 (505.5–575.2) | 319.3 (303.8–336.3) | 1 → 1 | 135.7 → 135.5 |
+| wayland | `auto/empty` | 490.5 (483.3–501.5) | 272.1 (271.5–278.5) | 470.4 (466.5–505.5) | 275.3 (268.1–279.0) | 0 → 0 | 135.4 → 135.1 |
+
+The three named Vulkan apps saved 75–106 ms in warm startup and about
+20–21 MiB in peak RSS. Window creation fell by 106–112 ms. The remainder
+varied, including the time inside the Vulkan loader.
+
+A named Vulkan window on X11 uses a native 24-bit TrueColor visual when one
+is available. A display without a suitable visual keeps the EGL query.
+The display test presents without logging an EGL lookup when the library is
+deliberately unavailable. It reports the old lookup when run with the
+parent's X11 window code.
+The software path keeps its own visual. The `auto` and GLES paths keep the
+EGL choice on the first window. For later windows, the backend reuses the
+visual to preserve live GLES contexts. A regression test creates a second
+surface after the first has presented and then presents again on the first.
+The parent's X11 window code fails when it tries to create the second
+surface. The window stage and RSS of the
+`auto`, GLES, software and Wayland controls changed little.

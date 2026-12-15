@@ -370,7 +370,7 @@ func TestX11WindowPresents(t *testing.T) {
 	if os.Getenv("DISPLAY") == "" {
 		t.Skip("there is no X server (run under scripts/headless-x11.sh)")
 	}
-	p, err := x11.New("")
+	p, err := x11.New("", x11.Options{PreferNativeVisual: true})
 	if err != nil {
 		t.Fatalf("could not connect to the X server: %v", err)
 	}

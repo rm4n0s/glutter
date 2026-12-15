@@ -78,9 +78,8 @@ var _ platform.Window = (*window)(nil)
 // window manager has handled the map request, which happens inside Run: the
 // first frame is then requested from the handler.
 //
-// The window uses the X visual that EGL wants for its config, so that the
-// renderer can draw into it (gles.X11Visual); when EGL is not usable the window
-// uses the default visual and the renderer's Open will report the failure.
+// GLES needs the visual of its EGL config. Vulkan can use a native visual
+// when enabled by Options, and software uses its pixel visual.
 //
 // Flutter: no counterpart
 func (p *Platform) NewWindow(cfg platform.WindowConfig) (platform.Window, error) {
@@ -128,18 +127,25 @@ func (p *Platform) NewWindow(cfg platform.WindowConfig) (platform.Window, error)
 	return w, nil
 }
 
-// chooseVisual finds the X visual and depth for the window. EGL has the say: its
-// config names a visual, which needs a colormap of its own. Without usable EGL
-// the window gets its parent's visual (depth 0 and visual 0 are CopyFromParent).
+// chooseVisual chooses the visual and depth when X creates the window. GLES
+// needs the visual of its EGL config. Vulkan and software can use the native
+// visual below. A zero visual and depth tell X to copy the parent's values.
 func (w *window) chooseVisual() (visual uintptr, depth int32) {
 	p := w.p
-	if p.pixelWindows {
-		return w.pixelVisual()
+	if p.pixelWindows || p.preferNativeVisual {
+		visual, depth := w.pixelVisual()
+		if visual != 0 || p.pixelWindows {
+			return visual, depth
+		}
 	}
-	id, err := p.visualFor(p.display)
-	if err != nil {
-		slog.Warn("EGL has no visual for X11, so the window cannot be drawn with OpenGL", "err", err)
-		return 0, 0
+	id := p.eglVisualID
+	if id == 0 {
+		var err error
+		id, err = p.visualFor(p.display)
+		if err != nil {
+			slog.Warn("EGL has no visual for X11, so the window cannot be drawn with OpenGL", "err", err)
+			return 0, 0
+		}
 	}
 	template := dl.Calloc(1, 64)
 	count := dl.Calloc(1, 4)
@@ -152,16 +158,16 @@ func (w *window) chooseVisual() (visual uintptr, depth int32) {
 		return 0, 0
 	}
 	defer p.x.free(list)
+	p.eglVisualID = id
 	info := view[xVisualInfo](list)
 	w.colormap = p.x.createColormap(p.display, p.root, info.visual, allocNone)
 	w.visual, w.depth = info.visual, info.depth
 	return info.visual, info.depth
 }
 
-// pixelVisual finds the visual of a window that shows pixels: 24-bit TrueColor, with a pixel in the
-// order blue, green, red, which is what the software renderer writes (SPEC §9.6). It needs a colormap
-// of its own. A screen with no such visual gets the default one, and the first frame then fails
-// with X11PixelFormatUnsupported.
+// pixelVisual chooses a 24-bit TrueColor visual with the BGR layout used by
+// the software renderer. Vulkan also uses this visual when selected by name.
+// A zero result lets the caller choose the fallback.
 func (w *window) pixelVisual() (visual uintptr, depth int32) {
 	p := w.p
 	template := dl.Calloc(1, 64)
@@ -172,7 +178,9 @@ func (w *window) pixelVisual() (visual uintptr, depth int32) {
 	t.screen, t.depth, t.class = p.screen, 24, trueColor
 	list := p.x.getVisualInfo(p.display, visualScreenMask|visualDepthMask|visualClassMask, template, count)
 	if list == 0 {
-		slog.Warn("the X server has no 24-bit TrueColor visual: the window keeps the default one")
+		if p.pixelWindows {
+			slog.Warn("the X server has no 24-bit TrueColor visual: the window keeps the default one")
+		}
 		return 0, 0
 	}
 	defer p.x.free(list)
@@ -183,7 +191,9 @@ func (w *window) pixelVisual() (visual uintptr, depth int32) {
 			return info.visual, info.depth
 		}
 	}
-	slog.Warn("the X server has no 24-bit TrueColor visual in the order blue, green, red: the window keeps the default one")
+	if p.pixelWindows {
+		slog.Warn("the X server has no 24-bit TrueColor visual in the order blue, green, red: the window keeps the default one")
+	}
 	return 0, 0
 }
 

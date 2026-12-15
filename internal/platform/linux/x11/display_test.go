@@ -445,6 +445,51 @@ func TestDisplayEGLContextDrawsPurple(t *testing.T) {
 	t.Logf("frame interval: %v", e.p.interval)
 }
 
+func TestDisplaySecondWindowKeepsTheFirstEGLContext(t *testing.T) {
+	e := startDisplay(t, windowConfig())
+	done := make(chan error, 1)
+	draw := errors.Async(func() error {
+		c, first, err := gles.Open(e.win.NativeSurface())
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		if err := c.SwapBuffers(first); err != nil {
+			return err
+		}
+
+		second, err := e.p.NewWindow(windowConfig())
+		if err != nil {
+			return err
+		}
+		defer second.Close()
+		surface, err := c.NewSurface(second.NativeSurface())
+		if err != nil {
+			return err
+		}
+		defer surface.Destroy()
+		if err := c.MakeCurrent(surface); err != nil {
+			return err
+		}
+		if err := c.SwapBuffers(surface); err != nil {
+			return err
+		}
+		if err := c.MakeCurrent(first); err != nil {
+			return err
+		}
+		return c.SwapBuffers(first)
+	})
+	e.p.Post(func() { done <- draw() })
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(displayTimeout):
+		t.Fatal("the second window did not finish drawing")
+	}
+}
+
 func TestDisplayFramesArePacedAndMerged(t *testing.T) {
 	e := startDisplay(t, windowConfig())
 	e.waitMapped()

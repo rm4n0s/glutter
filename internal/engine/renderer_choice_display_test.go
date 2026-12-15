@@ -117,6 +117,9 @@ func chosenRenderer(t *testing.T, env map[string]string) string {
 		if rest, ok := strings.CutPrefix(line, "TRIED: "); ok {
 			tried = append(tried, rest)
 		}
+		if strings.Contains(line, "EGL has no visual for X11") {
+			tried = append(tried, line)
+		}
 		if rest, ok := strings.CutPrefix(line, "CHOSEN: "); ok {
 			// The line that chose the renderer, after the lines of those that were given up.
 			return strings.Join(append(tried, rest), "\n")
@@ -159,6 +162,28 @@ func TestDisplayVulkanByNameMayUseTheCPUDevice(t *testing.T) {
 	line := chosenRenderer(t, map[string]string{"VK_DRIVER_FILES": "lavapipe", "GLUTTER_RENDERER": "vulkan"})
 	if !strings.Contains(line, "vulkan: llvmpipe") {
 		t.Errorf("the app used %q, want vulkan: llvmpipe", line)
+	}
+}
+
+func TestDisplayX11VulkanPresentsWithoutEGL(t *testing.T) {
+	if displayBackend() != "x11" {
+		t.Skip("run under scripts/headless-x11.sh")
+	}
+	missing := chosenRenderer(t, map[string]string{
+		"VK_DRIVER_FILES":     "/nonexistent/icd.json",
+		"GLUTTER_RENDERER":    "auto",
+		"GLUTTER_EGL_LIBRARY": "/nonexistent/libEGL.so.1",
+	})
+	if !strings.Contains(missing, `renderer="soft:`) || !strings.Contains(missing, "EGL has no visual for X11") {
+		t.Fatalf("want auto to query EGL and fall back to software:\n%s", missing)
+	}
+	line := chosenRenderer(t, map[string]string{
+		"VK_DRIVER_FILES":     "lavapipe",
+		"GLUTTER_RENDERER":    "vulkan",
+		"GLUTTER_EGL_LIBRARY": "/nonexistent/libEGL.so.1",
+	})
+	if !strings.Contains(line, "vulkan: llvmpipe") || strings.Contains(line, "EGL has no visual for X11") {
+		t.Fatalf("want Vulkan to present without asking EGL for a visual:\n%s", line)
 	}
 }
 

@@ -120,12 +120,13 @@ func TestTheWebProgramsStaySmall(t *testing.T) {
 	brotli, brotliErr := exec.LookPath("brotli")
 	for _, ws := range webSizes {
 		t.Run(filepath.Base(ws.pkg), func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			defer cancel()
 			out := filepath.Join(t.TempDir(), "app.wasm")
-			cmd := exec.CommandContext(ctx, "go", "build", "-o", out, "-ldflags=-s -w", ws.pkg)
+			buildCtx, cancelBuild := context.WithTimeout(context.Background(), 5*time.Minute)
+			cmd := exec.CommandContext(buildCtx, "go", "build", "-o", out, "-ldflags=-s -w", ws.pkg)
 			cmd.Dir, cmd.Env = "..", env
-			if msg, err := cmd.CombinedOutput(); err != nil {
+			msg, err := cmd.CombinedOutput()
+			cancelBuild()
+			if err != nil {
 				t.Fatalf("go build: %v\n%s", err, msg)
 			}
 			data, err := os.ReadFile(out)
@@ -154,7 +155,9 @@ func TestTheWebProgramsStaySmall(t *testing.T) {
 				t.Log("the brotli program is not installed: brotli is not checked")
 				return
 			}
-			br, err := exec.CommandContext(ctx, brotli, "-q", "11", "-c", out).Output()
+			brotliCtx, cancelBrotli := context.WithTimeout(context.Background(), 5*time.Minute)
+			br, err := exec.CommandContext(brotliCtx, brotli, "-q", "11", "-c", out).Output()
+			cancelBrotli()
 			if err != nil {
 				t.Fatalf("brotli: %v", err)
 			}

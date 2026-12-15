@@ -96,27 +96,27 @@ type Platform struct {
 	// visualFor returns the X visual that EGL wants for windows on the display;
 	// tests replace it.
 	visualFor func(display uintptr) (uint32, error)
+	// Cache the selected visual for this connection. The EGL probe terminates
+	// its display, which would invalidate a live context on a later window.
+	eglVisualID uint32
 
-	// pixelWindows is Options.PixelWindows. shm is what is known of MIT-SHM (nil until the first
-	// window shows pixels), shmSegs the release function of each segment that the server has, by
-	// its XID. loadExt and loadSysv load the libraries of MIT-SHM; tests replace them.
-	pixelWindows bool
-	shm          *shmState
-	shmSegs      map[uint64]func()
-	loadExt      func() (*xext, error)
-	loadSysv     func() (*sysv, error)
+	pixelWindows, preferNativeVisual bool
+	shm                              *shmState
+	shmSegs                          map[uint64]func()
+	loadExt                          func() (*xext, error)
+	loadSysv                         func() (*sysv, error)
 }
 
 // Options are the optional parameters of New.
 //
 // Flutter: no counterpart
 type Options struct {
-	// PixelWindows says that the windows are drawn by the software renderer, which sends pixels
-	// (gpu.PixelTarget): they get a 24-bit TrueColor visual of their own choice and EGL is not
-	// asked for one, so the library is not loaded and the display is not initialized for it.
-	// Without it a window takes the visual that EGL wants, and shows pixels when that visual's
-	// layout allows.
+	// PixelWindows selects a 24-bit TrueColor visual for software rendering
+	// without asking EGL. If X has no such visual, the window uses its parent's.
 	PixelWindows bool
+	// PreferNativeVisual tries the same visual first for named Vulkan. On
+	// displays without one it uses the usual EGL query and parent fallback.
+	PreferNativeVisual bool
 }
 
 var _ platform.Platform = (*Platform)(nil)
@@ -168,9 +168,10 @@ func New(name string, opts ...Options) (*Platform, error) {
 
 		visualFor: gles.X11Visual,
 
-		pixelWindows: o.PixelWindows,
-		loadExt:      loadXextOnce,
-		loadSysv:     loadSysvOnce,
+		pixelWindows:       o.PixelWindows,
+		preferNativeVisual: o.PreferNativeVisual,
+		loadExt:            loadXextOnce,
+		loadSysv:           loadSysvOnce,
 	}
 	p.src = &connSource{p: p}
 	p.atoms = p.internAtoms()

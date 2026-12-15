@@ -121,7 +121,9 @@ func (c *Config) x11Connector() func() (linux.Connection, error) {
 		if c.ShmFill {
 			return nil, errors.New(tagShmFillUnsupported, "the shared-memory mode is for Wayland only")
 		}
-		p, err := x11.New("", x11.Options{PixelWindows: c.pixelWindows})
+		p, err := x11.New("", x11.Options{
+			PixelWindows: c.pixelWindows, PreferNativeVisual: c.preferNativeX11Visual,
+		})
 		if err != nil {
 			return nil, err
 		}
