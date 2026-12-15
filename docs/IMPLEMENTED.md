@@ -8698,7 +8698,7 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 
 ## 92.7 Verify the combined result
 
-- **Branch** — `feat/step-92.7-combined-results`.
+- **Branch** — `feat/step-92.7-combined-results`. The annotated release tag `v1.28.6` and `step-92.7` both point to `2ce57057`.
 - **Summary** — Compare the final Linux release apps with `b38f96dd` on accelerated Xwayland and native Wayland. Separate the default results from named renderers, optional icon omission and driver diagnostics. Record the Mac and Simulator handoff for 93.1.
 - **Main files** — `docs/PERFORMANCE.md`, `docs/SPEC.md` §§10 and 15 and `docs/GUIDE.md` §11.
 - **Tests** — Eight parser tests, 14 Linux configurations with five cold and warm pairs per revision, baseline pixel comparisons, forced fallback and multiple windows. The counter, gallery and Cupertino examples rendered under Wine, on Android API 26 and 37 and in Chromium and Firefox. Android passed Vulkan validation, software parity and GLES fallback. No Flutter test cases ported.

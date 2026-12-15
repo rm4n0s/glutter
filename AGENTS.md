@@ -157,8 +157,11 @@ Record API exceptions in SPEC §12.10 as well.
 - For steps listed in the plan, follow the [step workflow](docs/IMPLEMENTATION.md#rules)
   and [Git and GitHub rules](CLAUDE.md#git-and-github). Record each completed
   step in `docs/IMPLEMENTED.md` on its own branch before fast-forwarding local
-  `main`. Create annotated `step-<id>` and applicable release tags. Never move
-  or delete tags. Publish only finished milestones with their tags.
+  `main`. Create an annotated `step-<id>` tag for each step. Every milestone
+  also requires an annotated `v<major>.<minor>.<patch>` tag on its final step
+  commit. Use the specified version or default to the next patch version.
+  Publish `main` and all milestone tags together. Verify the remote commits
+  before reporting the version. Never move or delete tags.
 - When working through the plan, report each finished step briefly and continue
   in order without waiting for confirmation. Stop at a milestone assigned to
   the other machine after publishing the completed work.
