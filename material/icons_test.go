@@ -33,14 +33,28 @@ func TestIcons(t *testing.T) {
 	}
 }
 
-func TestIconsRenderFromTheBundledFont(t *testing.T) {
-	ts := gluttertest.New(t, gluttertest.Opts{})
-	ts.PumpWidget(materialApp(nil, widgets.NewColoredBox(white, widgets.NewCenter(widgets.NewIcon(Icons.Add(), widgets.IconOpts{Size: foundation.Some(48.0), Color: foundation.Some(ui.NewColor(0xFF000000))})))))
-	// The glyph of "add" is a plus: its center and its arms are dark, the area
-	// between the arms is not. (In the font of Google's repository, whose code
-	// points differ from Flutter's, 0xe047 is a filled square.)
-	dark := func(x, y int) bool { c := pixel(ts, x, y); return c.R < 128 }
-	if !dark(400, 300) || !dark(400, 289) || !dark(400, 311) || !dark(389, 300) || !dark(411, 300) || dark(391, 291) {
-		t.Error("the add icon is not drawn as a plus")
+func checkMaterialIconPixels(t *testing.T, opts gluttertest.Opts, wantPlus bool) {
+	t.Helper()
+	for _, tc := range []struct {
+		name string
+		data widgets.IconData
+	}{
+		{name: "named", data: Icons.Add()},
+		{name: "runtime code point", data: widgets.NewIconData(0xe047, widgets.IconDataOpts{FontFamily: MaterialIconsFamily})},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := gluttertest.New(t, opts)
+			icon := widgets.NewIcon(tc.data, widgets.IconOpts{
+				Size: foundation.Some(48.0), Color: foundation.Some(ui.NewColor(0xFF000000)),
+			})
+			ts.PumpWidget(materialApp(nil, widgets.NewColoredBox(white, widgets.NewCenter(icon))))
+			// Flutter's add glyph has a dark center and dark arms with light pixels
+			// between them. The same code point in Google's repository is a square.
+			dark := func(x, y int) bool { return pixel(ts, x, y).R < 128 }
+			plus := dark(400, 300) && dark(400, 289) && dark(400, 311) && dark(389, 300) && dark(411, 300) && !dark(391, 291)
+			if plus != wantPlus {
+				t.Errorf("the add icon draws a plus = %v, want %v", plus, wantPlus)
+			}
+		})
 	}
 }

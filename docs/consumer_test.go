@@ -1,6 +1,7 @@
 package docs_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/rm4n0s/glutter/internal/consumertest"
 	"github.com/rm4n0s/glutter/internal/iostool"
+	"github.com/rm4n0s/glutter/material/fonts"
 )
 
 // TestAnotherModuleBuildsWithGlutter builds Glutter as a dependency of another module, as a program
@@ -74,6 +76,32 @@ func TestAnotherModuleBuildsWithGlutter(t *testing.T) {
 	})
 	t.Run("tests", func(t *testing.T) {
 		consumertest.Go(t, mod, nil, "test", "-count=1", "-tags", "debug_mode", "./counter")
+	})
+	t.Run("Material Icons bytes in the README app", func(t *testing.T) {
+		env := []string{"GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0"}
+		for _, tc := range []struct {
+			name      string
+			tags      string
+			wantIcons bool
+		}{
+			{name: "default", wantIcons: true},
+			{name: "omit Material Icons", tags: "glutter_no_material_icons"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				out := filepath.Join(t.TempDir(), "readme-counter")
+				consumertest.Go(t, mod, env, "build", "-tags="+tc.tags, "-ldflags=-s -w", "-o", out, "./guide/readme_1")
+				program, err := os.ReadFile(out)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if contains := bytes.Contains(program, fonts.MaterialIcons()); contains != tc.wantIcons {
+					t.Errorf("contains the Material Icons font = %v, want %v", contains, tc.wantIcons)
+				}
+				if !bytes.Contains(program, fonts.Roboto()) {
+					t.Error("the README app does not contain its Roboto font")
+				}
+			})
+		}
 	})
 }
 

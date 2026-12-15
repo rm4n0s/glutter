@@ -64,7 +64,7 @@ func TestBundledFonts(t *testing.T) {
 	if systemFontsSkip != "" {
 		t.Skip(systemFontsSkip) // Match scans the font directories before it answers
 	}
-	c := bundledCollection(t)
+	bundle := bundledCollection(t)
 	ctx := context.Background()
 	tests := []struct {
 		name   string
@@ -77,6 +77,14 @@ func TestBundledFonts(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			c := bundle
+			if tt.family == fonts.MaterialIconsFamily {
+				// Check the source font even when the native build omits its default registration.
+				c = NewCollection()
+				if err := c.AddBundled(tt.family, fonts.MaterialIcons()); err != nil {
+					t.Fatal(err)
+				}
+			}
 			files, err := c.Match(ctx, tt.family, 400, false, "")
 			if err != nil {
 				t.Fatalf("Match: %v", err)

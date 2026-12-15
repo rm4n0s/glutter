@@ -68,10 +68,20 @@ func TestRegister(t *testing.T) {
 	if err := Register(r); err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(r.families, ","); got != "Roboto,MaterialIcons" {
-		t.Errorf("families = %s", got)
+	want := RobotoFamily
+	var wantIconsError error
+	if bundleMaterialIcons {
+		want += "," + MaterialIconsFamily
+		wantIconsError = errFail
 	}
-	if err := Register(&recorder{failOn: MaterialIconsFamily}); err != errFail {
-		t.Errorf("Register error = %v, want the AddBundled error", err)
+	if got := strings.Join(r.families, ","); got != want {
+		t.Errorf("families = %s, want %s", got, want)
+	}
+	if err := Register(&recorder{failOn: MaterialIconsFamily}); err != wantIconsError {
+		t.Errorf("Material Icons registration error = %v, want %v", err, wantIconsError)
+	}
+	r = &recorder{failOn: RobotoFamily}
+	if err := Register(r); err != errFail || len(r.families) != 0 {
+		t.Errorf("Roboto registration failed with %v after registering %v", err, r.families)
 	}
 }

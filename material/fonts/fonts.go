@@ -59,6 +59,7 @@ func MaterialIconsLicense() string { return materialIconsLicense }
 
 // Register adds the bundled families to a font collection, which is anything with
 // the AddBundled method of internal/text's Collection. It stops at the first error.
+// Native builds with glutter_no_material_icons register Roboto alone.
 //
 // Flutter: no counterpart
 func Register(c interface {
@@ -67,5 +68,8 @@ func Register(c interface {
 	if err := c.AddBundled(RobotoFamily, roboto); err != nil {
 		return err
 	}
-	return c.AddBundled(MaterialIconsFamily, materialIcons)
+	if bundleMaterialIcons {
+		return c.AddBundled(MaterialIconsFamily, materialIcons)
+	}
+	return nil
 }

@@ -2664,3 +2664,38 @@ To repeat the normal measurements from the repository root, run
 `scripts/perf-linux.py --backend wayland --app empty counter --renderer vulkan --report discovery-wayland.json`.
 Use `--backend x11` and a fresh report filename on accelerated Xwayland.
 The JSON records the detailed Vulkan stages with `GLUTTER_FRAME_STATS=1`.
+
+### Native Material Icons packaging (step 92.4)
+
+The README counter has no Material Icons glyphs. In a default build,
+`widgets.RunApp` reaches `material/fonts.Register`, and that registration
+keeps the complete 1,645,184-byte OTF in the executable. With
+`glutter_no_material_icons`, the linker drops the font from this app. The
+consumer-module test checks for the exact font bytes in the built programs
+and verifies that both retain Roboto. The README counter rendered identical
+pixels in both builds.
+
+These are stripped Linux amd64 executable sizes from Go 1.27.4 with
+`CGO_ENABLED=0`, `-buildvcs=false` and `-ldflags="-s -w"`.
+
+| App | Font configuration | Bytes | Savings for the same app |
+|---|---|---:|---:|
+| README counter | Full Material Icons | 29,544,711 | — |
+| README counter | `glutter_no_material_icons` | 27,894,023 | 1,650,688 |
+| Counter example | Full Material Icons | 29,774,087 | — |
+| Counter example | Seven-glyph subset experiment | 28,131,591 | 1,642,496 |
+
+HarfBuzz 15.0.0 produced an identical 1,492-byte subset in two runs. The
+glyphs covered the counter's add button, the Linux and iOS back-button
+variants, a runtime check mark, and the close, expand and more controls. The
+counter's plus sign matched the full font pixel for pixel. So did an RTL
+route and a dialog opened after startup, including the built-in controls,
+an icon constructed from a code point at runtime, and text styled with the
+font family directly. A runtime request for the delete glyph disappeared
+from both the icon and the styled text when its code point was outside the
+subset. This makes complete glyph coverage an app-specific requirement.
+
+The supported choices are the full font and explicit omission. Use the full
+font for apps with unknown coverage. Web builds continue to ship the pinned
+font asset beside `app.wasm`. The source font and its license are the same in
+both native build configurations. See the [build command](GUIDE.md#build-a-native-app-without-bundled-material-icons).

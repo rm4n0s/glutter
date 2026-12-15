@@ -692,6 +692,28 @@ with Flutter's methods (`DrawCircle`, `DrawPath`, `Save`, `Translate`, ...).
 
 ## 11. Fonts
 
+### Build a native app without bundled Material icons
+
+Use the `glutter_no_material_icons` build tag for apps with no Material Icons glyphs.
+
+```sh
+go build -tags glutter_no_material_icons .
+```
+
+Check icons supplied by widgets such as app bars, back buttons, and expanding
+tiles, including screens and dialogs that open later. Check any text or
+`IconData` that requests the `MaterialIcons` family at runtime. Use plain
+`go build .` when the app needs the bundled icon font or its coverage is
+uncertain.
+
+The tag removes Material Icons from automatic registration. Roboto stays
+available for text, and the web still receives its normal font assets. An
+explicit call to `fonts.MaterialIcons()` still embeds the full font. An app
+can supply its own font with `RunAppOpts.Fonts`. Tests built with the tag can
+load a font through `gluttertest.Opts.Fonts`.
+
+### Load fonts
+
 Flutter declares fonts in `pubspec.yaml` and uses them by family name; `FontLoader` loads one
 at run time. Glutter has no manifest: you give the bytes of a TrueType or OpenType file under a
 family name, in `RunAppOpts.Fonts` (before the first frame) or later with `FontLoader`. A

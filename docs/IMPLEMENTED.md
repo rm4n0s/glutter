@@ -8662,3 +8662,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof** — Five pairs per build put the Wayland warm empty app at 886.1 → 343.3 ms and the counter at 963.1 → 405.5 ms, using the same Radeon 680M with the normal driver list. The [stage timings and Xwayland control](PERFORMANCE.md#vulkan-discovery-step-923) report the cold and warm shader-cache results and the diagnostic driver filter.
 - **Manual checks** — None.
 - **Deviations and follow-ups** — Xwayland moved most of the query time into instance creation. Astra reviewed the code, found the first-surface cleanup bug and a missing timing record and a success-case coverage gap, and verified their fixes.
+
+## 92.4 Leave unused Material icons out of native builds
+
+- **Branch** — `feat/step-92.4-optional-material-icons`.
+- **Summary** — `glutter_no_material_icons` omits Material Icons from native bundled registration. An app with no other reference to the font links only Roboto from the Material font bundle. The default build still registers the complete font, and the explicit font accessor and packaged web assets remain available.
+- **Main files** — `material/fonts`, `material/icons_test.go` and its build-specific test files, `docs/consumer_test.go`, SPEC §10, `docs/GUIDE.md` and `docs/PERFORMANCE.md`.
+- **Tests** — The consumer builds the README quick start and checks the exact font bytes in both executables. Default icon tests check `Icons.Add()` and a code point supplied at runtime. Tagged tests check the glyph before and after the app supplies font bytes. WebAssembly with the same tag still registers and draws the bundled icon, and a tagged web packager writes the original font. Existing icon and text goldens stay unchanged. No Flutter test cases ported.
+- **Checks** — Formatting, vet, lint, cgo-free build and tests, native race tests in both modes, API, error and pointer checks, WebAssembly build, vet and tests in both modes, Android amd64 and arm64 checks, Windows builds, vet, lint and Wine tests in both modes. The cgo-free consumer, WebAssembly size checks and release race explicit renderer package passed on focused retries after timing out under load. The size budgets and timeouts stayed the same during this step.
+- **Proof** — The README executable saved 1,650,688 bytes, with identical first-frame PNGs. The deterministic seven-glyph counter subset saved 1,642,496 bytes and matched the full font for the plus sign, platform-specific RTL back controls, a later route and a dialog. A code point outside the set lost its icon. The [packaging report](PERFORMANCE.md#native-material-icons-packaging-step-924) records exact sizes and coverage.
+- **Manual checks** — None.
+- **Deviations and follow-ups** — A complete app glyph set is required for subsetting. The supported build choices are full font and omission. Astra found a tagged-test coverage gap and verified the split between automatic registration and explicit loading.
