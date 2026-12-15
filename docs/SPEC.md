@@ -1143,7 +1143,7 @@ The coverage and glyph atlases of `gles` and `explicit` are keyed by a linear tr
 - **Bundled fonts** (in `material/fonts`, through `embed`):
   - Roboto. It's the first family in Flutter's Linux typography; the system fallbacks Ubuntu, Cantarell, DejaVu Sans and Liberation Sans follow it, as in Flutter
   - Material Icons: the font of the Flutter SDK (`MaterialIcons-Regular.otf`, whose code points are those of Flutter's `Icons`), with the license text that ships with it (CC BY 4.0)
-- **Native font packaging planned for M92.** Ordinary builds retain the full bundled families, including icons chosen at runtime. A smaller Material Icons font or its omission requires an explicit build choice and a complete set of required glyphs, including those used by framework widgets. If coverage is uncertain, keep the full font. Preserve Roboto as the last resort, the font APIs, licenses and attribution (§20). Lossless storage must reproduce the selected bytes before use. The web keeps its separate font assets and loading rules (§23.6).
+- **Native font packaging (M92).** Ordinary builds support icons chosen at runtime. Keep the full Material Icons font when coverage is uncertain, including glyphs used by framework widgets. Roboto remains the last resort. Font APIs, licenses and attribution (§20) and the web's separate font assets and loading rules (§23.6) stay unchanged.
 - **Decided in step 92.4.** `go build -tags glutter_no_material_icons` omits
   Material Icons from native bundled registration. Roboto remains registered
   first. An app that references `fonts.MaterialIcons()` directly still links
@@ -2592,7 +2592,7 @@ These are measured on a 2020 laptop with an Intel Iris Xe or similar GPU and Mes
 
 Benchmarks (`go test -bench`) in `rendering`, `widgets`, `examples/gallery` and `internal/gpu/soft`, and `scripts/perf.sh`, track these numbers; the targets are for release builds (the default, without the tag `debug_mode`). `docs/PERFORMANCE.md` has the machine, the numbers and the exceptions. Regressions above 10% need a justification.
 
-**Native startup, memory and executable size (M92, planned).** Measure the same release builds before and after each change. Separate process launch to first presentation from the engine's own timings, a fresh shader cache from a warm one, and peak RSS from settled RSS, anonymous memory and Go heap. Record driver, device and display backend. A run with filtered drivers is a diagnostic only. The targets above still apply on the reference machine.
+**Native startup, memory and executable size ([M92 results](PERFORMANCE.md#combined-linux-results-step-927)).** Measure the same release builds before and after each change. Separate process launch to first presentation from the engine's own timings, a fresh shader cache from a warm one, and peak RSS from settled RSS, anonymous memory and Go heap. Record driver, device and display backend. A run with filtered drivers is a diagnostic only. The targets above still apply on the reference machine.
 
 Measure stripped executables in bytes. Use a matching build with symbols to identify what the linker kept. Count embedded fonts once, exclude sections with no bytes on disk and keep the unstripped counter budget and reflection check of step 73.6. A smaller package must preserve the default app's text, icons, fallback renderers and offline behavior. Record the cost of loading compressed data at startup and first use.
 

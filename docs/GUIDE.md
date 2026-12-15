@@ -694,7 +694,11 @@ with Flutter's methods (`DrawCircle`, `DrawPath`, `Save`, `Translate`, ...).
 
 ### Build a native app without bundled Material icons
 
-Use the `glutter_no_material_icons` build tag for apps with no Material Icons glyphs.
+Plain native builds include Roboto and the full Material Icons font. Icons
+chosen at runtime work offline. If your app uses no Material icons, you can
+omit the font with one build tag. The [README counter](../README.md#quick-start)
+saved about 1.65 MB on Linux amd64. The [counter example](../examples/counter)
+uses the add icon and needs the font.
 
 ```sh
 go build -tags glutter_no_material_icons .
@@ -710,7 +714,8 @@ The tag removes Material Icons from automatic registration. Roboto stays
 available for text, and the web still receives its normal font assets. An
 explicit call to `fonts.MaterialIcons()` still embeds the full font. An app
 can supply its own font with `RunAppOpts.Fonts`. Tests built with the tag can
-load a font through `gluttertest.Opts.Fonts`.
+load a font through `gluttertest.Opts.Fonts`. See the [Linux measurements](PERFORMANCE.md#combined-linux-results-step-927)
+for the default and optional build sizes.
 
 ### Load fonts
 

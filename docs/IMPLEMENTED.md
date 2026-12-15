@@ -8695,3 +8695,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof** — Each stripped Linux amd64 executable saved 163,840 bytes, including the gallery and the README counter with or without Material Icons. The [linker report](PERFORMANCE.md#linked-code-and-metadata-step-926) breaks down retained code, metadata and fonts.
 - **Manual checks** — None.
 - **Deviations and follow-ups** — Astra identified a missing scheduler case during review. A binding without a dispatcher now returns the unavailable client, covered by the lookup test.
+
+## 92.7 Verify the combined result
+
+- **Branch** — `feat/step-92.7-combined-results`.
+- **Summary** — Compare the final Linux release apps with `b38f96dd` on accelerated Xwayland and native Wayland. Separate the default results from named renderers, optional icon omission and driver diagnostics. Record the Mac and Simulator handoff for 93.1.
+- **Main files** — `docs/PERFORMANCE.md`, `docs/SPEC.md` §§10 and 15 and `docs/GUIDE.md` §11.
+- **Tests** — Eight parser tests, 14 Linux configurations with five cold and warm pairs per revision, baseline pixel comparisons, forced fallback and multiple windows. The counter, gallery and Cupertino examples rendered under Wine, on Android API 26 and 37 and in Chromium and Firefox. Android passed Vulkan validation, software parity and GLES fallback. No Flutter test cases ported.
+- **Checks** — Formatting, vet, lint, API, error and pointer checks, cgo-free build and tests, native race tests in both modes, WebAssembly build, vet and tests in both modes, Android amd64 and arm64 checks, Windows builds, vet, lint and Wine tests in both modes. All 308 native and 279 WebAssembly packages were covered in each mode. Focused runs resolved timeouts in debug Cupertino, gallery compression, WebAssembly text layout and API 26 Cupertino. The Wine multiwindow screenshot passed with the harness waiting for first presentation before its capture delay.
+- **Proof** — [Combined Linux results](PERFORMANCE.md#combined-linux-results-step-927). The four stripped executables saved 155,648 to 167,936 bytes by default. Omitting Material Icons saved another 1,650,688 bytes in the README app.
+- **Manual checks** — None.
+- **Deviations and follow-ups** — A first Android counter capture differed from its golden. Independent baseline and final captures matched the original PNG byte for byte, and the unchanged device test passed on rerun. The cause of the first difference remains unknown. Astra reviewed the shared changes. Apple checks belong to M93.

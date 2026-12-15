@@ -1,7 +1,8 @@
 # Performance
 
-This page records how the targets of SPEC §15 are measured, the numbers on the machine
-they were last measured on, and the targets that are not met there.
+This page tracks the [performance targets](SPEC.md#15-performance-targets) on each
+test machine. See the [combined Linux results](#combined-linux-results-step-927)
+for startup time, memory use and executable size before and after M92.
 
 ## Machine
 
@@ -2661,7 +2662,7 @@ check the byte-for-byte same extension names as it creates the instance.
 It queries extension names only when the loader reports a missing one.
 
 To repeat the normal measurements from the repository root, run
-`scripts/perf-linux.py --backend wayland --app empty counter --renderer vulkan --report discovery-wayland.json`.
+`timeout -k 10s 10m scripts/perf-linux.py --backend wayland --display-label 'Native Wayland' --driver-label 'Mesa 26.2.8' --app empty counter --renderer vulkan --report discovery-wayland.json`.
 Use `--backend x11` and a fresh report filename on accelerated Xwayland.
 The JSON records the detailed Vulkan stages with `GLUTTER_FRAME_STATS=1`.
 
@@ -2883,3 +2884,286 @@ identical at 7,273,968 bytes, below the 7,450,000-byte limit. Under heavier
 load one run received only 230 seconds of CPU in 296 seconds of wall time
 and hit the deadline. To repeat that check in isolation, run
 `go test -p 1 -race -timeout 30m ./examples -run '^TestTheWebProgramsStaySmall$/^gallery$' -count=1 -v`.
+
+### Combined Linux results (step 92.7)
+
+**Default builds saved 152–164 KiB per executable.** With automatic
+renderer selection, all eight median launch times for each cache condition
+stayed within 6% of baseline. Settled RSS moved by at most 1.3 MiB. The
+counter still exceeded the §15 targets of 150 ms to first presentation and
+60 MB resident memory on this machine.
+
+**Named Vulkan on Xwayland showed the clearest startup gain.** For the
+animated bar, warm launch fell from 441.2 to 378.5 ms. Median window
+creation fell from 91 to 1 ms. The last warm process peaked 20.7 MiB
+lower and settled 53.8 MiB lower, including 44.8 MiB less file-backed
+memory. Automatic selection still prepares an EGL visual for fallback.
+The earlier [discovery experiment](#vulkan-discovery-step-923) measured
+a much larger Wayland gain without a device preference. The two runs
+started from different loader costs. No driver filter is part of Glutter.
+
+The comparison used `b38f96dd` and `1460e5c6` on the same Ryzen 9 6900HX
+with Go 1.27.4 and Mesa 26.2.8. Both versions ran with the normal driver
+list, the same Radeon 680M selected for Vulkan and scale 1. X11 denotes
+accelerated Xwayland. Wayland ran directly on headless Sway. Every timed
+`auto` launch used Vulkan. The `empty` scene is the 1280×800 animated bar.
+
+#### First presentation
+
+Times are milliseconds from launching the executable to receiving its first
+presentation log. Each cell gives the median and range of five launches.
+Cold starts have empty application and Mesa shader caches. Warm starts
+reuse the paired cold launch's caches. System font and OS page caches
+remain available. The final six rows use a named renderer for the bar.
+
+| Backend | Renderer/app | Cold before | Cold after | Warm before | Warm after |
+|---|---|---:|---:|---:|---:|
+| wayland | auto/readme | 970.0 (937.2–980.4) | 926.3 (890.3–1005.3) | 481.3 (449.7–499.6) | 472.8 (460.0–510.1) |
+| wayland | auto/counter | 1315.2 (1278.2–1334.0) | 1297.1 (1286.4–1351.3) | 511.1 (458.8–512.7) | 493.2 (476.6–531.1) |
+| wayland | auto/gallery | 1037.1 (1021.2–1090.3) | 1054.6 (1018.3–1105.0) | 589.6 (570.9–599.2) | 583.4 (563.2–628.3) |
+| wayland | auto/empty | 664.8 (651.5–679.7) | 668.2 (658.5–689.7) | 402.6 (395.2–424.0) | 382.2 (352.6–392.1) |
+| x11 | auto/readme | 696.6 (654.0–743.0) | 693.9 (611.6–731.8) | 366.8 (346.8–376.7) | 371.5 (332.0–380.8) |
+| x11 | auto/counter | 913.9 (806.7–1059.7) | 961.4 (804.9–1071.3) | 393.1 (350.4–420.3) | 407.4 (339.7–420.6) |
+| x11 | auto/gallery | 837.8 (820.2–862.9) | 816.5 (751.2–853.2) | 488.2 (463.2–521.1) | 480.3 (436.1–493.9) |
+| x11 | auto/empty | 465.7 (451.5–506.3) | 466.9 (460.9–526.5) | 295.2 (289.8–299.4) | 292.7 (284.4–393.5) |
+| wayland | vulkan/empty | 675.7 (661.4–697.7) | 648.2 (631.0–718.4) | 384.0 (374.9–448.3) | 409.0 (386.1–435.3) |
+| wayland | gles/empty | 1179.3 (1029.0–1256.6) | 1126.6 (1110.0–1240.9) | 206.4 (183.9–231.2) | 203.4 (186.5–214.3) |
+| wayland | soft/empty | 66.8 (63.8–132.8) | 65.3 (60.3–78.2) | 67.3 (57.5–86.6) | 69.1 (64.2–87.8) |
+| x11 | vulkan/empty | 730.4 (724.0–767.6) | 658.1 (636.4–674.1) | 441.2 (416.2–487.7) | 378.5 (359.3–386.8) |
+| x11 | gles/empty | 1179.9 (1033.0–1259.9) | 1202.6 (1088.2–1250.6) | 298.1 (252.7–355.6) | 270.7 (244.7–312.0) |
+| x11 | soft/empty | 132.8 (124.6–158.4) | 123.7 (114.6–141.0) | 110.7 (99.5–137.0) | 123.2 (104.2–128.6) |
+
+**Run variation.** The tables use the complete run after the test suites
+finished. Other work on the host continued. An earlier pass during builds
+showed a 28% longer warm Xwayland gallery launch (465.2 to 594.0 ms).
+Median device setup and first build each took about 50 ms longer. In
+the repeat those stages took 230.0 and 103.9 ms before, 229.0 and 96.8 ms
+after. The higher settled RSS seen in that first pass for the Xwayland
+README and gallery also disappeared. The earlier cold Wayland bar median
+rose from 588.5 to 689.7 ms. The repeat differed by 3.4 ms.
+
+On Xwayland the software bar's warm median rose 11.4%, from 110.7 to
+123.2 ms. The ranges overlapped. Both builds spent a median of 0 ms on
+window creation, while first raster rose from 27.2 to 32.3 ms. In 12
+additional pairs per build the warm medians were 67.6 and 67.7 ms, and
+first raster took 14.65 and 14.15 ms. The slowdown did not repeat.
+
+#### Memory
+
+All figures are MiB. Read each cell as **peak RSS / settled RSS / anonymous /
+file-backed / shared / first-frame Go heap**. Peak is the high-water mark
+of the last warm process. The next four figures come from one sample ten
+seconds after presentation, or at the end of the bar's ten-second run after
+two seconds of warm-up. The heap figure comes from the earlier first-frame
+log, which truncates the heap size to whole MiB. A change from 1 to 2
+can mean crossing the 2 MiB boundary. RSS already includes resident heap
+pages.
+
+| Backend | Renderer/app | Before | After |
+|---|---|---:|---:|
+| wayland | auto/readme | 141.1 / 102.6 / 33.7 / 68.9 / 0.0 / 2 | 140.5 / 102.4 / 33.8 / 68.6 / 0.0 / 2 |
+| wayland | auto/counter | 142.0 / 82.5 / 19.8 / 62.7 / 0.0 / 4 | 141.4 / 81.2 / 18.9 / 62.3 / 0.0 / 4 |
+| wayland | auto/gallery | 153.2 / 123.1 / 46.0 / 77.2 / 0.0 / 13 | 153.1 / 123.3 / 46.1 / 77.1 / 0.0 / 13 |
+| wayland | auto/empty | 136.3 / 75.9 / 16.6 / 59.3 / 0.0 / 2 | 136.4 / 75.6 / 16.4 / 59.2 / 0.0 / 1 |
+| x11 | auto/readme | 162.1 / 135.1 / 26.5 / 108.6 / 0.0 / 3 | 162.7 / 135.2 / 26.7 / 108.4 / 0.0 / 3 |
+| x11 | auto/counter | 163.9 / 137.6 / 28.6 / 109.0 / 0.0 / 5 | 163.5 / 137.5 / 28.8 / 108.7 / 0.0 / 5 |
+| x11 | auto/gallery | 176.9 / 154.5 / 37.5 / 116.9 / 0.0 / 11 | 175.5 / 154.0 / 37.5 / 116.4 / 0.0 / 10 |
+| x11 | auto/empty | 156.8 / 131.3 / 25.8 / 105.5 / 0.0 / 2 | 157.9 / 131.1 / 25.7 / 105.4 / 0.0 / 1 |
+| wayland | vulkan/empty | 135.2 / 75.7 / 16.6 / 59.1 / 0.0 / 1 | 135.9 / 75.8 / 16.5 / 59.3 / 0.0 / 1 |
+| wayland | gles/empty | 160.5 / 156.8 / 46.5 / 110.3 / 0.0 / 1 | 159.8 / 155.2 / 45.8 / 109.4 / 0.0 / 2 |
+| wayland | soft/empty | 48.3 / 48.3 / 16.0 / 24.5 / 7.8 / 5 | 48.4 / 48.4 / 15.9 / 24.7 / 7.8 / 5 |
+| x11 | vulkan/empty | 157.3 / 132.1 / 26.4 / 105.7 / 0.0 / 2 | 136.6 / 78.3 / 17.4 / 60.9 / 0.0 / 2 |
+| x11 | gles/empty | 161.6 / 158.6 / 46.9 / 111.7 / 0.0 / 2 | 162.8 / 159.5 / 48.3 / 111.2 / 0.0 / 2 |
+| x11 | soft/empty | 50.9 / 50.9 / 16.7 / 26.3 / 7.8 / 5 | 51.2 / 51.2 / 16.9 / 26.5 / 7.8 / 5 |
+
+#### Frame pacing and idle CPU
+
+The animated bar reports **frames per second / median / p99 / longest**
+for one ten-second warm sample per build. Intervals are in milliseconds.
+
+| Backend | Renderer/app | Before | After |
+|---|---|---:|---:|
+| wayland | auto/empty | 60.4 / 16.42 / 20.07 / 23.49 | 60.4 / 16.40 / 19.89 / 20.70 |
+| x11 | auto/empty | 59.7 / 16.75 / 17.03 / 17.28 | 59.2 / 16.76 / 19.65 / 20.56 |
+| wayland | vulkan/empty | 60.3 / 16.44 / 19.99 / 21.18 | 60.3 / 16.41 / 20.19 / 22.62 |
+| wayland | gles/empty | 60.8 / 16.32 / 19.99 / 21.02 | 60.8 / 16.33 / 19.95 / 21.58 |
+| wayland | soft/empty | 62.3 / 16.05 / 19.05 / 20.10 | 62.3 / 16.05 / 18.47 / 20.04 |
+| x11 | vulkan/empty | 59.1 / 16.79 / 19.97 / 23.05 | 59.0 / 16.76 / 19.63 / 35.21 |
+| x11 | gles/empty | 58.7 / 16.82 / 21.00 / 23.66 | 58.7 / 16.79 / 21.99 / 24.50 |
+| x11 | soft/empty | 58.2 / 16.86 / 21.18 / 23.63 | 58.6 / 16.80 / 19.80 / 22.38 |
+
+On Xwayland the automatic renderer's p99 rose 15% and its longest frame
+rose 19%. Named Vulkan's longest frame rose 53% even though its p99
+fell slightly. We repeated each case four times per build, alternating
+the order. With automatic selection the median of the four p99 values
+went from 17.06 to 17.05 ms and the median of the maxima from 17.30 to
+17.21 ms. For named Vulkan those figures went from 17.10 to 17.06 ms and
+18.02 to 17.43 ms. The repeats averaged 59.7 fps to one decimal place
+in all four groups. The longer intervals in the table were intermittent.
+
+Both versions used 0.00% CPU and logged no frames during the counter's
+ten idle seconds, with and without focus on both backends. On the gallery
+data page, the animated indicators ran at 60.0 fps on Xwayland in both
+builds (CPU 15.5% to 15.3% of one core). On Wayland they ran at 61.8
+and 62.0 fps (CPU 15.0% to 14.7%). Neither ten-second gallery sample
+reported a frame over 16.7 ms.
+
+#### Executable sizes
+
+The four release apps use the same pinned fonts as before. Each includes
+3,997,992 bytes of font data. The [linker breakdown](#linked-code-and-metadata-step-926)
+isolates the effect of lazy service initialization. The totals below include
+all the other changes in M92 too.
+
+| Linux amd64 executable | Baseline bytes | Final bytes | Saved bytes |
+|---|---:|---:|---:|
+| README counter | 29,536,519 | 29,380,871 | 155,648 |
+| Counter example | 29,774,087 | 29,610,247 | 163,840 |
+| Gallery | 41,865,479 | 41,705,735 | 159,744 |
+| Animated bar | 25,878,791 | 25,710,855 | 167,936 |
+
+The bar now contains 8,687,121 bytes of code, 7,690,899 of Go function
+tables, 2,803,312 of Go types and 2,531,531 of other data in addition to
+the fonts. Compare file sizes at the same checkout path. The baseline
+column uses the original [92.1 measurements](#executable-sizes-at-the-baseline-revision).
+A second copy of the baseline built in a deeper worktree for the timing
+runs was 32–48 KiB larger. Go records source paths even in a stripped
+executable.
+
+**Optional build.** The README counter with `-tags glutter_no_material_icons`
+weighed 27,730,183 bytes. That saves another 1,650,688 bytes over the new
+default, or 1,806,336 bytes in total. The example counter and gallery need
+icons. Keep the default for those programs. [Subsetting](#native-material-icons-packaging-step-924)
+missed glyphs outside the supplied set, and [lossless compression](#lossless-font-compression-step-925)
+increased startup or first-use latency. Neither experiment changed the
+bundled files.
+
+#### Reproduce the comparison
+
+Use the [baseline commands](#linux-startup-resident-memory-and-executable-size)
+on a scale-1 display. For the original app sources with the measurement
+script already present, use `step-92.1`. Its only changes from `b38f96dd`
+were scripts and documentation. Use `step-92.7` for the final run. Keep
+the checkout path, Go toolchain, display, GPU and driver list fixed.
+On this dual-GPU laptop the shell settings were
+
+```sh
+export GOMAXPROCS=8
+export GLUTTER_VULKAN_DEVICE='Radeon 680M'
+export WLR_RENDERER=gles2
+```
+
+For each backend run the default command first, then repeat with
+`--app empty --renderer vulkan gles soft` and a separate report path.
+For an interleaved comparison, keep the four stripped programs from
+each revision in separate directories. Extract the first Go block of the
+README quick start as `counter.go`. Build it and the three package paths
+with `CGO_ENABLED=0 GOFLAGS='' GOWORK=off go build -ldflags="-s -w"`.
+Check `go version -m` on each example counter before running. The timing
+run alternated the order of the two revisions on each pair. The runner's
+`run_pair` uses a new cache directory per pair and the same one for the
+second launch. The last warm launch supplies the settled sample.
+
+<details>
+<summary>Run the two revisions in alternating order</summary>
+
+The CLI cleans up its own builds. Put the separately built executables
+in `before/` and `after/`, named `readme`, `counter`, `gallery` and `empty`
+(from `./benchmarks/ui/glutter`). Run the following from the final
+checkout on each display. Replace `wayland` with `x11` for Xwayland.
+The output is one JSON file per backend.
+
+```sh
+timeout -k 15s 20m python3 - wayland <<'PY'
+import json, os, runpy, signal, sys, tempfile
+from pathlib import Path
+
+perf = runpy.run_path("scripts/perf-linux.py")
+signal.signal(signal.SIGTERM, perf["terminate"])
+backend = sys.argv[1]
+cases = [("auto", app) for app in perf["APPS"]]
+cases += [(mode, "empty") for mode in ("vulkan", "gles", "soft")]
+results = {}
+with tempfile.TemporaryDirectory(dir=".") as scratch:
+    work = Path(scratch).resolve()
+    for folder in ("fonts", "fontconfig"):
+        (work / folder).mkdir()
+    env = perf["app_environment"](os.environ, work, backend)
+    for mode, app in cases:
+        env["GLUTTER_RENDERER"] = mode
+        rows = results[f"{mode}/{app}"] = {"before": [], "after": []}
+        for i in range(5):
+            settle = (15 if app == "empty" else 10) if i == 4 else 0.25
+            for version in (reversed(rows) if i % 2 else rows):
+                cache = work / f"{mode}-{app}-{i}-{version}"
+                exe = Path(version).resolve() / app
+                pair = perf["run_pair"](exe, app, env, cache, 15, settle)
+                rows[version].append(pair)
+                perf["same_device"](rows["before"][0][0], pair[0])
+Path(f"{backend}.json").write_text(json.dumps(results, indent=2))
+PY
+```
+
+</details>
+
+Measure the idle counter and the animated gallery separately with
+`scripts/perf.sh`. With the stripped executables named `counter` and
+`gallery` in `$bin`, run this inside the same display session, once for
+each revision and backend.
+
+```sh
+GLUTTER_BACKEND=wayland GLUTTER_RENDERER=auto PERF_BIN="$bin" \
+    PERF_RUNS=1 PERF_SECONDS=10 PERF_TAGS='' \
+    timeout -k 10s 3m scripts/perf.sh --inner
+```
+
+#### Compatibility checks
+
+The README, counter with its add icon, gallery and multiwindow captures
+matched the baseline byte for byte on both backends. The tagged README
+matched its default build. For the fallback checks, run the counter with
+`GLUTTER_RENDERER=auto` and `VK_DRIVER_FILES=/nonexistent/icd.json` in
+the child process. The renderer log selected accelerated GLES. Adding
+`GLUTTER_EGL_LIBRARY=/nonexistent/libEGL.so.1` selected MIT-SHM on X11
+and shared memory on Wayland. Both fallback captures matched the
+corresponding baseline. For the multiwindow check use a debug build of
+`examples/multiwindow` with `GLUTTER_DEV_OPEN=window,dialog`. Capture
+the Wayland output with `grim` after moving the two windows apart.
+
+The pattern `ExampleDrawsItsFirstFrame` selects the counter, Cupertino
+and gallery launch suites with these subtest filters. The browser test
+covers Chromium and Firefox. The Android test covers API 26 and 37.
+
+```sh
+apps='^(counter|cupertino|gallery)$'
+timeout -k 15s 35m go test -p 1 -timeout 30m -tags 'glutter_browser debug_mode' \
+    -run "ExampleDrawsItsFirstFrame/$apps" ./examples
+timeout -k 15s 35m go test -p 1 -timeout 30m -tags 'glutter_android debug_mode' \
+    -run "ExampleDrawsItsFirstFrame/.*/$apps" ./internal/androidtest
+(ulimit -c 1
+ timeout -k 15s 35m go test -p 1 -timeout 30m -tags 'glutter_wine debug_mode' \
+     -run "ExampleDrawsItsFirstFrame/$apps" ./examples)
+```
+
+#### Mac handoff for 93.1
+
+Use `b38f96dd` and `step-92.7` with the same Go version, checkout path,
+architecture and release flags. Measure the README app, counter, gallery
+and animated bar. Record the executable and bundle sizes separately. Run
+`scripts/perf-macos.sh -m -t counter,gallery -n 5 -S 10s` for the counter and gallery. Label
+Metal, software, iOS Simulator and device results separately. Record the
+first presentation, settled RSS and the first frame that displays a late
+icon. Repeat the README case with `-tags glutter_no_material_icons`.
+
+| Shared files | Test pattern for each applicable platform | Expected result |
+|---|---|---|
+| `material/fonts/{fonts,icons_default,icons_omitted}.go`, `material/icons*_test.go`, `docs/consumer_test.go` | `IconsRenderFrom\|AnotherModuleBuildsWithGlutter` | The default app draws the same plus from its name and a runtime code point offline. The tagged README app omits the OTF. A tagged app can still load it explicitly. |
+| `internal/text/fonts_test.go`, `material/fonts/fonts_test.go`, unchanged Cupertino font loader | `BundledFonts\|LastResortIsTheFirstBundledFont\|IconDrawsAGlyphOfTheFont\|TheFontIsLinkedOnlyWhenAnIconIsUsed` | Roboto fallback and text metrics match. A late Cupertino icon renders on first use. Check both windows on macOS. |
+| `painting/{binding,image_provider}.go` and `painting/http_test.go` | `HTTPClient\|NetworkImage` | No early lookup, one default lookup on demand, custom client preserved. Check a network image and SVG served from loopback. |
+| `internal/engine/engine.go` | `ExampleDrawsItsFirstFrame\|CounterDrawsItsFirstFrame\|NewWindowsHaveTheirOwnCounters` | Compare the counter and gallery to their baseline frames. Open a second macOS window and check independent input and close. |
+
+Run the shared Go tests in their packages. Use the same case names for
+the native display and Simulator coverage added in 93.1. The X11 visual
+choice, Linux audio and video callbacks and Linux/Android Vulkan loader
+changes need no Apple equivalents. The web still packages the full fonts
+separately. No font subset or compressed font format shipped.
