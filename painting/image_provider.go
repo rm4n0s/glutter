@@ -576,11 +576,12 @@ func (n *NetworkImage) LoadImage(binding *PaintingBinding, key any, decode Image
 	chunks := make(chan ImageChunkEvent, 16)
 	codecs := make(chan CodecResult, 1)
 	ctx := binding.Context()
+	client := binding.HTTPClient()
 	var codec *ui.Codec
 	// Handed to the goroutine through errors.Async (R7): the route of a failed request starts at the caller of LoadImage.
 	load := errors.Async(func() error {
 		var err error
-		codec, err = n.loadAsync(ctx, binding.HTTPClient(), chunks, decode)
+		codec, err = n.loadAsync(ctx, client, chunks, decode)
 		return err
 	})
 	go func() {

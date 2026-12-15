@@ -15,17 +15,20 @@ import (
 // the user data, the handle of the player in the table below (precedent: pulse). GStreamer calls it on a thread of its own.
 
 // handleTable maps the user data of the callback to its player. Nothing else is process-wide.
-var handleTable = struct {
+var handleTable struct {
 	sync.Mutex
 	next uintptr
 	m    map[uintptr]*player
-}{next: 1, m: map[uintptr]*player{}}
+}
 
 func addHandle(p *player) uintptr {
 	handleTable.Lock()
 	defer handleTable.Unlock()
-	h := handleTable.next
+	if handleTable.m == nil {
+		handleTable.m = make(map[uintptr]*player)
+	}
 	handleTable.next++
+	h := handleTable.next
 	handleTable.m[h] = p
 	return h
 }
@@ -54,10 +57,21 @@ type callbackSet struct {
 	sourceSetup uintptr // void (GstElement *playbin, GstElement *source, gpointer userdata)
 }
 
-// callbacks makes the set on first use, and returns the same one afterwards.
-var callbacks = sync.OnceValue(func() callbackSet {
-	return callbackSet{sourceSetup: dl.Callback(onSourceSetup)}
-})
+var callbackCache struct {
+	once sync.Once
+	get  func() callbackSet
+}
+
+// callbacks makes the set on first use. A package initializer would keep the
+// callback code linked even in programs that never open a video.
+func callbacks() callbackSet {
+	callbackCache.once.Do(func() {
+		callbackCache.get = sync.OnceValue(func() callbackSet {
+			return callbackSet{sourceSetup: dl.Callback(onSourceSetup)}
+		})
+	})
+	return callbackCache.get()
+}
 
 // onSourceSetup gives the source element of a URL the headers of the request: souphttpsrc's extra-headers, and its
 // user-agent for a User-Agent header.

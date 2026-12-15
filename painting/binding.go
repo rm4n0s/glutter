@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"image"
+	"sync"
 	"time"
 
 	"github.com/rm4n0s/glutter/foundation"
@@ -96,6 +97,7 @@ type PaintingBinding struct {
 	reporter      foundation.ErrorReporter
 	systemFonts   *foundation.ChangeNotifier
 	assetBundle   services.AssetBundle
+	httpOnce      sync.Once
 	httpClient    HTTPClient
 }
 
@@ -107,9 +109,6 @@ func NewPaintingBinding(ctx context.Context, sched *scheduler.SchedulerBinding, 
 	o := firstOpts(opts)
 	b := &PaintingBinding{ctx: ctx, scheduler: sched, post: o.Post, afterFunc: o.AfterFunc, imageCache: o.ImageCache,
 		errorReporter: o.ErrorReporter, reporter: o.Reporter, systemFonts: foundation.NewChangeNotifier(), assetBundle: o.AssetBundle, httpClient: o.HTTPClient}
-	if b.httpClient == nil {
-		b.httpClient = platformHTTPClient(sched.PlatformDispatcher())
-	}
 	if b.post == nil {
 		d := sched.PlatformDispatcher()
 		b.post = d.Post
@@ -154,10 +153,23 @@ func (b *PaintingBinding) AfterFunc(d time.Duration, fn func()) (stop func()) {
 // Flutter: services/asset_bundle.dart rootBundle
 func (b *PaintingBinding) AssetBundle() services.AssetBundle { return b.assetBundle }
 
-// HTTPClient is the client NetworkImage requests with.
+// HTTPClient is the client NetworkImage requests with. The binding resolves
+// its default client on first use.
 //
 // Flutter: painting/_network_image_io.dart debugNetworkImageHttpClientProvider
-func (b *PaintingBinding) HTTPClient() HTTPClient { return b.httpClient }
+func (b *PaintingBinding) HTTPClient() HTTPClient {
+	b.httpOnce.Do(func() {
+		if b.httpClient != nil {
+			return
+		}
+		var dispatcher *ui.PlatformDispatcher
+		if b.scheduler != nil {
+			dispatcher = b.scheduler.PlatformDispatcher()
+		}
+		b.httpClient = platformHTTPClient(dispatcher)
+	})
+	return b.httpClient
+}
 
 // ImageCache is the singleton cache of images that have been loaded.
 //

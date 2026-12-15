@@ -78,6 +78,19 @@ func TestTheProgramStaysSmall(t *testing.T) {
 					strings.Join(fns, ", "))
 			}
 		}},
+		{"no unused service code", func(t *testing.T) {
+			// The counter never asks for HTTP, video or PulseAudio playback.
+			// Eager initialization can make their entry points reachable again.
+			for _, symbol := range []string{
+				"github.com/rm4n0s/glutter/painting.platformHTTPClient",
+				"github.com/rm4n0s/glutter/internal/platform/linux/gst.onSourceSetup",
+				"github.com/rm4n0s/glutter/internal/platform/linux/pulse.onStreamRequest",
+			} {
+				if strings.Contains(dump.String(), " -> "+symbol+"\n") {
+					t.Errorf("the counter links unused service code: %s", symbol)
+				}
+			}
+		}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, tt.check)

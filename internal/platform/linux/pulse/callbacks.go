@@ -14,17 +14,20 @@ import (
 // on the thread of its main loop with the lock of the loop held, so what they touch is guarded by that lock.
 
 // handleTable maps the integer user data of a callback to its Go object (a *Service or a *device). Nothing else is process-wide.
-var handleTable = struct {
+var handleTable struct {
 	sync.Mutex
 	next uintptr
 	m    map[uintptr]any
-}{next: 1, m: map[uintptr]any{}}
+}
 
 func addHandle(o any) uintptr {
 	handleTable.Lock()
 	defer handleTable.Unlock()
-	h := handleTable.next
+	if handleTable.m == nil {
+		handleTable.m = make(map[uintptr]any)
+	}
 	handleTable.next++
+	h := handleTable.next
 	handleTable.m[h] = o
 	return h
 }
@@ -60,19 +63,30 @@ type callbackSet struct {
 	underflow     uintptr // void (pa_stream *s, void *userdata): the same shape as the state callback
 }
 
-// callbacks makes the set on first use, and returns the same one afterwards.
-var callbacks = sync.OnceValue(func() callbackSet {
-	return callbackSet{
-		contextState:  dl.Callback(onContextState),
-		subscribe:     dl.Callback(onSubscribe),
-		serverInfo:    dl.Callback(onServerInfo),
-		sinkInfo:      dl.Callback(onSinkInfo),
-		sourceInfo:    dl.Callback(onSourceInfo),
-		streamState:   dl.Callback(onStreamState),
-		streamRequest: dl.Callback(onStreamRequest),
-		underflow:     dl.Callback(onStreamUnderflow),
-	}
-})
+var callbackCache struct {
+	once sync.Once
+	get  func() callbackSet
+}
+
+// callbacks makes the set on first use. A package initializer would keep the
+// callback code linked even in programs that never open audio.
+func callbacks() callbackSet {
+	callbackCache.once.Do(func() {
+		callbackCache.get = sync.OnceValue(func() callbackSet {
+			return callbackSet{
+				contextState:  dl.Callback(onContextState),
+				subscribe:     dl.Callback(onSubscribe),
+				serverInfo:    dl.Callback(onServerInfo),
+				sinkInfo:      dl.Callback(onSinkInfo),
+				sourceInfo:    dl.Callback(onSourceInfo),
+				streamState:   dl.Callback(onStreamState),
+				streamRequest: dl.Callback(onStreamRequest),
+				underflow:     dl.Callback(onStreamUnderflow),
+			}
+		})
+	})
+	return callbackCache.get()
+}
 
 // guard stops a panic of a handler from unwinding through the C frames of libpulse's thread: it is logged instead.
 func guard(what string) {

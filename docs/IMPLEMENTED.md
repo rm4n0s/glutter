@@ -8684,3 +8684,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof** — Packing both startup fonts saved 2,027,520 bytes in the stripped counter. Its median warm launch went from 106.3 to 140.7 ms on Xvfb and from 320.4 to 353.0 ms on native Vulkan Wayland. Cupertino saved 139,264 bytes in the two-window app and increased the median late frame from 25.61 to 29.77 ms. The full report gives per-font sizes, allocations, memory, ranges and pixel results. [Compression measurements](PERFORMANCE.md#lossless-font-compression-step-925)
 - **Manual checks** — None.
 - **Deviations and follow-ups** — Astra reviewed the measurements and the spec. The record uses the full set of software launch timings and identifies the default native packaging behavior.
+
+## 92.6 Remove unused service code from small apps
+
+- **Branch** — `feat/step-92.6-linked-code`.
+- **Summary** — Resolve the default HTTP client when the painting binding first needs it. Prepare GStreamer and PulseAudio callbacks once on first use. Apps that never use those paths can omit their code and metadata.
+- **Main files** — `painting/{binding.go,http_test.go,image_provider.go}`, `internal/platform/linux/{gst,pulse}/callbacks.go`, `examples/program_size_test.go`, SPEC §15 and `docs/PERFORMANCE.md`.
+- **Tests** — The counter linker graph excludes the three unused entry points. Concurrent lookups check the default, custom and unavailable HTTP clients. An app rendered a network PNG and SVG, GStreamer played assets and URLs with headers, and PulseAudio and ALSA played MP3, Vorbis and Opus. No Flutter test cases ported.
+- **Checks** — Formatting, vet, lint, cgo-free build and tests, native race tests in both modes, API, error and pointer checks, WebAssembly build, vet and tests in both modes, Android amd64 and arm64 checks, Windows builds, vet, lint and Wine tests in both modes. The consumer build, audio playback and debug audio leak test passed on focused retries. The gallery's Brotli check passed in isolation after timing out under load. All byte limits and deadlines stayed unchanged.
+- **Proof** — Each stripped Linux amd64 executable saved 163,840 bytes, including the gallery and the README counter with or without Material Icons. The [linker report](PERFORMANCE.md#linked-code-and-metadata-step-926) breaks down retained code, metadata and fonts.
+- **Manual checks** — None.
+- **Deviations and follow-ups** — Astra identified a missing scheduler case during review. A binding without a dispatcher now returns the unavailable client, covered by the lookup test.

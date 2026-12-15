@@ -2810,3 +2810,76 @@ cold startup was 96.2 ms (93.1–101.0) with the original and 101.0 ms
 byte for byte. Keep the original format for Cupertino Icons. In the two-window
 app, compression saved 0.46% of the executable and increased median late
 frame time by 16%, adding 3.1–9.5 ms in the five pairs.
+
+### Linked code and metadata (step 92.6)
+
+These are Linux amd64 release builds from Go 1.27.4 with `CGO_ENABLED=0`
+and `-buildvcs=false`. Build each program with `-ldflags="-s -w"` for the
+file size, `-ldflags=-w` for `go tool nm -size -sort size`, and
+`-ldflags=-dumpdep` in a separate build for the linker graph. Use
+`go list -deps -f '{{.ImportPath}} {{.Imports}}'` for the package edges and
+`readelf -SW` for the stripped sections. The before revision is `e3666096`.
+
+| App | Before | HTTP on first use | With media callback changes | Total saved |
+|---|---:|---:|---:|---:|
+| README counter | 29,544,711 | 29,417,735 | 29,380,871 | 163,840 |
+| Counter example | 29,774,087 | 29,651,207 | 29,610,247 | 163,840 |
+| Gallery | 41,869,575 | 41,738,503 | 41,705,735 | 163,840 |
+| README counter with `glutter_no_material_icons` | 27,894,023 | 27,771,143 | 27,730,183 | 163,840 |
+
+The omission tag had already saved 1,650,688 bytes in the README app.
+Step 92.5 retained the original font files. The savings above come from
+code and linker data. Bytes in the final stripped executables are divided
+below. Other includes the remaining data, section alignment and ELF
+headers. The 32 MiB DRBG buffer reported by `nm` is zero-initialized memory
+in `.noptrbss` and has no file bytes.
+
+| App | Code | Go function tables | Go types | Embedded fonts | Other |
+|---|---:|---:|---:|---:|---:|
+| README counter | 10,201,809 | 9,237,487 | 3,368,872 | 3,997,992 | 2,574,711 |
+| Counter example | 10,288,593 | 9,348,406 | 3,401,664 | 3,997,992 | 2,573,592 |
+| Gallery | 14,910,033 | 14,578,783 | 5,450,464 | 3,997,992 | 2,768,463 |
+| README counter with `glutter_no_material_icons` | 10,201,649 | 9,237,375 | 3,368,592 | 2,352,808 | 2,569,759 |
+
+In the counter, `widgets.NewWidgetsBinding` reached `painting.platformHTTPClient`
+through `painting.NewPaintingBinding`. The interface lookup kept the engine's
+HTTP method and extra code and type information, including `net/http.(*Cookie).String`.
+Resolving the default client through `PaintingBinding.HTTPClient()` lets the
+linker drop that path when no caller uses the client. The package imports
+still include the native HTTP dependencies and their Go initializers. An app
+that requests a network image or SVG can still use the same platform client.
+
+The GStreamer and PulseAudio package initializers created function values
+that held references to their callbacks. The graph showed them reachable from
+`go:main.inittasks`, including `gst.onSourceSetup` for video URL headers and
+`pulse.onStreamRequest` for audio samples. The runtime callbacks are set up
+once when the feature needs them. In the example counter the two changes
+together removed 72,448 bytes of code, 52,643 bytes of Go function tables
+and 33,872 bytes of Go types. The largest code groups still belong to the
+Material and widget trees, the runtime, rendering and OpenType layout. The
+Material palette and Wayland protocol declarations are used by the normal
+framework and display paths.
+
+A native app rendered a PNG and an SVG served on loopback with the default
+client. The server recorded one request per asset and the captured frame
+contained both expected colors. The GStreamer asset and URL tests exercised
+the video callbacks, as did playback under Vulkan and GLES on Wayland.
+The codec example played MP3, Vorbis and Opus through PulseAudio and ALSA
+using a private audio server.
+
+`TestTheProgramStaysSmall` checks that the counter cannot reach the three
+optional entry points in the linker graph. It also checks the existing
+reflection rule and unstripped size ceiling of 42,308,002 bytes. The
+unstripped counter is 40,234,936 bytes and has about 2.07 MB of headroom.
+The existing raw, gzip and Brotli WebAssembly budgets still apply.
+
+Run the web size check without competing builds. The five-minute limit
+for each Brotli process starts after the build and gzip measurement. The
+Go race detector slows the gzip stage, so the whole test can take longer
+than five minutes. On this machine, `brotli -q 11 -c` took 170.0 seconds
+for the 61,384,017-byte gallery on a quiet system. Two copies sharing a
+physical core took 228.9 and 229.3 seconds each. All three outputs were
+identical at 7,273,968 bytes, below the 7,450,000-byte limit. Under heavier
+load one run received only 230 seconds of CPU in 296 seconds of wall time
+and hit the deadline. To repeat that check in isolation, run
+`go test -p 1 -race -timeout 30m ./examples -run '^TestTheWebProgramsStaySmall$/^gallery$' -count=1 -v`.
