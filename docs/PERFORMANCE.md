@@ -2600,3 +2600,67 @@ surface after the first has presented and then presents again on the first.
 The parent's X11 window code fails when it tries to create the second
 surface. The window stage and RSS of the
 `auto`, GLES, software and Wayland controls changed little.
+
+### Vulkan discovery (step 92.3)
+
+The comparison uses `84c83318` with the new timing hooks as the baseline.
+Each build ran five cold and warm pairs per app and backend, alternating the
+build order and keeping shader caches private. Both builds used Go 1.27.4,
+Mesa 26.2.8 and the Vulkan 1.4.363 loader. The unfiltered Wayland runs
+selected the Radeon 680M (Rembrandt). The unfiltered Xwayland runs selected
+the Radeon RX 6800M (Navi 22). Each A/B pair used the same GPU.
+
+First-frame times are median and range in milliseconds.
+
+| Backend | App | Cold before | Cold after | Warm before | Warm after |
+|---|---|---:|---:|---:|---:|
+| Wayland | `empty` | 1132.0 (1099.9–1168.7) | 584.2 (565.5–595.0) | 886.1 (877.9–942.7) | 343.3 (329.2–354.8) |
+| Wayland | `counter` | 1629.9 (1608.5–1688.0) | 1085.8 (1066.7–1107.9) | 963.1 (954.0–980.4) | 405.5 (392.3–418.7) |
+| Xwayland | `empty` | 578.8 (568.2–590.0) | 574.0 (565.4–576.5) | 348.5 (339.6–351.9) | 331.0 (313.2–342.9) |
+| Xwayland | `counter` | 1093.1 (1076.7–1121.4) | 1096.5 (1082.9–1108.4) | 415.1 (403.7–430.9) | 413.6 (399.1–430.8) |
+
+The empty app reports the following warm median stage times in milliseconds.
+A dash means the successful launch did not run extension enumeration.
+
+| Stage | Wayland before | Wayland after | Xwayland before | Xwayland after |
+|---|---:|---:|---:|---:|
+| Loader opening and binding | 0.34 | 0.34 | 0.46 | 0.34 |
+| Instance extension enumeration | 582.77 | — | 129.65 | — |
+| Instance creation | 208.62 | 243.82 | 100.08 | 223.94 |
+| Physical device enumeration | 32.35 | 33.14 | 34.32 | 31.68 |
+| Physical device properties | 0.44 | 0.47 | 0.62 | 0.48 |
+| Window surface creation | 0.01 | 0.01 | 0.01 | 0.01 |
+| Device choice and presentation checks | 0.00 | 0.01 | 0.43 | 0.39 |
+| Logical device creation and binding | 2.82 | 2.65 | 3.24 | 3.21 |
+| Pipeline cache setup | 0.33 | 0.35 | 0.31 | 0.31 |
+| Shader pipeline work | 0.10 | 0.10 | 0.10 | 0.10 |
+
+Wayland warm startup improved by 543 ms for the empty app and 558 ms for
+the counter. Instance creation took about 27–35 ms longer and the extension
+query disappeared from successful launches. On Xwayland most of the query
+time moved into instance creation and the startup ranges still overlap.
+Cold pipeline work remained about 214 ms for the empty app and 648 ms for
+the counter on Wayland, with warm pipeline work below 1 ms.
+
+The initial Wayland experiments used the Radeon 680M in every run. The table
+shows median warm first-frame time in milliseconds across five samples.
+
+| Diagnostic | Empty | Counter |
+|---|---:|---:|
+| Normal loader and caches | 881.0 | 944.8 |
+| Loader restricted to Radeon drivers in the child process | 94.0 | 167.6 |
+| One upfront extension query | 684.1 | 770.7 |
+| Extension checks during instance creation | 328.0 | 410.9 |
+| Glutter and Mesa shader caches disabled | 1103.2 | 1619.7 |
+
+`VK_LOADER_DRIVERS_SELECT=*radeon*` in the diagnostic child removed
+llvmpipe from enumeration and let the same Radeon present. The product
+keeps the normal driver list. The one-query prototype used a fixed array
+and still repeated some loader work. The retained path lets the loader
+check the byte-for-byte same extension names as it creates the instance.
+It queries extension names only when the loader reports a missing one.
+
+To repeat the normal measurements from the repository root, run
+`scripts/perf-linux.py --backend wayland --app empty counter --renderer vulkan --report discovery-wayland.json`.
+Use `--backend x11` and a fresh report filename on accelerated Xwayland.
+The JSON records the detailed Vulkan stages with `GLUTTER_FRAME_STATS=1`.

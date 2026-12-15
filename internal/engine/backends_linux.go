@@ -94,7 +94,10 @@ func newVulkanRenderer(cfg *Config, log *slog.Logger) renderer {
 		pipelines = c
 	}
 	return explicit.NewRenderer(func(h gpu.SurfaceHandle) (explicit.Device, error) {
-		return vulkan.Open(vulkan.Options{Logger: log, Getenv: getenv, AllowCPU: cfg.rendererNamed, Surface: h, PipelineCache: pipelines})
+		return vulkan.Open(vulkan.Options{
+			Logger: log, LogStartup: getenv(FrameStatsEnv) == "1", Getenv: getenv,
+			AllowCPU: cfg.rendererNamed, Surface: h, PipelineCache: pipelines,
+		})
 	}, opts)
 }
 

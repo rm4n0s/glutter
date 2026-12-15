@@ -20,6 +20,8 @@ type Options struct {
 	// Logger gets the log of the backend, and the messages of the validation layer;
 	// slog.Default() when nil.
 	Logger *slog.Logger
+	// LogStartup reports discovery timings to Logger.
+	LogStartup bool
 	// Getenv reads the environment (GLUTTER_VULKAN_LIBRARY, GLUTTER_VULKAN_DEVICE,
 	// GLUTTER_VULKAN_VALIDATION); os.Getenv when nil.
 	Getenv func(string) string
@@ -129,7 +131,13 @@ func Open(o Options) (*Device, error) {
 	if log == nil {
 		log = slog.Default()
 	}
+	var trace startupTrace
+	if o.LogStartup {
+		trace.log = log
+	}
+	stage := trace.start()
 	f, err := loadLibrary(getenv)
+	trace.finish("Vulkan loader", stage)
 	if err != nil {
 		return nil, err
 	}
@@ -142,11 +150,11 @@ func Open(o Options) (*Device, error) {
 	inst, err := newInstance(f, instanceOptions{
 		Validation: o.Validation || getenv(validationEnvVar) == "1",
 		Extensions: extensions, Logger: log,
-	})
+	}, trace)
 	if err != nil {
 		return nil, err
 	}
-	d, err := openDevice(inst, chooseOpts{Selector: getenv(deviceEnvVar), AllowCPU: o.AllowCPU, DenyKnownBad: o.DenyKnownBad}, o.Surface, log, o.PipelineCache)
+	d, err := openDevice(inst, chooseOpts{Selector: getenv(deviceEnvVar), AllowCPU: o.AllowCPU, DenyKnownBad: o.DenyKnownBad}, o.Surface, log, o.PipelineCache, trace)
 	if err != nil {
 		inst.destroy()
 		return nil, err
@@ -157,10 +165,10 @@ func Open(o Options) (*Device, error) {
 
 // openDevice chooses a physical device and makes the logical one. With a surface, the
 // device must be able to present to it.
-func openDevice(inst *instance, opts chooseOpts, h gpu.SurfaceHandle, log *slog.Logger, store PipelineCache) (*Device, error) {
+func openDevice(inst *instance, opts chooseOpts, h gpu.SurfaceHandle, log *slog.Logger, store PipelineCache, trace startupTrace) (*Device, error) {
 	a := &arena{}
 	defer a.free()
-	handles, infos, err := inst.physicalDevices(a)
+	handles, infos, err := inst.physicalDevices(a, trace)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +182,9 @@ func openDevice(inst *instance, opts chooseOpts, h gpu.SurfaceHandle, log *slog.
 		if _, _, err := chooseDevice(infos, pre); err != nil {
 			return nil, err
 		}
+		stage := trace.start()
 		surf, err := inst.createSurface(h)
+		trace.finish("Vulkan surface", stage)
 		if err != nil {
 			return nil, err
 		}
@@ -192,7 +202,9 @@ func openDevice(inst *instance, opts chooseOpts, h gpu.SurfaceHandle, log *slog.
 			return r == resultSuccess && u32(out) != 0
 		}
 	}
+	stage := trace.start()
 	index, family, err := chooseDevice(infos, opts)
+	trace.finish("Vulkan device choice and presentation checks", stage)
 	if err != nil {
 		return nil, err
 	}
@@ -206,12 +218,15 @@ func openDevice(inst *instance, opts chooseOpts, h gpu.SurfaceHandle, log *slog.
 	d := &Device{inst: inst, f: f, log: log, phys: handles[index], family: uint32(family), info: info,
 		limits: explicit.DefaultLimits(), arena: &arena{}, last: -1,
 		modules: map[moduleKey]shaderModuleH{}, live: map[any]func(){}, surfaces: map[gpu.SurfaceHandle]*surface{}}
+	stage = trace.start()
+	err = d.createDevice(a, h.Kind != gpu.SurfaceKindUnspecified)
+	trace.finish("Vulkan logical device", stage)
+	if err != nil {
+		return nil, err
+	}
 	if first != nil {
 		d.surfaces[h] = first
 		first = nil // the device owns it now
-	}
-	if err := d.createDevice(a, h.Kind != gpu.SurfaceKindUnspecified); err != nil {
-		return nil, err
 	}
 	out := a.out()
 	f.getDeviceQueue(d.dev, d.family, 0, out)
@@ -230,7 +245,9 @@ func openDevice(inst *instance, opts chooseOpts, h gpu.SurfaceHandle, log *slog.
 		d.Close() //nolint:errcheck // the error that matters is the one being returned
 		return nil, err
 	}
+	stage = trace.start()
 	d.initPipelineCache(store)
+	trace.finish("Vulkan pipeline cache", stage)
 	log.Info("Vulkan device", "device", d.Description(), "api", versionString(info.APIVersion), "queue_family", family)
 	return d, nil
 }
@@ -288,22 +305,28 @@ func setFeatures2Bool(f *physicalDeviceFeatures2, index int) { f.features[index*
 func (d *Device) Features() explicit.Features { return explicit.WithCoreFeatures(d.features) }
 
 // physicalDevices lists the physical devices with what the choice needs to know.
-func (i *instance) physicalDevices(a *arena) ([]physicalDeviceH, []physicalInfo, error) {
+func (i *instance) physicalDevices(a *arena, trace startupTrace) ([]physicalDeviceH, []physicalInfo, error) {
 	f := i.f
+	stage := trace.start()
 	count := a.out()
 	if err := check("vkEnumeratePhysicalDevices", f.enumeratePhysicalDevices(i.handle, count, 0)); err != nil {
+		trace.finish("Vulkan physical device enumeration", stage)
 		return nil, nil, err
 	}
 	n := int(u32(count))
 	list := a.alloc(uintptr(n)*8, 8)
-	if r := f.enumeratePhysicalDevices(i.handle, count, list); r != resultSuccess && r != resultIncomplete {
+	r := f.enumeratePhysicalDevices(i.handle, count, list)
+	trace.finish("Vulkan physical device enumeration", stage)
+	if r != resultSuccess && r != resultIncomplete {
 		return nil, nil, vkError("vkEnumeratePhysicalDevices", r)
 	}
 	handles := readSlice[physicalDeviceH](list, int(u32(count)))
 	infos := make([]physicalInfo, len(handles))
+	stage = trace.start()
 	for idx, h := range handles {
 		infos[idx], _ = i.describe(a, idx, h)
 	}
+	trace.finish("Vulkan physical device properties", stage)
 	return handles, infos, nil
 }
 

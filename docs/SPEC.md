@@ -905,6 +905,18 @@ type Swapchain interface {
 
 **Errors**: `VulkanLoadFailed`, `VulkanUnsupported`, `VulkanNoDevice`, `VulkanSurfaceFailed`, `VulkanSwapchainFailed`, `VulkanDeviceLost`, `GPUOutOfMemory`. With `auto`, the ones that happen before the first frame is presented make the engine use GLES (§9.6).
 
+**Decided in step 92.3.** The system loader checks the requested instance
+extensions in `vkCreateInstance`. If the loader reports a missing extension,
+Glutter enumerates the extensions and names an unsupported request in
+`VulkanUnsupported`. The validation layer check and debug messenger follow the
+rules above. The instance owns the first surface until logical device creation
+succeeds, so a failed creation releases the surface before the instance is
+destroyed. `GLUTTER_FRAME_STATS=1` reports loader opening, instance creation,
+extension enumeration when needed, physical device enumeration and properties,
+surface creation and presentation checks, logical device creation and pipeline
+cache setup. The first-frame shader timing in §9.7 measures pipeline work
+separately.
+
 ### 9.5 WebGPU backend (`internal/gpu/webgpu`)
 
 - `navigator.gpu` through `syscall/js`. `requestAdapter()` and `requestDevice()` with the default limits (they are the design limits of §9.3, so no limit or feature is requested). Both are awaited at startup, before the platform installs its event listeners (§23.3).

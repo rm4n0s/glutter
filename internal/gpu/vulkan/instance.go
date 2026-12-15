@@ -138,7 +138,7 @@ func hasLayer(f *vkFuncs, a *arena, name string) (bool, error) {
 // version it asks for is the loader's, at most 1.3. With validation it enables the
 // layer and the debug messenger. It fails with VulkanUnsupported when the loader has
 // only Vulkan 1.0, or lacks the validation layer or an extension asked for.
-func newInstance(f *vkFuncs, o instanceOptions) (*instance, error) {
+func newInstance(f *vkFuncs, o instanceOptions, trace startupTrace) (*instance, error) {
 	a := &arena{}
 	defer a.free()
 	version := uint32(0x00400000) // Vulkan 1.0, when the loader has no vkEnumerateInstanceVersion
@@ -157,10 +157,6 @@ func newInstance(f *vkFuncs, o instanceOptions) (*instance, error) {
 
 	extensions := append([]string(nil), o.Extensions...)
 	var layers []string
-	available, err := instanceExtensions(f, a)
-	if err != nil {
-		return nil, err
-	}
 	if o.Validation {
 		ok, err := hasLayer(f, a, validationLayerName)
 		if err != nil {
@@ -173,11 +169,6 @@ func newInstance(f *vkFuncs, o instanceOptions) (*instance, error) {
 		layers = append(layers, validationLayerName)
 		extensions = append(extensions, debugUtilsExtension)
 	}
-	for _, e := range extensions {
-		if !contains(available, e) && (e != debugUtilsExtension || !o.Validation) {
-			return nil, errors.New(tagVulkanUnsupported, "the Vulkan instance lacks an extension that Glutter needs", "extension", e)
-		}
-	}
 
 	app := put(a, applicationInfo{sType: sTypeApplicationInfo, pApplicationName: a.cstring("Glutter"), pEngineName: a.cstring("Glutter"), apiVersion: version})
 	info := put(a, instanceCreateInfo{
@@ -186,7 +177,25 @@ func newInstance(f *vkFuncs, o instanceOptions) (*instance, error) {
 		enabledExtensionCount: uint32(len(extensions)), ppEnabledExtensionNames: a.cstrings(extensions),
 	})
 	out := a.out()
-	if err := check("vkCreateInstance", f.createInstance(info, 0, out)); err != nil {
+	stage := trace.start()
+	result := f.createInstance(info, 0, out)
+	trace.finish("Vulkan instance creation", stage)
+	// The loader checks the extensions while creating the instance. Enumerate them
+	// only if it rejects an extension, so the error can name the missing one.
+	if result == resultErrorExtNotPres {
+		stage = trace.start()
+		available, err := instanceExtensions(f, a)
+		trace.finish("Vulkan instance extensions", stage)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range extensions {
+			if !contains(available, e) && (e != debugUtilsExtension || !o.Validation) {
+				return nil, errors.New(tagVulkanUnsupported, "the Vulkan instance lacks an extension that Glutter needs", "extension", e)
+			}
+		}
+	}
+	if err := check("vkCreateInstance", result); err != nil {
 		return nil, err
 	}
 	log := o.Logger

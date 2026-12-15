@@ -72,7 +72,8 @@ func newVulkanRenderer(cfg *Config, log *slog.Logger) renderer {
 			return nil, err
 		}
 		return vulkan.Open(vulkan.Options{
-			Logger: log, Getenv: getenv, AllowCPU: cfg.rendererNamed, DenyKnownBad: !cfg.rendererNamed, Surface: h,
+			Logger: log, LogStartup: getenv(FrameStatsEnv) == "1", Getenv: getenv,
+			AllowCPU: cfg.rendererNamed, DenyKnownBad: !cfg.rendererNamed, Surface: h,
 		})
 	}, opts)
 }
