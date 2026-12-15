@@ -2699,3 +2699,114 @@ The supported choices are the full font and explicit omission. Use the full
 font for apps with unknown coverage. Web builds continue to ship the pinned
 font asset beside `app.wasm`. The source font and its license are the same in
 both native build configurations. See the [build command](GUIDE.md#build-a-native-app-without-bundled-material-icons).
+
+### Lossless font compression (step 92.5)
+
+The experiments used Go 1.27.4's `compress/zlib` at `BestCompression` on the
+three pinned fonts separately. Two runs produced the same bytes. Each decoded
+font matched its pinned source. Each candidate used `go build -overlay` to
+substitute the packed data for the `go:embed` input and to decode it in the
+font accessor. The decoder read into a buffer sized to the original file and
+checked the stream's checksum and length. The two startup fonts each kept
+one decoded buffer for registration. The Cupertino prototype decoded on first
+use and let the existing font collection own the retained copy.
+
+| Font | Original bytes | Packed bytes |
+|---|---:|---:|
+| Roboto Variable | 2,352,808 | 1,397,780 |
+| Material Icons | 1,645,184 | 562,021 |
+| Cupertino Icons | 257,628 | 116,711 |
+
+Stripped Linux amd64 executable sizes, including decoder code and metadata.
+The builds used `CGO_ENABLED=0`, `-buildvcs=false` and `-ldflags="-s -w"` on
+the parent of this step, `b1923db5`.
+
+| App | Packed font | Original executable bytes | Candidate bytes | Saved bytes |
+|---|---|---:|---:|---:|
+| README counter | Roboto | 29,544,711 | 28,590,343 | 954,368 |
+| README counter | Material Icons | 29,544,711 | 28,463,367 | 1,081,344 |
+| README counter | Roboto and Material Icons | 29,544,711 | 27,504,903 | 2,039,808 |
+| README counter with `glutter_no_material_icons` | Roboto | 27,894,023 | 26,943,751 | 950,272 |
+| Counter example | Roboto and Material Icons | 29,774,087 | 27,746,567 | 2,027,520 |
+| Cupertino link fixture with an icon | Cupertino Icons | 8,089,863 | 7,954,695 | 135,168 |
+| Cupertino link fixture without an icon | Cupertino Icons | 7,831,815 | 7,831,815 | 0 |
+
+The reduced README build was the same size with both fonts packed as with
+only Roboto packed. An executable scan confirmed that it held the packed
+Roboto and omitted the packed Material Icons. The fixture without a Cupertino
+icon had neither the original nor the packed Cupertino font bytes.
+
+On Xvfb with the software renderer, the runs used `GOMAXPROCS=8` and the
+startup runner's private caches. Launch timings and peak RSS are medians and
+ranges from five cold and warm pairs per row. The settled values are medians
+from two warm samples taken ten seconds after first presentation. The four
+settled values give total, anonymous, file-backed and shared RSS in MiB.
+
+| App and fonts | Cold ms (range) | Warm ms (range) | Warm peak MiB (range) | Settled MiB | First-frame Go heap MiB |
+|---|---:|---:|---:|---:|---:|
+| README, original | 93.7 (92.4–98.4) | 92.6 (90.2–94.1) | 56.7 (56.4–56.9) | 56.8 / 23.9 / 29.2 / 3.7 | 9 |
+| README, packed Roboto | 117.9 (112.0–124.5) | 117.3 (114.7–119.0) | 61.6 (61.4–61.8) | 61.7 / 27.8 / 30.3 / 3.7 | 11 |
+| README, packed Material Icons | 102.5 (98.1–110.9) | 103.8 (100.0–106.8) | 58.3 (58.2–58.9) | 58.6 / 25.8 / 29.1 / 3.7 | 11 |
+| README, both packed | 125.1 (124.3–126.0) | 126.9 (122.6–129.6) | 62.4 (62.2–62.7) | 62.5 / 29.0 / 29.9 / 3.7 | 13 |
+| README without Material Icons, original | 92.3 (87.9–95.5) | 91.6 (87.8–95.5) | 55.2 (53.9–55.6) | 45.3 / 23.3 / 18.3 / 3.7 | 9 |
+| README without Material Icons, packed Roboto | 116.7 (116.1–118.5) | 116.0 (113.7–119.7) | 57.8 (57.3–59.8) | 58.6 / 25.5 / 29.5 / 3.7 | 11 |
+| README without Material Icons, both packed | 116.0 (112.1–118.2) | 115.4 (111.5–120.0) | 59.3 (57.4–59.8) | 58.4 / 25.5 / 29.3 / 3.7 | 11 |
+| Counter, original | 108.0 (100.8–116.2) | 106.3 (99.6–115.3) | 52.7 (52.0–53.3) | 53.1 / 21.1 / 29.7 / 2.3 | 9 |
+| Counter, both packed | 137.0 (134.0–140.7) | 140.7 (133.5–147.7) | 57.6 (57.4–58.3) | 57.7 / 25.5 / 29.9 / 2.3 | 13 |
+
+Across the cold and warm software launches of the README counter, inflating
+Roboto took 23.8–29.1 ms and inflating Material Icons took 9.4–12.4 ms.
+Across 100 isolated decodes per font, Roboto allocated 2,988,547 bytes in
+2,406 allocations per decode and Material Icons allocated 1,758,081 bytes in
+454 allocations. The respective retained font buffers are 2,352,808 and
+1,645,184 bytes. Their parsed tables refer into those buffers. The
+uncompressed build uses file-backed font bytes for those tables.
+
+Native Wayland with the Radeon 680M (RADV, Mesa 26.2.8) used headless Sway
+with its GLES2 compositor renderer and ordinary Vulkan driver discovery.
+The paired runs used the same device throughout. The memory columns use the
+same sampling as the software runs.
+
+| App and fonts | Cold ms (range) | Warm ms (range) | Warm peak MiB (range) | Settled MiB | First-frame Go heap MiB |
+|---|---:|---:|---:|---:|---:|
+| README, original | 626.1 (608.9–729.4) | 311.1 (290.1–327.0) | 132.4 (132.1–133.0) | 79.1 / 16.8 / 62.3 / 0.0 | 2 |
+| README, both packed | 665.6 (651.0–689.1) | 344.7 (338.1–357.6) | 138.1 (137.6–138.4) | 84.9 / 21.9 / 63.0 / 0.0 | 7 |
+| Counter, original | 863.2 (859.3–875.0) | 320.4 (310.7–326.1) | 134.2 (133.9–134.6) | 81.7 / 18.9 / 62.8 / 0.0 | 4 |
+| Counter, both packed | 913.2 (889.0–921.5) | 353.0 (347.6–362.6) | 139.2 (138.6–139.9) | 86.4 / 23.2 / 63.2 / 0.0 | 8 |
+
+Keep the two startup fonts in their original form. On software, the README
+counter's warm launch took 12% longer with only Material Icons packed and
+27% longer with only Roboto packed. Compressing both increased median warm
+startup on Vulkan Wayland by 11% for the README and 10% for the counter
+example. It added around 5 MiB to the warm peak on both renderers. The
+reduced build also incurred Roboto's full decoding delay. Software captures
+of the example counter's first frame matched byte for byte.
+
+A two-window variant of `examples/multiwindow` added a Cupertino heart to
+its already visible first window, then opened a second window with the same
+icon. It ran five times per build on Xvfb, alternating the order. The late
+frame time starts at the state change and ends at the post-frame callback.
+Peak and settled RSS were sampled ten seconds after a collection following
+the second window's first frame. The packed executable was 139,264 bytes
+smaller (30,220,551 to 30,081,287).
+
+| Cupertino Icons | Late frame ms (range) | Peak RSS MiB (range) | Settled MiB | Go heap after GC MiB |
+|---|---:|---:|---:|---:|
+| Original | 25.61 (23.99–26.39) | 51.03 (50.22–53.59) | 50.02 / 17.39 / 30.12 / 2.51 | 5.41 |
+| Packed | 29.77 (28.00–33.94) | 51.20 (50.49–52.38) | 49.86 / 17.56 / 29.98 / 2.51 | 5.41 |
+
+The packed build inflated once across the two windows in every run, in
+2.04–2.94 ms. The frame that first used it allocated about 349 KB and 245
+objects more than the original, using the median process-wide deltas. The
+isolated benchmark averaged 349,064 bytes in 237 allocations per decode.
+The extra decode buffer became collectible after registration. Both builds
+kept one collection copy of the 257,628-byte font. Settled RSS ranges overlapped.
+
+A README counter variant that showed a heart in its first frame saved
+135,168 bytes with compression. In five more software cold and warm pairs,
+cold startup was 96.2 ms (93.1–101.0) with the original and 101.0 ms
+(96.3–104.9) with compression. Warm startup was 100.5 ms (96.2–103.8) and
+101.7 ms (99.7–105.3) respectively. Captures of the first frame matched
+byte for byte. Keep the original format for Cupertino Icons. In the two-window
+app, compression saved 0.46% of the executable and increased median late
+frame time by 16%, adding 3.1–9.5 ms in the five pairs.

@@ -8673,3 +8673,14 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof** — The README executable saved 1,650,688 bytes, with identical first-frame PNGs. The deterministic seven-glyph counter subset saved 1,642,496 bytes and matched the full font for the plus sign, platform-specific RTL back controls, a later route and a dialog. A code point outside the set lost its icon. The [packaging report](PERFORMANCE.md#native-material-icons-packaging-step-924) records exact sizes and coverage.
 - **Manual checks** — None.
 - **Deviations and follow-ups** — A complete app glyph set is required for subsetting. The supported build choices are full font and omission. Astra found a tagged-test coverage gap and verified the split between automatic registration and explicit loading.
+
+## 92.5 Measure lossless compression of embedded fonts
+
+- **Branch** — `feat/step-92.5-font-compression`.
+- **Summary** — Measure zlib compression for the three pinned fonts using release builds with ordinary native settings and the Material Icons omission tag. Keep the original font files in native executables. The savings came with startup and first-use costs.
+- **Main files** — SPEC §10 and `docs/PERFORMANCE.md`.
+- **Tests** — The prototypes reproduced the pinned bytes and passed repeatability, malformed and truncated stream, checksum, length and concurrent decoding checks. Packed and original builds passed the relevant icon and text goldens, and the counter and first-frame Cupertino captures matched byte for byte. Binary scans verified conditional linking and the web font packaging test verified the separate original assets. No Flutter test cases ported.
+- **Checks** — Formatting for tracked Go files, vet, lint, cgo-free build and tests, native race tests in both modes, API, error and pointer checks, WebAssembly build, vet and tests in both modes, Android amd64 and arm64 checks, Windows builds, vet, lint and Wine tests in both modes.
+- **Proof** — Packing both startup fonts saved 2,027,520 bytes in the stripped counter. Its median warm launch went from 106.3 to 140.7 ms on Xvfb and from 320.4 to 353.0 ms on native Vulkan Wayland. Cupertino saved 139,264 bytes in the two-window app and increased the median late frame from 25.61 to 29.77 ms. The full report gives per-font sizes, allocations, memory, ranges and pixel results. [Compression measurements](PERFORMANCE.md#lossless-font-compression-step-925)
+- **Manual checks** — None.
+- **Deviations and follow-ups** — Astra reviewed the measurements and the spec. The record uses the full set of software launch timings and identifies the default native packaging behavior.
