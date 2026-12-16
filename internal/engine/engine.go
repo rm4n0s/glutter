@@ -753,10 +753,16 @@ func (h *handler) SetWindowHidden(view ui.ViewID, hidden bool) {
 	if !ok || w.hidden == hidden {
 		return
 	}
+	// AppKit can report lifecycle changes during SetHidden. Listeners must see
+	// the new state and may themselves change it or close the window.
+	w.hidden = hidden
 	if !w.SetHidden(hidden) {
+		w.hidden = !hidden
 		return
 	}
-	w.hidden = hidden
+	if h.windows[view] != w || w.hidden != hidden {
+		return
+	}
 	if !hidden {
 		if h.r != nil {
 			h.r.Invalidate(w.NativeSurface())

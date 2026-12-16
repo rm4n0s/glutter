@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rm4n0s/glutter/internal/platform"
 	"github.com/rm4n0s/glutter/internal/platform/fake"
 	"github.com/rm4n0s/glutter/ui"
 )
@@ -88,6 +89,60 @@ func TestAPlatformThatReportsTheLifecycleKeepsIt(t *testing.T) {
 	e.h.input.flush()
 	if state := e.d.AppLifecycleState(); state != ui.AppLifecycleStateResumed {
 		t.Errorf("lifecycle %v, want the platform's Resumed", state)
+	}
+}
+
+type visibilityCallbackWindow struct {
+	platform.Window
+	onHidden func(bool)
+}
+
+func (w visibilityCallbackWindow) SetHidden(hidden bool) bool {
+	if !w.Window.SetHidden(hidden) {
+		return false
+	}
+	w.onHidden(hidden)
+	return true
+}
+
+func TestHiddenWindowLifecycleListenerCanReverseVisibility(t *testing.T) {
+	for _, initialHidden := range []bool{false, true} {
+		name := "show again during hide"
+		if initialHidden {
+			name = "hide again during show"
+		}
+		t.Run(name, func(t *testing.T) {
+			e := newWindowsEngine(t)
+			view := ui.ImplicitViewID
+			state := func(hidden bool) ui.AppLifecycleState {
+				if hidden {
+					return ui.AppLifecycleStateHidden
+				}
+				return ui.AppLifecycleStateInactive
+			}
+			e.d.SetWindowHidden(view, initialHidden)
+			e.h.OnLifecycle(state(initialHidden))
+			w := e.h.windows[view]
+			w.Window = visibilityCallbackWindow{Window: w.Window, onHidden: func(hidden bool) { e.h.OnLifecycle(state(hidden)) }}
+			e.d.OnAppLifecycleStateChanged = func(next ui.AppLifecycleState) {
+				if next == state(!initialHidden) {
+					if e.d.WindowHidden(view) == initialHidden {
+						t.Error("the lifecycle listener saw the previous visibility")
+					}
+					e.d.SetWindowHidden(view, initialHidden)
+				}
+			}
+			e.d.SetWindowHidden(view, !initialHidden)
+			if got := e.d.WindowHidden(view); got != initialHidden {
+				t.Errorf("the engine reports hidden=%v, want %v", got, initialHidden)
+			}
+			if got := e.p.Windows()[0].Hidden(); got != initialHidden {
+				t.Errorf("the native window reports hidden=%v, want %v", got, initialHidden)
+			}
+			if got := e.d.AppLifecycleState(); got != state(initialHidden) {
+				t.Errorf("the lifecycle is %v, want %v", got, state(initialHidden))
+			}
+		})
 	}
 }
 

@@ -181,8 +181,8 @@ func (d *PlatformDispatcher) SetWindowHidden(id ViewID, hidden bool) {
 
 // WindowHidden is whether the host took the window of the view off the screen
 // because the app asked for it (SetWindowHidden). It is false for a view that
-// does not exist, and on a platform that cannot hide a window (Android, the
-// web), whatever the app asked for: there the platform goes on giving frames.
+// does not exist, and on Android, iOS and the web, which keep giving frames
+// after a hide request.
 //
 // Flutter: no counterpart
 func (d *PlatformDispatcher) WindowHidden(id ViewID) bool {

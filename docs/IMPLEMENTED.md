@@ -8718,3 +8718,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof** — None.
 - **Manual checks** — Results are recorded under 52.1 in `docs/MANUAL-CHECKS.md`.
 - **Deviations and follow-ups** — None.
+
+## 66.1 An app in the tray on macOS and in the iOS Simulator
+
+- **Date** — 2026-12-16
+- **Branch** — `feat/step-66.1-hidden-tray-apple`
+- **Summary** — The engine knows the new visibility before AppKit reports a lifecycle change, so the framework can schedule a build for pending updates. A lifecycle listener can reverse the window visibility during that callback. On iOS, the scene window remains visible when asked to hide, so it continues to receive frames. Both Apple runners use the shared tray reproduction.
+- **Main files** — `internal/engine/engine.go`, `internal/platform/ios/window_ios.go`, `examples/hiddentray_macos_test.go`, `internal/iostest/hiddentray_test.go`.
+- **Tests** — The macOS display and iPhone Simulator tests both reported `built no` before the fixes and `built yes` afterward. `TestHiddenWindowLifecycleListenerCanReverseVisibility` covers synchronous lifecycle callbacks in both directions. No Flutter test cases apply.
+- **Checks** — The focused macOS display and Simulator tests passed. The focused scheduler, widgets, engine, issues and gluttertest race tests passed in both modes.
+- **Proof** — None.
+- **Manual checks** — Results are recorded under 65.1 in `docs/MANUAL-CHECKS.md`.
+- **Deviations and follow-ups** — UIKit retains control of the iOS scene lifecycle (SPEC §8.7 and §30.8).

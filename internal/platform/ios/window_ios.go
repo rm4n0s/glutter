@@ -45,9 +45,8 @@ type window struct {
 	pacer  loop.LinkPacer
 	pool   *darwin.SurfacePool
 
-	// shown says the first show happened; hidden says SetHidden(true); closed says the window is gone; active says the window's scene
-	// is the active one.
-	shown, hidden, closed, active bool
+	// shown says the first show happened; closed says the window is gone; active says the window's scene is the active one.
+	shown, closed, active bool
 	// reported says metrics were given to the handler, and last is what they were.
 	reported bool
 	last     platform.ViewMetrics
@@ -191,19 +190,8 @@ func (w *window) SetSizeConstraints(_, _ ui.Size) {}
 // SetState ignores the state: an iOS window is always full.
 func (w *window) SetState(platform.WindowState) {}
 
-// SetHidden takes the window off the screen (true) or puts it back. A hidden window asks for no frame; one that was asked for is
-// drawn once the window is shown.
-func (w *window) SetHidden(hidden bool) bool {
-	if w.closed {
-		return true
-	}
-	w.hidden = hidden
-	if w.uiw != 0 && w.shown {
-		objcx.WithPool(func() { w.uiw.Send(sel("setHidden:"), hidden) })
-	}
-	w.updateLink()
-	return true
-}
+// SetHidden returns false because UIKit controls the visibility of the app's scene.
+func (w *window) SetHidden(bool) bool { return false }
 
 // SetCursor ignores the cursor: there is none until the pointer of iPadOS (step 35.4).
 func (w *window) SetCursor(platform.MouseCursor) {}
@@ -233,9 +221,9 @@ func (w *window) RequestFrame() {
 	w.updateLink()
 }
 
-// canDraw says the window can show a frame now: it is shown, not hidden, and its scene is on the screen.
+// canDraw says the window can show a frame now: it is open and shown in a foreground scene.
 func (w *window) canDraw() bool {
-	return w.shown && !w.closed && !w.hidden && w.p.foreground()
+	return w.shown && !w.closed && w.p.foreground()
 }
 
 // updateLink starts or stops the pacing as the pacer says: the display link, or the timer that stands in for it.
@@ -355,7 +343,7 @@ func (w *window) fireTick(target float64) {
 // animation shows the old layout. A frame that was wanted is drawn by it.
 func (w *window) renderNow() {
 	h := w.p.handler
-	if h == nil || w.closed || !w.shown || w.hidden {
+	if h == nil || w.closed || !w.shown {
 		return
 	}
 	w.frames.Clear()
@@ -436,7 +424,7 @@ func (w *window) activationChanged(active bool) {
 // firstShow puts the window on the screen, reports the metrics and draws the first frame (SPEC §30.4).
 func (w *window) firstShow() {
 	p := w.p
-	if p.handler == nil || w.shown || w.closed || w.hidden || w.uiw == 0 {
+	if p.handler == nil || w.shown || w.closed || w.uiw == 0 {
 		return
 	}
 	objcx.WithPool(func() {

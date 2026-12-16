@@ -455,8 +455,7 @@ func (c *RegularWindowController) IsHidden() bool { return c.hidden }
 // platform window is hidden. A hidden window still counts as open, so RunApp goes on
 // while it exists; when every window of the app is hidden the app lifecycle state
 // is AppLifecycleStateHidden, and frames and tickers stop until a window is shown.
-// Activate shows a hidden window too. A platform that cannot hide a window (the
-// web) ignores it.
+// Activate shows a hidden window too. Android, iOS and the web ignore the hide request.
 //
 // Deviation: Flutter's window controllers cannot hide a window; this is what a
 // desktop app that lives in the system tray needs (SPEC §8.7, §12.10).
@@ -635,8 +634,8 @@ func (b *WidgetsBinding) WindowingOwner() *WindowingOwner { return b.windowing }
 // everyWindowHidden is whether the app took every window it has off the screen
 // with SetHidden, and the platform did it: the app has a window, and the host
 // says of each that it is hidden. A first window whose controller was never asked
-// for cannot have been hidden, and a platform that cannot hide a window (Android,
-// the web) hides none, whatever the controllers were asked. The platform gives
+// for cannot have been hidden. Android, iOS and the web keep their windows visible
+// regardless of the controller state. The platform gives
 // such an app no frame (SPEC §13).
 func (o *WindowingOwner) everyWindowHidden() bool {
 	views := o.b.d.Views()

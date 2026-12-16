@@ -1391,7 +1391,7 @@ Answers:
 - Linux desktops: _(not yet recorded)_
 - The app: _(not yet recorded)_
 - Windows PC: _(not yet recorded)_
-- Mac (step 66.1): _(not yet recorded)_
+- Mac (step 66.1): Passed on the macOS display with a real status item (`minimized yes hidden yes built yes`). Passed in the iPhone Simulator (`minimized yes hidden no built yes`), where `SetHidden` leaves the scene visible.
 
 ## 67.6 The GPU cube on WebGL 2
 
