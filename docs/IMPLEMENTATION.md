@@ -4749,9 +4749,21 @@ The owner asked on 2026-11-10 to finish macOS and iOS support without stopping. 
 **Tests:** the layout, the strengths and durations, the rumble's calls in order over a fake, each failure's tag and route, the service (once opened, closed with the pad and the service, no force feedback, an error of opening returned untouched), the real framework loads, the device over a fake table.
 **Proof:** none. **Manual checks:** `docs/MANUAL-CHECKS.md`, 37.3 (a pad with force feedback on a Mac).
 
-### 37.4 The system's Chinese font (PingFang, `hvgl`): investigated, not done
-**Goal:** Chinese text on macOS and iOS in the system's own font.
-**Outcome (2026-11-10):** not done, and the reason is recorded so that it is a decision and not a gap that was forgotten. PingFang is in Apple's `hvgl` format, which no document in `reference/`, in the module cache or in the SPEC describes and which go-text cannot read; decoding a private Apple format from its files would be reverse engineering with no specification to port from. The only public way to get those glyphs is Core Text (`CTFontCreatePathForGlyph`, `CTFontGetAdvancesForGlyphs`), and Glutter's text layout is built on go-text's `font.Face` throughout (`shaping.HarfbuzzShaper`, `Face.GlyphDataOutline`, the glyph atlas keys): a Core Text face would need its own shaping, metrics, outline and cache path in `internal/text/layout`, a second text engine for one script. Han text already works: the fallback chain picks Hiragino Sans GB, Heiti or Songti (SPEC §29.8, `internal/text/darwinfonts/chain.go`), which look different from PingFang. If the owner wants the system face, the work is a Core Text backed run in `internal/text/layout` (the shaping of Han needs only advances and the cmap), a step of its own.
+### 37.4 The system's Chinese font on macOS and iOS
+
+**Goal** — Render Apple’s PingFang for Chinese text on macOS and iOS, including the font selected by locale and the requested weight.
+
+**Why** — The 2026-11-10 investigation found that PingFang stores its outlines in Apple’s `hvgl` table. The owner reopened the work on 2026-12-16. Core Text provides the glyph paths and bounds while the file’s standard OpenType tables supply character mapping, advances, shaping and line metrics.
+
+**Tasks**
+
+1. Resolve the file and raw face for a Core Text font. Match the collection’s name tables so named variation instances resolve to the right face. Discover iOS fonts through the available-font descriptor collection.
+2. Use Core Text to obtain the `hvgl` face’s vector paths and bounds in design units. Use the same variation values in the Core Text outline source and the shared Go shaper. Keep the existing glyph caches and the binding’s text layout and painting pipeline.
+3. Include the system’s private PingFang UI fonts in the generic fallback chain when Core Text supplies them. Choose Simplified, Taiwan Traditional, Hong Kong or Macao variants by locale. Keep the existing fallback families available when the native face lacks a character.
+
+**Tests** — Native path and bounds tests, regular and bold, Simplified and Traditional locale variants, and the Core Graphics structure layout. Draw the three locale samples with the actual Metal renderer on macOS and in the iPhone Simulator.
+
+**Proof** — None. **Manual checks** — `docs/MANUAL-CHECKS.md` section 37.4.
 
 ## M38: Fixes found by the apps on macOS (1.16.1)
 

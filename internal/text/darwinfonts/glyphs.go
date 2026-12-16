@@ -2,28 +2,19 @@ package darwinfonts
 
 import (
 	"os"
-	"slices"
 	"sync"
 
+	"github.com/rm4n0s/glutter/internal/text"
 	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font"
 	ot "github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype/tables"
 )
 
-// hasDrawableTable says that the face has a table that holds glyphs the layout can draw.
-func hasDrawableTable(ld *ot.Loader) bool {
-	for _, have := range ld.Tables() {
-		if slices.Contains(drawableTables, have.String()) {
-			return true
-		}
-	}
-	return false
-}
-
-// glyphChecker is the default Options.HasGlyph: it reads the cmap of a font once, with go-text, and
-// keeps it per file and index. A file that cannot be read or has no face at the index has no glyph.
+// glyphChecker caches each face's character map and native outline source.
 type glyphChecker struct {
 	mu    sync.Mutex
-	cmaps map[glyphKey]font.Cmap
+	faces map[glyphKey]func() glyphData
+	open  func(path, postScriptName string, upem uint16, variations []text.Variation) font.OutlineSource
 }
 
 type glyphKey struct {
@@ -31,8 +22,16 @@ type glyphKey struct {
 	index int
 }
 
-func newGlyphChecker() *glyphChecker {
-	return &glyphChecker{cmaps: map[glyphKey]font.Cmap{}}
+type glyphData struct {
+	cmap     font.Cmap
+	outlines font.OutlineSource
+	name     string
+	upem     uint16
+	axes     []tables.VariationAxisRecord
+}
+
+func newGlyphChecker(open func(path, postScriptName string, upem uint16, variations []text.Variation) font.OutlineSource) *glyphChecker {
+	return &glyphChecker{faces: map[glyphKey]func() glyphData{}, open: open}
 }
 
 // hasGlyph says whether the face at index of the file has a glyph for r.
@@ -44,21 +43,24 @@ func (c *glyphChecker) hasGlyph(path string, index int, r rune) bool {
 // covers is hasGlyph that also says whether it could tell: known is false for a file that cannot be read
 // or has no face at the index, which text.Collection.Covers then reads itself and reports.
 func (c *glyphChecker) covers(path string, index int, r rune) (has, known bool) {
-	key := glyphKey{path, index}
-	c.mu.Lock()
-	cmap, ok := c.cmaps[key]
-	c.mu.Unlock()
-	if !ok {
-		cmap = readCmap(path, index)
-		c.mu.Lock()
-		c.cmaps[key] = cmap
-		c.mu.Unlock()
-	}
+	cmap := c.data(path, index).cmap
 	if cmap == nil {
 		return false, false
 	}
 	gid, found := cmap.Lookup(r)
 	return found && gid != 0, true
+}
+
+func (c *glyphChecker) data(path string, index int) glyphData {
+	key := glyphKey{path, index}
+	c.mu.Lock()
+	load := c.faces[key]
+	if load == nil {
+		load = sync.OnceValue(func() glyphData { return c.read(path, index) })
+		c.faces[key] = load
+	}
+	c.mu.Unlock()
+	return load()
 }
 
 // noGlyphs is the cmap of a face that cannot be drawn: it has no glyph for any character.
@@ -68,30 +70,71 @@ func (noGlyphs) Lookup(rune) (font.GID, bool) { return 0, false }
 
 func (noGlyphs) Iter() font.CmapIter { return nil }
 
-// drawableTables are the tables that hold glyphs which the text layout can draw: TrueType and CFF
-// outlines, COLR color glyphs and the sbix and CBDT bitmaps. The private fonts of macOS that keep
-// their glyphs in Apple's hvgl table (the interface fonts of PingFang) have none of them: go-text
-// reads them and finds every glyph empty.
-var drawableTables = []string{"glyf", "CFF ", "CFF2", "sbix", "CBDT", "COLR"}
-
-// readCmap loads the cmap of the face, nil when the file or the face cannot be read. A face that has
-// no table that holds drawable glyphs has a cmap with no characters.
-func readCmap(path string, index int) font.Cmap {
+// read loads the cmap and opens a native source for an HVGL face. A face with no drawable
+// glyphs reports an empty cmap so the matcher keeps looking for a font.
+func (c *glyphChecker) read(path string, index int) glyphData {
 	file, err := os.Open(path)
 	if err != nil {
-		return nil
+		return glyphData{}
 	}
 	defer func() { _ = file.Close() }() // the cmap is in memory; a failed close of a read-only file loses nothing
 	loaders, err := ot.NewLoaders(file)
 	if err != nil || index < 0 || index >= len(loaders) {
-		return nil
+		return glyphData{}
 	}
-	if !hasDrawableTable(loaders[index]) {
-		return noGlyphs{}
+	ld := loaders[index]
+	regular := font.HasDrawableGlyphTable(ld)
+	hvgl := ld.HasTable(ot.MustNewTag("hvgl"))
+	native := c.open != nil && hvgl
+	if !regular && !native {
+		return glyphData{cmap: noGlyphs{}}
 	}
-	ft, err := font.NewFont(loaders[index])
+	ft, err := font.NewFont(ld)
 	if err != nil {
-		return nil
+		return glyphData{}
 	}
-	return ft.Cmap
+	data := glyphData{cmap: ft.Cmap, upem: ft.Upem()}
+	if native {
+		// OpenType name ID 6 is the PostScript name. The native outline source
+		// must refer to this exact face so its glyph IDs match the shaper's.
+		raw, _ := ld.RawTable(ot.MustNewTag("name"))
+		names, _, _ := tables.ParseName(raw)
+		if name := names.Name(6); name != "" {
+			data.name = name
+			data.outlines = c.open(path, name, data.upem, nil)
+			if raw, err := ld.RawTable(ot.MustNewTag("fvar")); err == nil {
+				if fvar, _, err := tables.ParseFvar(raw); err == nil {
+					data.axes = fvar.Axis
+				}
+			}
+		}
+	}
+	if !regular && data.outlines == nil {
+		data.cmap = noGlyphs{}
+	}
+	return data
+}
+
+func (c *glyphChecker) outlineSource(path string, index int, variations []text.Variation) font.OutlineSource {
+	data := c.data(path, index)
+	if data.outlines == nil || len(variations) == 0 || len(data.axes) == 0 {
+		return data.outlines
+	}
+	var settings []text.Variation
+	for _, axis := range data.axes {
+		tag := axis.Tag.String()
+		value := float32(axis.Default)
+		for _, v := range variations {
+			if v.Tag == tag {
+				value = min(max(v.Value, float32(axis.Minimum)), float32(axis.Maximum))
+			}
+		}
+		if value != float32(axis.Default) {
+			settings = append(settings, text.Variation{Tag: tag, Value: value})
+		}
+	}
+	if len(settings) == 0 {
+		return data.outlines
+	}
+	return c.open(path, data.name, data.upem, settings)
 }

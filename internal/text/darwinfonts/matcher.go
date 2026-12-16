@@ -11,11 +11,12 @@ import (
 )
 
 var (
-	_ text.Matcher    = (*Matcher)(nil)
-	_ text.Aliaser    = (*Matcher)(nil)
-	_ text.Lister     = (*Matcher)(nil)
-	_ text.Fallbacker = (*Matcher)(nil)
-	_ text.Coverer    = (*Matcher)(nil)
+	_ text.Matcher         = (*Matcher)(nil)
+	_ text.Aliaser         = (*Matcher)(nil)
+	_ text.Lister          = (*Matcher)(nil)
+	_ text.Fallbacker      = (*Matcher)(nil)
+	_ text.Coverer         = (*Matcher)(nil)
+	_ text.OutlineProvider = (*Matcher)(nil)
 )
 
 // Options are the parameters of New.
@@ -36,9 +37,12 @@ type Options struct {
 	// the weight and slant that its file says. It is called once, by New, with Locale.
 	SystemUI func(lang string) (FontFile, bool)
 	// SystemFallback asks the system which font it would use for r where the family lacks it (Core Text's
-	// CTFontCreateForString): family is "" for the system UI font, lang the language of the text. The
+	// CTFontCreateForStringWithLanguage): family is "" for the system UI font, lang the language of the text. The
 	// answer is checked with HasGlyph, and the LastResort font is never used. It may be nil.
 	SystemFallback func(family string, r rune, lang string) (FontFile, bool)
+	// OpenOutlines opens the native source of an HVGL face at the given variation settings.
+	// It returns nil when the system cannot draw the face.
+	OpenOutlines func(path, postScriptName string, upem uint16, variations []text.Variation) font.OutlineSource
 }
 
 // FontFile is a font that the system names: the file, the face in it and the family.
@@ -61,6 +65,7 @@ type family struct {
 //
 // Flutter: no counterpart
 type Matcher struct {
+	glyphs   *glyphChecker
 	hasGlyph func(path string, index int, r rune) bool
 	// covers is hasGlyph that also says whether it could tell: the default one knows a font it cannot read.
 	covers   func(path string, index int, r rune) (has, known bool)
@@ -79,11 +84,10 @@ type Matcher struct {
 // Flutter: no counterpart
 func New(opts Options) (*Matcher, error) {
 	faces := dedupe(opts.Faces)
-	m := &Matcher{hasGlyph: opts.HasGlyph, locale: opts.Locale, fallback: opts.SystemFallback,
+	m := &Matcher{glyphs: newGlyphChecker(opts.OpenOutlines), hasGlyph: opts.HasGlyph, locale: opts.Locale, fallback: opts.SystemFallback,
 		byKey: map[string]*family{}, listed: map[faceKey]bool{}}
 	if m.hasGlyph == nil {
-		checker := newGlyphChecker()
-		m.hasGlyph, m.covers = checker.hasGlyph, checker.covers
+		m.hasGlyph, m.covers = m.glyphs.hasGlyph, m.glyphs.covers
 	} else {
 		hasGlyph := m.hasGlyph // the app's HasGlyph always tells
 		m.covers = func(path string, index int, r rune) (bool, bool) { return hasGlyph(path, index, r), true }
@@ -146,7 +150,7 @@ func (m *Matcher) chain(lang string) []*family {
 	if want == "" {
 		want = langKey(m.locale)
 	}
-	var first, rest []*family
+	var first, traditional, rest []*family
 	seen := map[*family]bool{}
 	for _, e := range fallbackChain {
 		fam := m.find(e.Family)
@@ -156,11 +160,13 @@ func (m *Matcher) chain(lang string) []*family {
 		seen[fam] = true
 		if want != "" && e.Lang == want {
 			first = append(first, fam)
+		} else if strings.HasPrefix(want, "zh-Hant-") && e.Lang == "zh-Hant" {
+			traditional = append(traditional, fam)
 		} else {
 			rest = append(rest, fam)
 		}
 	}
-	return append(first, rest...)
+	return append(append(first, traditional...), rest...)
 }
 
 // head is the family a request starts with: the family itself, or the first installed font of a generic
@@ -281,6 +287,13 @@ func (m *Matcher) Covers(_ context.Context, f text.FontFile, r rune) (has, known
 		return false, false
 	}
 	return m.covers(f.Path, f.Index, r)
+}
+
+// NativeOutlines returns the native outline source for the face.
+//
+// Flutter: no counterpart
+func (m *Matcher) NativeOutlines(f text.FontFile, variations []text.Variation) font.OutlineSource {
+	return m.glyphs.outlineSource(f.Path, f.Index&0xffff, variations)
 }
 
 // Aliases returns the installed families that the name stands for, most preferred first: San Francisco for

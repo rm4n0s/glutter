@@ -15,6 +15,7 @@ func TestStructMirrorsMatchTheSDK(t *testing.T) {
 			layouttest.StructOf("CGPoint", CGPoint{}),
 			layouttest.StructOf("CGSize", CGSize{}),
 			layouttest.StructOf("CGRect", CGRect{}),
+			layouttest.StructOf("CGPathElement", cgPathElement{}),
 			layouttest.StructOf("NSEdgeInsets", NSEdgeInsets{}),
 			layouttest.StructOf("NSRange", NSRange{}),
 			layouttest.StructOf("CVSMPTETime", CVSMPTETime{}),
@@ -22,6 +23,11 @@ func TestStructMirrorsMatchTheSDK(t *testing.T) {
 		},
 		Consts: []layouttest.Const{
 			{Name: "NSUTF8StringEncoding", Value: 4},
+			{Name: "kCGPathElementMoveToPoint", Value: int64(cgPathMoveTo)},
+			{Name: "kCGPathElementAddLineToPoint", Value: int64(cgPathLineTo)},
+			{Name: "kCGPathElementAddQuadCurveToPoint", Value: int64(cgPathQuadTo)},
+			{Name: "kCGPathElementAddCurveToPoint", Value: int64(cgPathCurveTo)},
+			{Name: "kCGPathElementCloseSubpath", Value: int64(cgPathClose)},
 		},
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -91,21 +92,7 @@ var notWebExamples = map[string]bool{"multiwindow": true, "tray": true}
 // They are found by reading the directory, so that a new example is built too.
 func webExamples(t *testing.T) []string {
 	t.Helper()
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out []string
-	for _, e := range entries {
-		if !e.IsDir() || e.Name() == "dev" || notWebExamples[e.Name()] {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(e.Name(), "main.go")); err != nil {
-			continue
-		}
-		out = append(out, e.Name())
-	}
-	return out
+	return slices.DeleteFunc(allExamples(t), func(name string) bool { return notWebExamples[name] })
 }
 
 // allExamples are the directories of examples/ that hold a main package, `tray` and `multiwindow` included: every
@@ -113,21 +100,44 @@ func webExamples(t *testing.T) []string {
 // too.
 func allExamples(t *testing.T) []string {
 	t.Helper()
-	entries, err := os.ReadDir(".")
+	return exampleDirs(t, ".")
+}
+
+func exampleDirs(t *testing.T, root string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() || e.Name() == "dev" {
+		name := e.Name()
+		// Match go list's treatment of hidden directories, including the Windows builder's temporary copies.
+		if !e.IsDir() || name == "dev" || strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(e.Name(), "main.go")); err != nil {
+		if _, err := os.Stat(filepath.Join(root, name, "main.go")); err != nil {
 			continue
 		}
-		out = append(out, e.Name())
+		out = append(out, name)
 	}
 	return out
+}
+
+func TestExampleDiscoveryIgnoresWindowsBuildCopies(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"counter", "_glutterwin-123", ".scratch", "dev"} {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := exampleDirs(t, root); !slices.Equal(got, []string{"counter"}) {
+		t.Errorf("example directories = %v, want [counter]", got)
+	}
 }
 
 // TestEveryWebExampleBuilds checks what step 21.7 asks: every example except multiwindow and tray builds for

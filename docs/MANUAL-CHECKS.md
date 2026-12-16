@@ -1172,6 +1172,17 @@ Needs a pad that macOS lists as force feedback and that no HID driver of Glutter
 
 Answers: _(not yet recorded)_
 
+## 37.4 PingFang on Apple devices
+
+On an iPhone, display Simplified Chinese and Traditional Chinese with Taiwan
+and Hong Kong locale tags. Compare regular and bold text with a system app
+such as Notes. Include punctuation, mixed Latin and Chinese text, and a
+character outside the installed PingFang coverage to check fallback.
+
+The macOS display and iPhone Simulator tests use the Metal renderer to
+check three locale samples, including regular and bold glyphs. The physical
+iPhone check remains manual.
+
 ## 39.1 The title bar of an app on macOS
 
 An app that draws its own title bar with `WindowDecoration` (Emetos, or `GLUTTER_DECORATIONS=app go run ./examples/counter`), on a Mac.

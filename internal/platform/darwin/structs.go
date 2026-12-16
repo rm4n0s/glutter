@@ -35,6 +35,19 @@ type CGRect struct {
 	Size   CGSize  `c:"size"`
 }
 
+type cgPathElement struct {
+	Type   int32    `c:"type"`
+	Points *CGPoint `c:"points"`
+}
+
+const (
+	cgPathMoveTo int32 = iota
+	cgPathLineTo
+	cgPathQuadTo
+	cgPathCurveTo
+	cgPathClose
+)
+
 // NSEdgeInsets is AppKit's NSEdgeInsets, the insets that the safe area of a window is told with.
 //
 // Flutter: no counterpart

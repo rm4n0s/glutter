@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/ebitengine/purego/objc"
 
@@ -32,6 +34,18 @@ func FontOptions(ctx context.Context, log *slog.Logger) (darwinfonts.Options, er
 	for _, f := range ct.FontFiles() {
 		if darwinfonts.SupportedFile(f) {
 			files = append(files, f)
+		}
+	}
+	// The public font list can omit the system's private PingFang UI faces.
+	// Ask Core Text for its Chinese UI fallbacks so generic family matching
+	// can consider those faces ahead of other fonts that cover the same text.
+	for _, sample := range []struct {
+		rune rune
+		lang string
+	}{{'汉', "zh-Hans"}, {'漢', "zh-Hant-TW"}, {'香', "zh-Hant-HK"}, {'澳', "zh-Hant-MO"}} {
+		f, ok := ct.Fallback("", sample.rune, sample.lang)
+		if ok && strings.Contains(f.Family, "PingFang") && darwinfonts.SupportedFile(f.Path) && !slices.Contains(files, f.Path) {
+			files = append(files, f.Path)
 		}
 	}
 	cacheFile := ""
@@ -68,6 +82,7 @@ func FontOptions(ctx context.Context, log *slog.Logger) (darwinfonts.Options, er
 			f, ok := ct.Fallback(family, r, lang)
 			return darwinfonts.FontFile(f), ok
 		},
+		OpenOutlines: ct.openOutlines,
 	}, nil
 }
 

@@ -35,6 +35,8 @@ reads only when Glutter is the main module: a program that is not Glutter got th
   matches a family by the font scan (a web build, which has no system fonts) then neither keeps the table nor spends its start
   on it. The matches are the same.
 
+- Step 37.4 adds an optional per-face outline and extent source for fonts with Apple’s `hvgl` table. The existing OpenType tables still supply character mapping, advances, variations and shaping. The Darwin backend obtains native glyph data from Core Text.
+
 To go back to the module: rewrite the imports to `github.com/go-text/typesetting`, require it in `go.mod` and delete this
 directory. Glutter's test `internal/text.TestOpeningAVariableFontKeepsLittle` fails with the unchanged module, and
 `internal/text` does not build with it.

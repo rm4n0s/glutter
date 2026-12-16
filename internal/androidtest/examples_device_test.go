@@ -25,11 +25,16 @@ func exampleNames(t *testing.T) []string {
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() || e.Name() == "dev" || e.Name() == "multiwindow" || e.Name() == "tray" {
+		name := e.Name()
+		if !e.IsDir() || strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") {
 			continue
 		}
-		if _, err := os.Stat(filepath.Join(mod, "examples", e.Name(), "main.go")); err == nil {
-			out = append(out, e.Name())
+		switch name {
+		case "dev", "multiwindow", "tray":
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(mod, "examples", name, "main.go")); err == nil {
+			out = append(out, name)
 		}
 	}
 	return out

@@ -36,15 +36,19 @@ type chainEntry struct {
 // fallbackChain is the order in which the matcher tries the fonts of macOS for a character that the font of
 // the request and Core Text's own choice lack: the interface font, the color emoji, the symbols, the East
 // Asian fonts, then the fonts of the scripts that macOS has a font for. Core Text's cascade list is asked
-// before this chain, so the chain matters when Core Text is not (the tests, a machine where it fails) and when
-// its choice is a font that cannot be drawn: macOS 13 and later keep PingFang in Apple's hvgl format, which
-// go-text cannot read, and Hiragino Sans GB, Heiti and Songti are the Chinese fonts that it can.
+// before this chain for a per-character fallback. Generic family matching also uses this chain.
 var fallbackChain = []chainEntry{
 	{SystemUIFamily, ""},
 	{"Apple Color Emoji", ""},
 	{"Apple Symbols", ""},
+	{".PingFang UI SC", "zh-Hans"},
 	{"PingFang SC", "zh-Hans"},
+	{".PingFang UI TC", "zh-Hant"},
 	{"PingFang TC", "zh-Hant"},
+	{".PingFang UI HK", "zh-Hant-HK"},
+	{"PingFang HK", "zh-Hant-HK"},
+	{".PingFang UI MO", "zh-Hant-MO"},
+	{"PingFang MO", "zh-Hant-MO"},
 	{"Hiragino Sans GB", "zh-Hans"},
 	{"Heiti SC", "zh-Hans"},
 	{"Songti SC", "zh-Hans"},
@@ -87,9 +91,8 @@ var aliases = map[string][]string{
 	"courier":                {"Courier New"},
 }
 
-// langKey reduces a BCP 47 tag to what the chain tells apart: "ja", "ko", "zh-Hans" or "zh-Hant" (a Chinese
-// tag without a script is Simplified, except for the regions that write Traditional), or the language
-// alone, lower case. It is "" for no tag.
+// langKey reduces a BCP 47 tag to a fallback-chain language. Chinese has a
+// Simplified and a Traditional chain, with local variants for Hong Kong and Macao.
 func langKey(tag string) string {
 	tag = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(tag), "_", "-"))
 	if tag == "" {
@@ -99,13 +102,25 @@ func langKey(tag string) string {
 	if parts[0] != "zh" {
 		return parts[0]
 	}
-	for _, p := range parts[1:] {
-		switch p {
-		case "hant", "tw", "hk", "mo":
-			return "zh-Hant"
-		case "hans", "cn", "sg":
-			return "zh-Hans"
-		}
+	if len(parts) > 1 && parts[1] == "hans" {
+		return "zh-Hans"
+	}
+	region := ""
+	if len(parts) > 2 && parts[1] == "hant" {
+		region = parts[2]
+	} else if len(parts) > 1 {
+		region = parts[1]
+	}
+	switch region {
+	case "hk":
+		return "zh-Hant-HK"
+	case "mo":
+		return "zh-Hant-MO"
+	case "tw", "hant":
+		return "zh-Hant"
+	}
+	if len(parts) > 1 && parts[1] == "hant" {
+		return "zh-Hant"
 	}
 	return "zh-Hans"
 }

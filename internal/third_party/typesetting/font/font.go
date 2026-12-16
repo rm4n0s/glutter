@@ -137,8 +137,10 @@ type FontID struct {
 // All its methods are read-only and a [*Font] object is thus safe for concurrent use.
 type Font struct {
 	// Cmap is the 'cmap' table
-	Cmap    Cmap
-	cmapVar UnicodeVariations
+	Cmap       Cmap
+	cmapVar    UnicodeVariations
+	hvgl       bool
+	nativeOnly bool
 
 	hhea *tables.Hhea
 	vhea *tables.Vhea
@@ -197,6 +199,8 @@ func NewFont(ld *ot.Loader) (*Font, error) {
 		out Font
 		err error
 	)
+	out.hvgl = ld.HasTable(ot.MustNewTag("hvgl"))
+	out.nativeOnly = out.hvgl && !HasDrawableGlyphTable(ld)
 
 	// 'cmap' handling depend on os2
 	raw, _ := ld.RawTable(ot.MustNewTag("OS/2"))
@@ -614,6 +618,7 @@ func loadGDEF(ld *ot.Loader, axisCount int, gsub, gpos []byte) (tables.GDEF, err
 // Also note that an empty [Face] is invalid : the [NewFace] constructor is required to properly init caches.
 type Face struct {
 	*Font
+	outlines OutlineSource
 
 	extentsCache extentsCache
 	cmapCache    cache21_19_8
@@ -627,6 +632,19 @@ func NewFace(font *Font) *Face {
 	out := &Face{Font: font, extentsCache: make(extentsCache, font.nGlyphs)}
 	out.cmapCache.clear()
 	return out
+}
+
+// HasHVGL reports whether the file has Apple's native glyph table.
+func (f *Font) HasHVGL() bool { return f.hvgl }
+
+// RequiresNativeOutlines reports whether HVGL holds the face's only drawable glyph data.
+func (f *Font) RequiresNativeOutlines() bool { return f.nativeOnly }
+
+// NewFaceWithOutlines configures a face with a source for outlines unavailable in OpenType.
+func NewFaceWithOutlines(ft *Font, source OutlineSource) *Face {
+	f := NewFace(ft)
+	f.outlines = source
+	return f
 }
 
 // NominalGlyph returns the glyph used to represent the given rune,

@@ -213,6 +213,41 @@ func TestTheLocaleOrdersTheChainWhenTheRequestNamesNoLanguage(t *testing.T) {
 	}
 }
 
+func TestPingFangRegionalFallbackOrder(t *testing.T) {
+	for _, tc := range []struct {
+		locale, preferred string
+		local             bool
+	}{
+		{"zh-Hant-HK", "PingFang HK", true},
+		{"zh-Hant-MO", "PingFang MO", true},
+		{"zh-Hant-HK", "PingFang TC", false},
+		{"zh-Hant-MO", "PingFang TC", false},
+		{"zh-Hans-HK", "PingFang SC", true},
+	} {
+		t.Run(tc.locale+"/"+tc.preferred, func(t *testing.T) {
+			faces := macOS14()
+			if tc.local {
+				faces = append(faces, face("PingFang HK", "PingFang.ttc", 2, 400, false),
+					face("PingFang MO", "PingFang.ttc", 3, 400, false))
+			}
+			m := newMatcher(t, faces, Options{SystemUI: withSystemUI("")})
+			got, err := m.Match(context.Background(), "sans-serif", 400, false, tc.locale)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, f := range got {
+				if strings.HasPrefix(f.Family, "PingFang") {
+					if f.Family != tc.preferred {
+						t.Errorf("first PingFang family = %q, want %q", f.Family, tc.preferred)
+					}
+					return
+				}
+			}
+			t.Fatal("no PingFang family in the generic fallback chain")
+		})
+	}
+}
+
 func TestFallbackFindsAFontForACharacter(t *testing.T) {
 	ctx := context.Background()
 	var asked []string

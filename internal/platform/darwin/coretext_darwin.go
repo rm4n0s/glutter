@@ -3,19 +3,23 @@
 package darwin
 
 import (
-	"io"
+	"bytes"
 	"os"
+	"runtime"
 	"sync"
 	"unicode/utf16"
+	"unsafe"
 
 	"github.com/rm4n0s/glutter/internal/platform/darwin/cf"
 	"github.com/rm4n0s/glutter/internal/platform/darwin/dl"
+	ot "github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype"
+	"github.com/rm4n0s/glutter/internal/third_party/typesetting/font/opentype/tables"
 )
 
 // This file is the part of Core Text that the font matcher of macOS needs (SPEC §29.8): the list of the
 // font files, the system UI font, and the font that the system chooses for a character that another font
 // lacks. Fonts are named by file and by their index in it (a .ttc holds several), the way the text layout
-// opens them; Core Text itself draws nothing. Core Text is safe to call from any goroutine.
+// opens them. Core Text is safe to call from any goroutine.
 
 // FontFile is a font as the matcher needs to know it: the file, the face in it and the family name that
 // Core Text gives it.
@@ -38,18 +42,24 @@ const defaultFontSize = 12.0
 
 type ctFuncs struct {
 	availableFontURLs     func() uintptr
+	availableCollection   func(options uintptr) uintptr
+	matchingDescriptors   func(collection uintptr) uintptr
 	createUIFont          func(uiType int32, size float64, language uintptr) uintptr
 	createWithName        func(name uintptr, size float64, matrix uintptr) uintptr
-	createForString       func(font, str uintptr, rng cf.Range) uintptr
+	createForString       func(font, str uintptr, rng cf.Range, lang uintptr) uintptr
 	copyAttribute         func(font, attribute uintptr) uintptr
 	copyPostScriptName    func(font uintptr) uintptr
 	copyFamilyName        func(font uintptr) uintptr
+	copyTable             func(font uintptr, tag uint32, options uint32) cf.Ref
+	dataLength            func(data cf.Ref) int64
+	dataBytes             func(data cf.Ref) *byte
 	descriptorsFromURL    func(url uintptr) uintptr
 	descriptorAttribute   func(desc, attribute uintptr) uintptr
 	arrayCount            func(arr uintptr) int64
 	arrayAt               func(arr uintptr, i int64) uintptr
 	urlPath               func(url uintptr, style int64) uintptr
 	urlAttribute, nameKey uintptr
+	faceIndices           sync.Map // collectionFace -> int
 }
 
 var coreText = sync.OnceValues(func() (*ctFuncs, error) {
@@ -66,24 +76,37 @@ var coreText = sync.OnceValues(func() (*ctFuncs, error) {
 		return nil, err
 	}
 	f := new(ctFuncs)
-	for _, b := range []struct {
+	type binding struct {
 		lib    *dl.Lib
 		fptr   any
 		symbol string
-	}{
-		{ct, &f.availableFontURLs, "CTFontManagerCopyAvailableFontURLs"},
+	}
+	bindings := []binding{
 		{ct, &f.createUIFont, "CTFontCreateUIFontForLanguage"},
 		{ct, &f.createWithName, "CTFontCreateWithName"},
-		{ct, &f.createForString, "CTFontCreateForString"},
+		{ct, &f.createForString, "CTFontCreateForStringWithLanguage"},
 		{ct, &f.copyAttribute, "CTFontCopyAttribute"},
 		{ct, &f.copyPostScriptName, "CTFontCopyPostScriptName"},
 		{ct, &f.copyFamilyName, "CTFontCopyFamilyName"},
+		{ct, &f.copyTable, "CTFontCopyTable"},
+		{cfw, &f.dataLength, "CFDataGetLength"},
+		{cfw, &f.dataBytes, "CFDataGetBytePtr"},
 		{ct, &f.descriptorsFromURL, "CTFontManagerCreateFontDescriptorsFromURL"},
 		{ct, &f.descriptorAttribute, "CTFontDescriptorCopyAttribute"},
 		{cfw, &f.arrayCount, "CFArrayGetCount"},
 		{cfw, &f.arrayAt, "CFArrayGetValueAtIndex"},
 		{cfw, &f.urlPath, "CFURLCopyFileSystemPath"},
-	} {
+	}
+	if runtime.GOOS == "ios" {
+		// The font-URL enumeration entry point is macOS-only. On iOS the
+		// available-font collection gives descriptors with their file URLs.
+		bindings = append(bindings,
+			binding{ct, &f.availableCollection, "CTFontCollectionCreateFromAvailableFonts"},
+			binding{ct, &f.matchingDescriptors, "CTFontCollectionCreateMatchingFontDescriptors"})
+	} else {
+		bindings = append(bindings, binding{ct, &f.availableFontURLs, "CTFontManagerCopyAvailableFontURLs"})
+	}
+	for _, b := range bindings {
 		if err := b.lib.Bind(b.fptr, b.symbol); err != nil {
 			return nil, err
 		}
@@ -118,12 +141,21 @@ func OpenCoreText() (*CoreText, error) {
 	return &CoreText{f: f}, nil
 }
 
-// FontFiles returns the files of the fonts that are installed or activated for the user, as Core Text lists
-// them (CTFontManagerCopyAvailableFontURLs), in the order it gives them and with no file twice.
+// FontFiles returns the installed or activated font files in Core Text's order without duplicates.
 //
 // Flutter: no counterpart
 func (c *CoreText) FontFiles() []string {
-	arr := c.f.availableFontURLs()
+	var arr uintptr
+	if runtime.GOOS == "ios" {
+		collection := c.f.availableCollection(0)
+		if collection == 0 {
+			return nil
+		}
+		defer cf.Release(cf.Ref(collection))
+		arr = c.f.matchingDescriptors(collection)
+	} else {
+		arr = c.f.availableFontURLs()
+	}
 	if arr == 0 {
 		return nil
 	}
@@ -132,9 +164,20 @@ func (c *CoreText) FontFiles() []string {
 	files := make([]string, 0, n)
 	seen := make(map[string]bool, n)
 	for i := range n {
-		if p := c.pathOf(c.f.arrayAt(arr, i)); p != "" && !seen[p] {
-			seen[p] = true
-			files = append(files, p)
+		entry := c.f.arrayAt(arr, i)
+		var path string
+		if runtime.GOOS == "ios" {
+			url := c.f.descriptorAttribute(entry, c.f.urlAttribute)
+			if url != 0 {
+				path = c.pathOf(url)
+				cf.Release(cf.Ref(url))
+			}
+		} else {
+			path = c.pathOf(entry)
+		}
+		if path != "" && !seen[path] {
+			seen[path] = true
+			files = append(files, path)
 		}
 	}
 	return files
@@ -154,7 +197,7 @@ func (c *CoreText) SystemUIFont(lang string) (FontFile, bool) {
 }
 
 // Fallback returns the font that Core Text chooses to show the character r where the font of the family
-// lacks it (CTFontCreateForString): the family is a name that CTFontCreateWithName knows, or "" for the
+// lacks it (CTFontCreateForStringWithLanguage): the family is a name that CTFontCreateWithName knows, or "" for the
 // system UI font, which is made for the language when it is not "". The result may be the font of the
 // family itself, or the LastResort font, which the caller decides about. It is false when Core Text gives no
 // font with a file.
@@ -179,7 +222,12 @@ func (c *CoreText) Fallback(family string, r rune, lang string) (FontFile, bool)
 	}
 	defer cf.Release(str)
 	units := int64(len(utf16.Encode([]rune{r})))
-	font := c.f.createForString(base, uintptr(str), cf.Range{Location: 0, Length: units})
+	var language cf.Ref
+	if lang != "" {
+		language = cf.NewString(lang)
+		defer cf.Release(language)
+	}
+	font := c.f.createForString(base, uintptr(str), cf.Range{Location: 0, Length: units}, uintptr(language))
 	if font == 0 {
 		return FontFile{}, false
 	}
@@ -212,47 +260,71 @@ func (c *CoreText) fileOf(font uintptr) (FontFile, bool) {
 	ps := c.f.copyPostScriptName(font)
 	defer cf.Release(cf.Ref(family))
 	defer cf.Release(cf.Ref(ps))
-	return FontFile{Path: path, Index: c.faceIndex(path, url, cf.String(cf.Ref(ps))), Family: cf.String(cf.Ref(family))}, true
+	index := c.faceIndex(font, path, cf.String(cf.Ref(ps)))
+	if index < 0 {
+		return FontFile{}, false
+	}
+	return FontFile{Path: path, Index: index, Family: cf.String(cf.Ref(family))}, true
 }
 
-// faceIndex is the index, in the file of the URL, of the font with the PostScript name: the position of its
-// descriptor among the ones Core Text makes for the file, which is the order of the fonts of a collection.
-// It is 0 for a file that is not a collection.
-func (c *CoreText) faceIndex(path string, url uintptr, postScript string) int {
-	if !isCollection(path) {
-		// The descriptors of a variable font are its named instances, not faces of the file.
-		return 0
-	}
-	descs := c.f.descriptorsFromURL(url)
-	if descs == 0 {
-		return 0
-	}
-	defer cf.Release(cf.Ref(descs))
-	n := c.f.arrayCount(descs)
-	if n <= 1 {
-		return 0
-	}
-	for i := range n {
-		name := c.f.descriptorAttribute(c.f.arrayAt(descs, i), c.f.nameKey)
-		found := cf.String(cf.Ref(name)) == postScript
-		cf.Release(cf.Ref(name))
-		if found {
-			return int(i)
-		}
-	}
-	return 0
+type collectionFace struct {
+	path, postScript string
 }
 
-// isCollection says that the file is a font collection (.ttc, .otc), by its first four bytes.
-func isCollection(path string) bool {
+// faceIndex maps a Core Text font to its raw OpenType face. A variable face may
+// have several named Core Text descriptors, each with a different PostScript name.
+func (c *CoreText) faceIndex(font uintptr, path, postScript string) int {
+	key := collectionFace{path, postScript}
+	if known, ok := c.f.faceIndices.Load(key); ok {
+		return known.(int)
+	}
+	index := c.readFaceIndex(font, path, postScript)
+	if index >= 0 {
+		c.f.faceIndices.Store(key, index)
+	}
+	return index
+}
+
+func (c *CoreText) readFaceIndex(font uintptr, path, postScript string) int {
 	f, err := os.Open(path)
 	if err != nil {
-		return false
+		return -1
 	}
-	defer func() { _ = f.Close() }() // read only; a failed close loses nothing
-	var tag [4]byte
-	_, err = io.ReadFull(f, tag[:])
-	return err == nil && string(tag[:]) == "ttcf"
+	defer func() { _ = f.Close() }()
+	loaders, err := ot.NewLoaders(f)
+	if err != nil {
+		return -1
+	}
+	if len(loaders) == 1 {
+		return 0
+	}
+	tag := ot.MustNewTag("name")
+	data := c.f.copyTable(font, uint32(tag), 0)
+	var target []byte
+	if data != 0 {
+		defer cf.Release(data)
+		target = unsafe.Slice(c.f.dataBytes(data), int(c.f.dataLength(data)))
+	}
+	match := -1
+	ambiguous := false
+	for i, ld := range loaders {
+		raw, err := ld.RawTable(tag)
+		if err != nil {
+			continue
+		}
+		if len(target) != 0 && bytes.Equal(raw, target) {
+			ambiguous = match >= 0
+			match = i
+		}
+		names, _, err := tables.ParseName(raw)
+		if err == nil && postScript != "" && names.Name(6) == postScript {
+			return i
+		}
+	}
+	if ambiguous {
+		return -1
+	}
+	return match
 }
 
 // pathOf is the POSIX path of a CFURL, "" when it has none.

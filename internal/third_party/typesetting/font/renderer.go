@@ -41,6 +41,23 @@ type GlyphOutline struct {
 	Segments []Segment
 }
 
+// OutlineSource supplies glyph outlines and extents in the font's design units.
+type OutlineSource interface {
+	Outline(GID) (GlyphOutline, bool)
+	Extents(GID) (GlyphExtents, bool)
+}
+
+// HasDrawableGlyphTable reports whether the font directory has a glyph table
+// drawable by Glutter without an outline source from the host.
+func HasDrawableGlyphTable(ld *ot.Loader) bool {
+	for _, tag := range [...]string{"glyf", "CFF ", "CFF2", "sbix", "CBDT", "COLR"} {
+		if ld.HasTable(ot.MustNewTag(tag)) {
+			return true
+		}
+	}
+	return false
+}
+
 // Sideways updates the coordinates of the outline by applying
 // a 90° clockwise rotation, and adding [yOffset] afterwards.
 //
@@ -418,6 +435,9 @@ func (f *Face) GlyphData(gid GID) GlyphData {
 // It is a bit faster than calling [Face.GlyphData] and may be used for instance
 // when rendering colored glyphs (from the 'COLR' table).
 func (f *Face) GlyphDataOutline(gid gID) (GlyphOutline, bool) {
+	if f.nativeOnly && f.outlines != nil {
+		return f.outlines.Outline(GID(gid))
+	}
 	out, err := f.glyphDataFromCFF1(gid)
 	if err == nil {
 		return out, true
@@ -433,6 +453,9 @@ func (f *Face) GlyphDataOutline(gid gID) (GlyphOutline, bool) {
 		return out, true
 	}
 
+	if f.outlines != nil {
+		return f.outlines.Outline(GID(gid))
+	}
 	return GlyphOutline{}, false
 }
 

@@ -139,6 +139,14 @@ type Coverer interface {
 	Covers(ctx context.Context, f FontFile, r rune) (has, known bool)
 }
 
+// OutlineProvider opens the system outline source for a font with a native glyph table.
+//
+// Flutter: no counterpart
+type OutlineProvider interface {
+	// NativeOutlines returns a source for glyphs whose outlines OpenType cannot draw.
+	NativeOutlines(FontFile, []Variation) font.OutlineSource
+}
+
 // FileMapper maps a font file into memory, read-only: the platform layer gives the bytes (mmap on Linux
 // and Android, internal/platform/linux/filemap). The Collection keeps the mapping as long as the font
 // that is parsed from it, and unmaps it when nothing holds that font (runtime.AddCleanup): a face holds
@@ -634,7 +642,16 @@ func (c *Collection) Face(ctx context.Context, f FontFile, variations ...Variati
 		}
 		c.fonts[fk] = ft
 	}
-	face := font.NewFace(ft)
+	var outlines font.OutlineSource
+	if ft.HasHVGL() && !f.IsBundled() && !f.IsLoaded() {
+		if provider, ok := c.opts.Matcher.(OutlineProvider); ok {
+			outlines = provider.NativeOutlines(f, variations)
+		}
+	}
+	if ft.RequiresNativeOutlines() && outlines == nil {
+		return nil, errors.New(tagFontLoadFailed, "the native font has no drawable outline source", "path", f.Path, "index", fk.index)
+	}
+	face := font.NewFaceWithOutlines(ft, outlines)
 	if len(variations) > 0 {
 		vs := make([]font.Variation, len(variations))
 		for i, v := range variations {

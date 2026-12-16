@@ -8742,3 +8742,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof** — None. The size, startup, memory and late-icon comparisons are in `docs/PERFORMANCE.md`.
 - **Manual checks** — Physical iPhone measurements are listed under 93.1 in `docs/MANUAL-CHECKS.md`.
 - **Deviations and follow-ups** — Astra reviewed the Apple tests and the measurement method. The second-window font image uses software rasterization. Simulator start times use a priming launch to reduce renderer-cache bias.
+
+## 37.4 Render PingFang through Core Text on Apple platforms
+
+- **Date** — 2026-12-16
+- **Branch** — `feat/step-37.4-pingfang`
+- **Summary** — Chinese text uses the available PingFang family for Simplified, Taiwan Traditional, Hong Kong and Macao locales. Core Text supplies variable outlines and extents for Apple’s `hvgl` faces. The shared Go layout path still shapes text and positions the glyphs from the font’s OpenType tables.
+- **Main files** — `internal/platform/darwin/{coretext_darwin,fontoutlines_darwin,fonts_darwin}.go`, `internal/text/darwinfonts`, `internal/text/fonts.go`, and the outline source in the vendored go-text font package.
+- **Tests** — Native tests check the selected regional faces and distinct regular and bold paths. Generic fallback tests check regional ordering and fallback to Taiwan Traditional when a local variant is unavailable. The synthetic font fixture covers absent and failed outline sources. The Metal app tests check all glyphs in the Simplified, Taiwan and Hong Kong samples. No Flutter test cases apply to the native glyph API.
+- **Checks** — The selected macOS display, Go race and Core Graphics layout tests passed. The iPhone Simulator passed the PingFang render test, the native font packaging cases, and the counter, allocation and tray regressions.
+- **Proof** — None.
+- **Manual checks** — The remaining physical iPhone comparison is listed under 37.4 in `docs/MANUAL-CHECKS.md`.
+- **Deviations and follow-ups** — Astra reviewed the code and tests. The release includes the fixes for lock reentry and missing native outline sources and the strengthened regional and raster assertions. Example discovery now skips hidden directories so concurrent checks do not pick up temporary Windows build copies.

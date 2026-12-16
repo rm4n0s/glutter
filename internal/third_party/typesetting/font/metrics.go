@@ -398,6 +398,9 @@ func (f *Face) getExtentsFromCff2(glyph gID) (GlyphExtents, bool) {
 }
 
 func (f *Face) glyphExtentsRaw(glyph GID) (GlyphExtents, bool) {
+	if f.nativeOnly && f.outlines != nil {
+		return f.outlines.Extents(glyph)
+	}
 	out, ok := f.getExtentsFromSbix(gID(glyph), f.xPpem, f.yPpem)
 	if ok {
 		return out, ok
@@ -415,5 +418,8 @@ func (f *Face) glyphExtentsRaw(glyph GID) (GlyphExtents, bool) {
 		return out, ok
 	}
 	out, ok = f.getExtentsFromCff1(gID(glyph))
+	if !ok && f.outlines != nil {
+		return f.outlines.Extents(glyph)
+	}
 	return out, ok
 }
