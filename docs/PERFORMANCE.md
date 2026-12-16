@@ -3167,3 +3167,107 @@ the native display and Simulator coverage added in 93.1. The X11 visual
 choice, Linux audio and video callbacks and Linux/Android Vulkan loader
 changes need no Apple equivalents. The web still packages the full fonts
 separately. No font subset or compressed font format shipped.
+
+## Apple native size, font, and startup checks (step 93.1)
+
+Compared `b38f96dd` with `step-92.7` on an Apple M6 Mac using macOS 27.2,
+Xcode 27.3, Go 1.27.4 and the iOS 27.2 iPhone Simulator. Both revisions
+used the same build path and arm64 release flags. The README source
+came from the baseline for both revisions. The animated bar was the
+`empty` scene of `benchmarks/ui/glutter`. Simulator memory is host
+process RSS. See the [physical-device check](MANUAL-CHECKS.md#931-native-size-and-font-checks-on-apple-devices).
+
+### Signed release sizes in bytes
+
+Bundle size sums the logical sizes of the files, including signing
+data and app resources. The two README omission rows apply the same
+build tag to both revisions. The baseline predates the tag.
+
+| Platform | App | Baseline executable | M92 executable | Baseline bundle | M92 bundle |
+|---|---|---:|---:|---:|---:|
+| macOS | README | 26,305,344 | 26,185,152 | 26,422,113 | 26,301,921 |
+| macOS | Counter | 26,526,320 | 26,389,664 | 26,643,090 | 26,506,434 |
+| macOS | Gallery | 37,928,192 | 37,791,664 | 38,044,962 | 37,908,434 |
+| macOS | Animated bar | 22,908,144 | 22,754,752 | 23,024,910 | 22,871,518 |
+| macOS | README with icon omission tag | 26,305,344 | 24,543,488 | 26,422,118 | 24,660,262 |
+| iOS Simulator | README | 25,461,392 | 25,346,272 | 25,485,694 | 25,370,574 |
+| iOS Simulator | Counter | 25,675,392 | 25,560,256 | 25,699,695 | 25,584,559 |
+| iOS Simulator | Gallery | 36,815,984 | 36,668,016 | 36,840,287 | 36,692,319 |
+| iOS Simulator | Animated bar | 22,138,064 | 22,006,512 | 22,162,363 | 22,030,811 |
+| iOS Simulator | README with icon omission tag | 25,461,392 | 23,704,464 | 25,485,699 | 23,728,771 |
+
+The ordinary executables dropped by 112–150 KiB. Compared with the full
+M92 README build, `glutter_no_material_icons` removed about 1.57 MiB from
+the executable on each platform. The full README executables contained
+both font files. The reduced M92 executables contained Roboto and omitted
+the complete Material Icons OTF.
+
+### First presentation and settled RSS
+
+`scripts/perf-macos.sh -m -t counter,gallery -n 5 -S 10s -r metal`
+produced the five-launch macOS results below. Wall time runs from launch
+to the first presentation log. The subsequent-launch column is the
+median of four launches. Metal can use a shared system shader cache
+across those launches and both revisions.
+
+| macOS Metal app | First launch wall, baseline → M92 (ms) | Subsequent-launch median, baseline → M92 (ms) | Settled RSS, baseline → M92 (MiB) |
+|---|---:|---:|---:|
+| Counter | 633.0 → 545.7 | 231.0 → 164.2 | 92.1 → 133.0 |
+| Gallery | 621.8 → 611.5 | 191.4 → 201.3 | 148.2 → 144.0 |
+
+The counter’s RSS varied across runs. Its separate single-launch samples
+after ten seconds were 132.0 MiB at baseline and 131.7 MiB at M92.
+The results give different estimates of settled RSS, so the counter comparison is inconclusive.
+
+| macOS Metal app | Engine start to first presentation, baseline → M92 (ms) | RSS ten seconds later, baseline → M92 (MiB) |
+|---|---:|---:|
+| README | 359 → 230 | 131.3 → 131.8 |
+| Animated bar | 306 → 201 | 115.4 → 115.1 |
+| README with icon omission tag | 359 → 235 | 131.6 → 130.7 |
+
+| Software renderer | Engine start to first presentation, baseline → M92 (ms) | RSS ten seconds later, baseline → M92 (MiB) |
+|---|---:|---:|
+| macOS README | 104 → 98 | 128.7 → 129.5 |
+| macOS Counter | 105 → 106 | 126.6 → 127.9 |
+| iOS Simulator README | 100 → 100 | 240.6 → 240.7 |
+| iOS Simulator Counter | 125 → 127 | 237.7 → 238.4 |
+
+The first Simulator revision initially ran before the system renderer was
+warm. For the Metal comparison below, each revision and app had one priming
+launch after installation. The measurements alternated the revision order
+between apps and sampled RSS ten seconds after first presentation. These
+are single observations per cell.
+
+| iOS Simulator Metal app | Launch to first log, baseline → M92 (ms) | Engine start to first presentation, baseline → M92 (ms) | Settled RSS, baseline → M92 (MiB) |
+|---|---:|---:|---:|
+| README | 386.6 → 365.1 | 101 → 106 | 185.4 → 188.1 |
+| Counter | 586.2 → 596.0 | 123 → 144 | 182.5 → 163.9 |
+| Gallery | 347.4 → 443.4 | 111 → 125 | 214.0 → 213.7 |
+| Animated bar | 326.2 → 358.5 | 85 → 87 | 173.2 → 173.3 |
+| README with icon omission tag | 367.5 → 359.2 | 100 → 104 | 185.2 → 184.7 |
+
+### Font and frame checks
+
+The counter and gallery Metal captures matched byte for byte within each
+platform. The native font fixture verified the named and runtime Material
+plus glyphs in the full bundle, their absence in the reduced bundle, and
+their restoration when the app explicitly loaded the font. The fixtures
+also verified Roboto fallback, a late Cupertino heart, and both PNG and
+SVG requests to a loopback server. The text sample's Roboto fallback
+metrics were 186.123 × 23.000 logical pixels at both revisions on both
+platforms. The macOS second window produced a matching Roboto result and
+a Cupertino heart in its software-rendered repaint boundary. A separate
+AppKit test checked pointer delivery and closing the second window.
+
+The late-icon probe first confirmed that Cupertino Icons was unregistered.
+It measured from the request for the heart to the completion of its first
+raster and then checked the pixels in a Metal capture. The delay was
+12.0 → 11.6 ms on macOS and 54.2 → 75.4 ms in the Simulator. Each number
+is one sample that includes frame scheduling. The Simulator used its
+headless timer fallback, so these figures do not establish a raster cost
+regression or a physical-device latency.
+
+X11 visual selection, Linux audio and video callbacks, and Linux/Android
+Vulkan loader changes had no Apple test cases. The web packaging test
+still emitted both complete fonts in ordinary and `glutter_no_material_icons`
+builds.

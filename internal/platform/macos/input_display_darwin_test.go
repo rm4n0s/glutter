@@ -4,6 +4,7 @@ package macos
 
 import (
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -98,6 +99,53 @@ func TestControlClickIsTheSecondaryButton(t *testing.T) {
 			t.Errorf("no up: %v", changes(d))
 		}
 		s.onUI(w.Close)
+	})
+}
+
+func TestNewWindowsHaveIndependentInputAndClose(t *testing.T) {
+	h := &recorder{}
+	runApp(t, Options{}, h, func(s *session) {
+		first := inputWindow(s, h)
+		second := s.newWindow(platform.WindowConfig{Size: ui.Size{Width: 250, Height: 180}})
+		if !s.waitFor("the second window's first frame", 5*time.Second, func() bool {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			return slices.Contains(h.frames, second.ID())
+		}) {
+			return
+		}
+		if first.ID() == second.ID() {
+			t.Fatal("the windows share a view ID")
+		}
+		tap := func(w *window) {
+			t.Helper()
+			h.takePointers()
+			s.onUI(func() {
+				w.view.Send(sel("mouseDown:"), mouseEvent(w, eventTypeLeftMouseDown, 1))
+				w.view.Send(sel("mouseUp:"), mouseEvent(w, eventTypeLeftMouseUp, 1))
+			})
+			var got []ui.PointerChange
+			for _, d := range h.takePointers() {
+				if d.Change == ui.PointerChangeDown || d.Change == ui.PointerChangeUp {
+					if d.ViewID != w.ID() {
+						t.Errorf("window %d tap reached view %d", w.ID(), d.ViewID)
+					}
+					got = append(got, d.Change)
+				}
+			}
+			if len(got) != 2 || got[0] != ui.PointerChangeDown || got[1] != ui.PointerChangeUp {
+				t.Errorf("window %d tap = %v, want down then up", w.ID(), got)
+			}
+		}
+		tap(second)
+		s.onUI(func() {
+			second.ns.Send(sel("performClose:"), objc.ID(0))
+			if !second.closed || first.closed {
+				t.Errorf("after closing the second window: first closed=%v, second closed=%v", first.closed, second.closed)
+			}
+		})
+		tap(first)
+		s.onUI(first.Close)
 	})
 }
 

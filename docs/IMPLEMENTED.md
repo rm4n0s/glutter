@@ -8730,3 +8730,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof** — None.
 - **Manual checks** — Results are recorded under 65.1 in `docs/MANUAL-CHECKS.md`.
 - **Deviations and follow-ups** — UIKit retains control of the iOS scene lifecycle (SPEC §8.7 and §30.8).
+
+## 93.1 Verify the shared M92 changes on macOS and iOS
+
+- **Date** — 2026-12-16
+- **Branch** — `feat/step-93.1-verify-native-apple`
+- **Summary** — Measured matching arm64 release bundles on macOS and the iPhone Simulator. The reduced M92 README executables omit the Material Icons OTF and are about 1.57 MiB smaller than the full builds. Metal counter and gallery captures match their baselines on both platforms.
+- **Main files** — `docs/PERFORMANCE.md`, `examples/apple_fonts*_test.go`, `internal/appletest/fontapp`, `internal/platform/macos/input_display_darwin_test.go`.
+- **Tests** — Native bundles cover packaged font bytes, named and runtime Material icons, explicit icon loading, Roboto fallback, a late Cupertino icon, and loopback PNG and SVG loading. The second macOS window has a separate font capture and native input and close checks. No Flutter test cases apply to the native packaging tests.
+- **Checks** — All three native font builds passed on the macOS display and iPhone Simulator. The shared font, HTTP client, network image and web packaging tests, the macOS window and tray display tests, and the Simulator tray, allocation and counter tests passed.
+- **Proof** — None. The size, startup, memory and late-icon comparisons are in `docs/PERFORMANCE.md`.
+- **Manual checks** — Physical iPhone measurements are listed under 93.1 in `docs/MANUAL-CHECKS.md`.
+- **Deviations and follow-ups** — Astra reviewed the Apple tests and the measurement method. The second-window font image uses software rasterization. Simulator start times use a priming launch to reduce renderer-cache bias.

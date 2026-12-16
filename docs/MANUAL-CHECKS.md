@@ -1994,3 +1994,17 @@ keeps half a second of sound.)
 Answers:
 - Phone (model, Android, Chrome): _(not yet recorded)_
 - A minute in the Wave view in fullscreen: _(not yet recorded)_
+
+## 93.1 Native size and font checks on Apple devices
+
+The release bundle sizes, Metal and software startup timings, and font
+checks are recorded in [the Apple performance results](PERFORMANCE.md#apple-native-size-font-and-startup-checks-step-931).
+The iOS measurements came from the iPhone Simulator.
+
+1. On a provisioned arm64 iPhone, compare the baseline and M92 release builds
+   of the README app and gallery after an initial launch. Record executable
+   size, installed bundle size, first presentation and settled device memory.
+2. Launch the full and reduced font builds on the phone. Check that named and
+   runtime Material icons render in the full build, that explicitly loading
+   Material Icons restores their glyphs in the reduced build, and that Roboto
+   fallback and the first Cupertino icon match the Simulator captures.
