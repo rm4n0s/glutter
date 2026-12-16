@@ -1281,7 +1281,7 @@ Step 52.1 (Glutter 1.17.9) stops the recovery point of every layout, resize and 
 2. `go test -run LaysOutAndPaintsWithoutBuildingAString -v ./internal/issues`: it should pass, with the five lines in its output. When it fails, send its whole output.
 
 Answers:
-- Mac (step 53.1): _(not yet recorded)_
+- Mac (step 53.1): Passed on arm64 macOS in release and debug builds under `-race`, and on the iPhone Simulator in a debug build. Layout and resize each used 0 allocations per leaf in release and 2 in debug. Paint used 0.005 per leaf and dispatch used 1 per target in all three runs. All four panic contexts matched.
 - Fishball: _(not yet recorded)_
 - Windows PC: _(not yet recorded)_
 

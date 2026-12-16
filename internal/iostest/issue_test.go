@@ -78,6 +78,21 @@ func TestIOSKeepsTheMipmapsOfAPicture(t *testing.T) {
 	}
 }
 
+// TestIOSLaysOutAndPaintsWithoutBuildingAString checks the allocation budgets and panic context from step 52.1 in the Simulator.
+func TestIOSLaysOutAndPaintsWithoutBuildingAString(t *testing.T) {
+	out := runIssue(t, issues.GuardAllocsName)
+	rep, err := issues.ParseGuardAllocs(out)
+	if err != nil {
+		t.Fatalf("the report: %+v", err)
+	}
+	for _, line := range rep.Lines() {
+		t.Log(line)
+	}
+	for _, problem := range rep.Problems() {
+		t.Error(problem)
+	}
+}
+
 // TestIOSHoversOnlyWhenThePointerMoves runs the reproduction of Theatro's issue of step 58.1 (internal/issues, still-hover) on the path of
 // the iPad pointer's hover, in an app in the Simulator (step 59.1): the places go through the conversion of what UIHoverGestureRecognizer
 // reports and the platform's pointer converter to the handler (ios.Platform.SendHover), not through UIKit's recognizer, because the

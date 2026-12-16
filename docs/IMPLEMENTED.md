@@ -8706,3 +8706,15 @@ Copy this block, fill it in, and keep every heading. Write "none" where somethin
 - **Proof** — [Combined Linux results](PERFORMANCE.md#combined-linux-results-step-927). The four stripped executables saved 155,648 to 167,936 bytes by default. Omitting Material Icons saved another 1,650,688 bytes in the README app.
 - **Manual checks** — None.
 - **Deviations and follow-ups** — A first Android counter capture differed from its golden. Independent baseline and final captures matched the original PNG byte for byte, and the unchanged device test passed on rerun. The cause of the first difference remains unknown. Astra reviewed the shared changes. Apple checks belong to M93.
+
+## 53.1 Layout, paint and dispatch build no context string on Apple platforms
+
+- **Date** — 2026-12-16
+- **Branch** — `feat/step-53.1-guard-allocs-apple`
+- **Summary** — The existing guard-allocation reproduction passes on arm64 macOS in release and debug builds. The iPhone Simulator runs the same reproduction and passes the debug allocation budgets and panic-context checks.
+- **Main files** — `internal/iostest/issueapp/main.go`, `internal/iostest/issue_test.go`, SPEC §17 and the step 52.1 manual-check record.
+- **Tests** — Added `TestIOSLaysOutAndPaintsWithoutBuildingAString`. No Flutter test cases apply to this Go allocation regression.
+- **Checks** — Focused macOS race tests passed in both modes. The debug test passed on the iOS 27.2 Simulator.
+- **Proof** — None.
+- **Manual checks** — Results are recorded under 52.1 in `docs/MANUAL-CHECKS.md`.
+- **Deviations and follow-ups** — None.

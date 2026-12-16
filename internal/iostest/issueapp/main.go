@@ -9,6 +9,7 @@
 //     screen is) and reads each frame back.
 //   - soft-mipmaps (step 50.1): shmwindow, the software renderer of the engine, draws the frames of issues.RunSoftMipmaps into the
 //     IOSurfaces of the window, one frame each, with the numbers of its cache of mipmap chains.
+//   - guard-allocs (step 53.1): issues.RunGuardAllocs measures framework allocations and checks panic context without drawing.
 //   - still-hover (step 59.1): issues.RunStillHover moves the iPad pointer through the platform's path of a hover (ios.Platform.SendHover:
 //     the conversion of what UIHoverGestureRecognizer reports and the platform's pointer converter) and reports the hovers that reached
 //     the handler.
@@ -90,11 +91,13 @@ func (h *handler) run(issue string) ([]string, error) {
 		return runAtlasFull()
 	case issues.SoftMipmapsName:
 		return h.runSoftMipmaps()
+	case issues.GuardAllocsName:
+		return issues.RunGuardAllocs().Lines(), nil
 	case issues.StillHoverName:
 		return issues.RunStillHover(hoverPointer{h}, 1).Lines(), nil
 	}
 	return nil, errors.New(tagIssueAppIssueUnknown, "GLUTTER_ISSUE is not an issue that the app reproduces", "value", issue,
-		"known", issues.AtlasFullName+" "+issues.SoftMipmapsName+" "+issues.StillHoverName+" "+issues.MetalLayerName)
+		"known", issues.AtlasFullName+" "+issues.SoftMipmapsName+" "+issues.GuardAllocsName+" "+issues.StillHoverName+" "+issues.MetalLayerName)
 }
 
 // startMetalLayer makes the swap chain of the metal-layer issue on the window's layer, as newMetalRenderer of the engine does,
